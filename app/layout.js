@@ -1,14 +1,13 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "MotionField — image & idea to video, no subscription",
-  description:
-    "Your own Higgsfield-style studio: cinematic camera presets rendered free on your phone, plus HappyWan AI generation through your own OpenRouter key.",
+  title: "vima. — From idea to final piece, in minutes",
+  description: "Vima: the free AI studio. Real AI video from Wan, FramePack, LTX and Hunyuan, director brain, judge-scored. $0, no card.",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon.svg", apple: "/icon.svg" },
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "MotionField" },
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Vima" },
 };
-export const viewport = { themeColor: "#0a0a0b", width: "device-width", initialScale: 1, viewportFit: "cover" };
+export const viewport = { themeColor: "#0a0908", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }) {
   return (

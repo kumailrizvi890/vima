@@ -1,4 +1,4 @@
-# MotionField-1 — Kumail's own video model
+# Vima-1 — Kumail's own video model
 
 Not a wrapper. Open weights (Wan2.2 TI2V-5B, Apache-2.0) fine-tuned into a
 model that is yours: your data, your style, your limits, your backend.
@@ -18,7 +18,7 @@ model that is yours: your data, your style, your limits, your backend.
 3. DISTILL (model/distill.py): teacher = fine-tuned 5B, student = fewer
    steps / smaller DiT via soft-label matching on generated pairs.
 4. SERVE (model/serve.py): own API endpoint (Kaggle session / Colab /
-   home Windows NVIDIA). MotionField app calls YOUR endpoint first;
+   home Windows NVIDIA). Vima app calls YOUR endpoint first;
    free stones are fallback only.
 5. JUDGE LOOP: every served clip scored; low scores become training data.
 

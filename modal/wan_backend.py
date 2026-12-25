@@ -1,4 +1,4 @@
-"""MotionField's own free backend: Wan2.2 TI2V-5B on Modal's $30/mo free credit.
+"""Vima's own free backend: Wan2.2 TI2V-5B on Modal's $30/mo free credit.
 Deploy: modal deploy modal/wan_backend.py  (untested template - first run is a test)
 """
 import modal

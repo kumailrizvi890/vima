@@ -1,4 +1,4 @@
--- MotionField library (run once in Supabase SQL editor)
+-- Vima library (run once in Supabase SQL editor)
 create table if not exists public.generations (
   id uuid primary key default gen_random_uuid(),
   prompt text not null default '',

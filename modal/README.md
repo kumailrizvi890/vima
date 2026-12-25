@@ -9,7 +9,7 @@ Setup (one time, ~10 min):
 1. modal.com -> sign up, add card (required even for free credit).
 2. `pip install modal && modal token new`
 3. `modal deploy modal/wan_backend.py`
-4. Paste the deployed URL into MotionField stones -> Modal backend.
+4. Paste the deployed URL into Vima stones -> Modal backend.
 
 The backend serves Wan2.2 TI2V-5B image-to-video over HTTPS with a shared
 secret header. Keep the secret private; anyone with the URL+secret spends

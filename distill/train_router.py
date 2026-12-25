@@ -1,4 +1,4 @@
-"""Distilled shot router for MotionField, using Kumail's distillation project
+"""Distilled shot router for Vima, using Kumail's distillation project
 (~/workspace/ai-skills-projects/05-model-distillation) unchanged:
 TF-IDF uni+bigram teacher -> 96-bucket hashed student, soft labels, T=2, alpha=0.3
 (his validation-selected hyperparameters).

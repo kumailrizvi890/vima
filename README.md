@@ -1,9 +1,9 @@
-# MotionField
+# Vima
 
 Your own Higgsfield-style studio. Image or idea → cinematic video, from your phone.
 Built from the reel recipe (Claude-style build → OpenRouter HappyWan → Vercel + Supabase PWA),
 with the honest correction the reel skips: **HappyWan is not free** — it's pay-per-second.
-So MotionField has two engines:
+So Vima has two engines:
 
 | Engine | Cost | What it does |
 |---|---|---|

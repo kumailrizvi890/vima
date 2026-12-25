@@ -443,6 +443,8 @@ async function gradioRun(space, data, imageBlob, hfToken, onStatus) {
 }
 
 export default function Home() {
+  const [heroIdx, setHeroIdx] = useState(0);
+  useEffect(() => { const id = setInterval(() => setHeroIdx((i) => (i + 1) % 5), 4500); return () => clearInterval(id); }, []);
   const [prompt, setPrompt] = useState("A neon Tokyo street at night in the rain");
   const [preset, setPreset] = useState("dolly-in");
   const [aspect, setAspect] = useState("9:16");
@@ -1057,8 +1059,8 @@ User idea: ${text}`;
 
   async function shareResult() {
     if (!result) return;
-    const file = new File([result.blob], `motionfield-${result.preset}.${result.ext || "webm"}`, { type: result.blob.type });
-    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: "MotionField clip" }).catch(() => {});
+    const file = new File([result.blob], `vima-${result.preset}.${result.ext || "webm"}`, { type: result.blob.type });
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: "Vima clip" }).catch(() => {});
   }
 
   const genAction = mode === "freeai" ? generateFreeAI : copyWanPrompt;
@@ -1074,27 +1076,154 @@ User idea: ${text}`;
 
   return (
     <main className="app">
-      <header className="profile">
-        <div className="avatar">M</div>
-        <div className="pinfo"><b>MotionField</b><span>Creator Studio</span></div>
-        <span className="pro">Free Pro</span>
-        <svg className="bell" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#e4e4e7" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      {/* ===== Vima landing — competitor structure, truthful free models ===== */}
+      <header className="topnav">
+        <a className="wordmark" href="#top">vima<em>.</em></a>
+        <nav className="topnavlinks">
+          <a href="#create">Studio</a><a href="#models">Models</a><a href="#trends">Trends</a><a href="#pricing">Pricing</a>
+        </nav>
+        <a className="navsearch" href="#create">Search</a>
+        <a className="navpill" href="#create">Start creating</a>
       </header>
 
-      <section className="herocard">
-        <div>
-          <h1>Make a real AI video from any idea automatically</h1>
-          <a className="startbtn" href="#create">Start Creating</a>
+      <section className="hero2" id="top">
+        {[
+          ["Wan 2.2 Lightning","s1","Rainy Seattle, red robot kid, fireworks"],
+          ["FramePack F1","s2","Long motion from a single frame"],
+          ["LTX Distilled","s3","Image or text to video, fast"],
+          ["HunyuanVideo 1.5","s4","Cinematic scenes, free GPU"],
+          ["Vima-1","s5","Your own model, in training"],
+        ].map(([nm, cls, cap], i) => (
+          <div key={nm} className={`heroslide ${cls} ${heroIdx === i ? "on" : ""}`} aria-hidden={heroIdx !== i}>
+            <div className="herosun" /><div className="heroridge" /><div className="herofig" />
+            <div className="herocopy">
+              <p className="heroindex">0{i + 1} / 05</p>
+              <h1>{nm}</h1>
+              <p className="herotag">From idea to final piece, in minutes.</p>
+              <p className="herocap">{cap} · Free</p>
+              <a className="whitepill" href="#create">Start creating</a>
+            </div>
+          </div>
+        ))}
+        <div className="herotabs">
+          {["Wan 2.2","FramePack","LTX","Hunyuan","Vima-1"].map((nm, i) => (
+            <button key={nm} className={heroIdx === i ? "on" : ""} onClick={() => setHeroIdx(i)}>{nm}</button>
+          ))}
         </div>
-        <div className="heroart">🎬</div>
       </section>
 
-      <p className="seclabel">Create with</p>
-      <div className="quickrow">
-        {[["🎬", "Text"], ["🖼", "Frames"], ["🧩", "Ingredients"], ["🤖", "AI Image"], ["🎞", "Scene"]].map(([ic, nm]) => (
-          <a key={nm} className="quick" href="#create"><span>{ic}</span>{nm}</a>
+      <section className="land" id="models">
+        <p className="eyebrow">Models</p>
+        <h2>The best models, in one studio</h2>
+        <div className="modelstrip">
+          {["Wan 2.2 Lightning","FramePack F1","LTX Distilled","HunyuanVideo 1.5","FLUX image","FLUX Kontext edit","Qwen Image Edit","Gemini brain","Groq brain","Vima-1"].map((m) => (
+            <span key={m} className="modelname">{m}<i>Free</i></span>
+          ))}
+        </div>
+        <div className="stats">
+          <div><b>$0</b><span>hard cap — no card, ever</span></div>
+          <div><b>5</b><span>real AI video models routed</span></div>
+          <div><b>18</b><span>camera presets, director brain</span></div>
+          <div><b>Judge</b><span>every clip motion-scored</span></div>
+        </div>
+        <p className="landsub">A complete studio. No cameras, no shoot, no waiting — and no subscription.</p>
+      </section>
+
+      <section className="land">
+        <p className="eyebrow">Create</p>
+        <h2>What do you want to create?</h2>
+        <div className="cardgrid">
+          {[["Video","Cinema, anime, ads — real AI motion from a prompt or a frame.","#create"],
+            ["Image","Create and edit from a phrase, then animate it.","#create"],
+            ["Voice","Voices and dubbing — coming to Vima Studio.","#studio-feature"],
+            ["Canvas","Scenebuilder: stitch clips into repeatable workflows.","#scene"]].map(([t, d, href]) => (
+            <a key={t} className="landcard" href={href}><h3>{t}</h3><p>{d}</p><span>Open →</span></a>
+          ))}
+        </div>
+      </section>
+
+      <section className="land feature" id="studio-feature">
+        <p className="eyebrow">Vima Studio</p>
+        <h2>From an idea to a complete piece</h2>
+        <p className="landsub">The director brain reads your whole prompt — subject, action over time, setting, light, mood, beats — writes the shot spec, picks the camera, routes the best free model, and the judge scores the result. You approve each step, or just hit Generate.</p>
+        <a className="whitepill" href="#create">Start creating</a>
+      </section>
+
+      <section className="land">
+        <p className="eyebrow">Now routing</p>
+        <h2>Models of the moment</h2>
+        <div className="cardgrid">
+          {[["Wan 2.2 Lightning","Distilled 4-step image-to-video. First in the chain.","Free GPU · daily quota"],
+            ["FramePack F1","Long, stable motion from one frame.","Free GPU · daily quota"],
+            ["LTX Distilled","Image-to-video and text-to-video, fast.","Free GPU · daily quota"],
+            ["HunyuanVideo 1.5","Tencent cinematic model, prompt rewrite built in.","Free GPU · daily quota"],
+            ["FLUX + Kontext","AI image generation and instruction editing.","Free"],
+            ["Vima-1","Your own fine-tune of Wan2.2-5B. In training on Kaggle.","Yours · no limits but compute"]].map(([t, d, lim]) => (
+            <div key={t} className="landcard"><h3>{t}</h3><p>{d}</p><span>{lim}</span></div>
+          ))}
+        </div>
+      </section>
+
+      <section className="land">
+        <p className="eyebrow">Tools</p>
+        <h2>More than generating</h2>
+        <div className="cardgrid">
+          {[["Motion Swap","Keep the movement, change the subject: edit a frame, animate it back.","#gallery"],
+            ["Director","Phrase to shot spec: framing, rhythm, beats, model choice.","#create"],
+            ["Voice & dubbing","Text-to-speech and dubbing — next into the studio.","#studio-feature"]].map(([t, d, href]) => (
+            <a key={t} className="landcard" href={href}><h3>{t}</h3><p>{d}</p><span>Try it →</span></a>
+          ))}
+        </div>
+      </section>
+
+      <section className="land" id="trends">
+        <p className="eyebrow">Gallery</p>
+        <h2>Trends · Made here</h2>
+        {library.length === 0
+          ? <div className="empty">Your generations appear here in 9:16 — every prompt reusable with Recreate.</div>
+          : <div className="trendgrid">
+              {library.slice(0, 8).map((i) => (
+                <div className="trendcard" key={i.id}>
+                  {i.type === "image" ? <img src={i.url} alt="Made in Vima" /> : <video src={i.url} muted loop playsInline controls />}
+                  <p>{i.model || i.mode}</p>
+                  {i.prompt && <button className="chip" onClick={() => { setPrompt(i.prompt); document.getElementById("create")?.scrollIntoView({ behavior: "smooth" }); }}>Recreate</button>}
+                </div>
+              ))}
+            </div>}
+      </section>
+
+      <section className="land" id="pricing">
+        <p className="eyebrow">Pricing</p>
+        <h2>Free forever</h2>
+        <div className="cardgrid pricing">
+          {[["Starter","$0","Real AI video chain, camera presets, library, editor."],
+            ["Plus","$0","Director brain, Scenebuilder, judge scoring, prompt memory."],
+            ["Pro","$0","Every free stone routed: Wan, FramePack, LTX, Hunyuan, Flow, WanGP."],
+            ["Max","$0","Vima-1, your own model — your weights, your limits."]].map(([t, price, d]) => (
+            <div key={t} className="landcard price"><h3>{t}</h3><b>{price}<small>/forever</small></b><p>{d}</p>
+              <a className="whitepill small" href="#create">Start creating</a></div>
+          ))}
+        </div>
+        <p className="landsub">No card on file anywhere. When a free quota runs out, generation stops or switches model — it can never charge you.</p>
+      </section>
+
+      <section className="land faq">
+        <p className="eyebrow">FAQ</p>
+        <h2>Before you start</h2>
+        {[["Do I need AI knowledge?","No. Describe the idea; the director brain writes the shot spec and picks the model."],
+          ["What does it cost?","$0. Hard cap. No paid route exists in the app, so there is nothing to approve or accidentally buy."],
+          ["Which model should I use?","None — Vima routes Wan → FramePack → LTX → Hunyuan automatically and the judge scores the clip."],
+          ["Can I keep my style consistent?","Yes: edit, variation, animate, frame-extract and Scenebuilder keep every generation editable."]].map(([q, a]) => (
+          <details key={q}><summary>{q}</summary><p>{a}</p></details>
         ))}
-      </div>
+      </section>
+
+      <section className="land closing">
+        <h2>You already have the idea.<br />You were missing the studio.</h2>
+        <a className="whitepill" href="#create">Start creating</a>
+      </section>
+
+      <div className="studiolabel" id="studio"><span>Studio</span></div>
 
       {/* Composer — Flow prompt box × Higgsfield control bar */}
       <section className="composer" id="create">
@@ -1163,7 +1292,7 @@ User idea: ${text}`;
           {result && <>
             <p className="small">{result.type === "image" ? "Your image" : "Your clip"} · {result.model || ""}</p>
             <div className="row">
-              <a className="dl" href={result.url} download={`motionfield-${result.preset}.${result.ext || "webm"}`}>⬇ Download</a>
+              <a className="dl" href={result.url} download={`vima-${result.preset}.${result.ext || "webm"}`}>⬇ Download</a>
               <button className="dl" onClick={shareResult}>Share</button>
             </div>
             {itemActions(result)}
@@ -1256,7 +1385,7 @@ User idea: ${text}`;
             <div className="cost">WanGP: unlimited free Wan 2.2 / MiniMax H3 on Kaggle T4 or Windows NVIDIA. Not phone/MacBook Air.</div>
             <div className="row">
               <a className="chip" href="https://github.com/deepbeepmeep/Wan2GP" target="_blank" rel="noreferrer">WanGP GitHub</a>
-              <a className="chip" href="https://github.com/kumailrizvi890/motionfield/blob/main/kaggle/wangp-free-ai.md" target="_blank" rel="noreferrer">Kaggle guide</a>
+              <a className="chip" href="https://github.com/kumailrizvi890/vima/blob/main/kaggle/wangp-free-ai.md" target="_blank" rel="noreferrer">Kaggle guide</a>
             </div>
           </div>
         ) : null}
@@ -1291,7 +1420,7 @@ User idea: ${text}`;
                     : <video src={i.url} controls playsInline muted loop />}
                   <p className="gmeta">{i.type === "image" ? "🖼" : "🎬"} {i.model || i.mode} · {i.preset}</p>
                   {i.prompt && <p className="gprompt">{i.prompt}</p>}
-                  <a href={i.url} download={`motionfield-${i.preset}.${i.ext || "webm"}`}>⬇ Download</a>
+                  <a href={i.url} download={`vima-${i.preset}.${i.ext || "webm"}`}>⬇ Download</a>
                   {itemActions(i)}
                 </div>
               ))}
@@ -1323,7 +1452,7 @@ User idea: ${text}`;
             ["🖼 FLUX image + Kontext edit", "Free · Pollinations + HF", "https://pollinations.ai"],
             ["🌊 Google Flow", "50 free credits/day · Veo", "https://labs.google/fx/tools/flow"],
             ["🖥️ WanGP repo", "Unlimited · Kaggle/NVIDIA", "https://github.com/deepbeepmeep/Wan2GP"],
-            ["🧠 Distilled router", "Your model · on-device", "https://github.com/kumailrizvi890/motionfield"],
+            ["🧠 Distilled router", "Your model · on-device", "https://github.com/kumailrizvi890/vima"],
             ["🎬 PixVerse", "Free daily credits · web", "https://pixverse.ai"],
             ["🎬 Hailuo / MiniMax", "Free daily credits · web", "https://hailuoai.video"],
             ["🎬 Kling AI", "Free daily credits · web", "https://klingai.com"],
@@ -1365,7 +1494,7 @@ User idea: ${text}`;
         <a href="#scene">◉<span>Scene</span></a>
       </nav>
       <footer className="foot">
-        Free only. Real AI motion only. Wan · FramePack · LTX · Hunyuan · Flow · WanGP.
+        vima. — Studio · Models · Trends · Pricing · Free forever. Wan · FramePack · LTX · Hunyuan · Vima-1.
         Share → Add to Home Screen to run it like an app.
       </footer>
     </main>

@@ -30,15 +30,15 @@ It will not run usefully on a phone or a MacBook Air.
 1. `git clone https://github.com/deepbeepmeep/Wan2GP.git`
 2. Run `scripts\install.bat`, then `scripts\run.bat` → http://localhost:7860
 3. Pick **Wan 2.2** (image-to-video) or **MiniMax H3**, paste the prompt
-   MotionField copies for you (camera preset baked in), add your photo, generate.
+   Vima copies for you (camera preset baked in), add your photo, generate.
 4. Low VRAM: use Memory Profile 4/5 and 480p first; upscale after.
 
-## How it compares to MotionField's engines
+## How it compares to Vima's engines
 | | Cost | Where it runs | Quality |
 |---|---|---|---|
-| MotionField Free | $0 | your phone | generated scene / your photo + camera move, instant |
+| Vima Free | $0 | your phone | generated scene / your photo + camera move, instant |
 | **WanGP** | $0 | Kaggle T4 / NVIDIA PC | true AI video (Wan 2.2, MiniMax H3), minutes per clip |
-| MotionField AI | ~25¢/clip | OpenRouter cloud | true AI video (HappyWan/H3), 1–3 min, no setup |
+| Vima AI | ~25¢/clip | OpenRouter cloud | true AI video (HappyWan/H3), 1–3 min, no setup |
 
 Use only the official repo or wangp.ai — the project warns other sites using
 the name are not affiliated.
