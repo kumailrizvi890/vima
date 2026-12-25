@@ -1404,7 +1404,7 @@ User idea: ${text}`;
 
       <footer className="vfoot">
         <a className="vlogo" href="#top">vima<i>.</i></a>
-        <nav><a href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}}>Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();openApp("library");}}>Assets</a><a href="#pricing">Pricing</a></nav>
+        <nav><a href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}}>Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();openApp("library");}}>Assets</a><a href="#pricing">Pricing</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
         <div className="vfootrow"><span>© 2026 vima</span><span className="vlang">EN · Free</span></div>
       </footer>
 
@@ -1800,7 +1800,7 @@ User idea: ${text}`;
       )}
       {view === "landing" && <footer className="foot">
         vima. One studio, every model, zero searching. Describe it. Vima directs.
-        Share → Add to Home Screen to run it like an app.
+        Share → Add to Home Screen to run it like an app. <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
       </footer>}
     </main>
   );
