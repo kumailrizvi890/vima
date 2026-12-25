@@ -446,7 +446,7 @@ export default function Home() {
   const [prompt, setPrompt] = useState("A neon Tokyo street at night in the rain");
   const [preset, setPreset] = useState("dolly-in");
   const [aspect, setAspect] = useState("9:16");
-  const [duration, setDuration] = useState(5);
+  const [duration, setDuration] = useState(3);
   const [intensity, setIntensity] = useState(1);
   const [mode, setMode] = useState("freeai");
   const [sourceKind, setSourceKind] = useState("scene"); // scene | photo | idea
@@ -1144,7 +1144,7 @@ User idea: ${text}`;
                 } catch { setHfStatus("⚠️ Token check failed — re-copy it, or hit Generate and see."); }
               }} />
             {hfStatus && <p className="small">{hfStatus}</p>}
-            <p className="small">Free token: <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer">huggingface.co/settings/tokens</a> (Read). 5 GPU-min/day. Stays in this browser.</p>
+            <p className="small">Free token: <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer">huggingface.co/settings/tokens</a> (Read). Quota is 5 GPU-min/day, so default is 3s quota-saver clips — roughly 4–8 generations. When it runs out: Flow (50/day), PixVerse/Hailuo/Kling free credits below, or WanGP on Kaggle (~30 GPU-hrs/week, the real unlimited).</p>
           </div>
         ) : mode === "flow" ? (
           <div className="stack">
@@ -1223,6 +1223,10 @@ User idea: ${text}`;
             ["🌊 Google Flow", "50 free credits/day · Veo", "https://labs.google/fx/tools/flow"],
             ["🖥️ WanGP repo", "Unlimited · Kaggle/NVIDIA", "https://github.com/deepbeepmeep/Wan2GP"],
             ["🧠 Distilled router", "Your model · on-device", "https://github.com/kumailrizvi890/motionfield"],
+            ["🎬 PixVerse", "Free daily credits · web", "https://pixverse.ai"],
+            ["🎬 Hailuo / MiniMax", "Free daily credits · web", "https://hailuoai.video"],
+            ["🎬 Kling AI", "Free daily credits · web", "https://klingai.com"],
+            ["🎬 Luma Dream Machine", "Free tier · web", "https://lumalabs.ai/dream-machine"],
           ].map(([nm, ds, url]) => (
             <a key={nm} className="limit" href={url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
               <b>{nm}</b><span>{ds}</span>
