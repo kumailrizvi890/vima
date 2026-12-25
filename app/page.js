@@ -979,10 +979,10 @@ User idea: ${text}`;
   return (
     <main className="app">
       <header className="profile">
-        <div className="avatar">◎</div>
-        <div className="pinfo"><b>MotionField</b><span>AI Video Creator · free forever</span></div>
-        <span className="pro">💎 Free Pro</span>
-        <span className="bell">🔔</span>
+        <div className="avatar">M</div>
+        <div className="pinfo"><b>MotionField</b><span>Creator Studio</span></div>
+        <span className="pro">Free Pro</span>
+        <svg className="bell" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#e4e4e7" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
       </header>
 
       <section className="herocard">
