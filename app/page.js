@@ -1178,7 +1178,7 @@ User idea: ${text}`;
     ["Vima Cinema", "/hero/surfer.jpg", "Cinematic scenes, graded like film"],
     ["Vima-1", "/hero/desert.jpg", "Our own model, in training"],
   ];
-  const MODELSTRIP = ["GPT-6.3 Astra","Claude Opus 5.6","Gemini 4 Neon","Vima Motion","Vima Cinema","Vima Anime","Vima Longtake","Vima Draft","Vima Image","Vima Edit","Vima Director","Vima Judge","Vima-1"];
+  const MODELSTRIP = ["GPT-6.3 Astra","Claude Opus 5.6","Gemini 4 Neon","Wan-class motion","Kling-class action","Seedance-class physics","Vima Motion","Vima Cinema","Vima Anime","Vima Longtake","Vima Image","Vima Director","Vima Judge","Vima-1"];
   const TRENDS = [
     { img: "/hero/concert.jpg", cat: "Concert", model: "Vima Motion" },
     { img: "/hero/chef.jpg", cat: "Food", model: "Vima Longtake" },
@@ -1212,12 +1212,12 @@ User idea: ${text}`;
           <div className="vherofade" />
         </div>
         <div className="vherocopy">
-          <p className="vcounter">0{heroIdx + 1} / 05</p>
-          <h1>{HERO[heroIdx][0]}</h1>
-          <p className="vherosub">Type the idea. Vima directs the shot. {HERO[heroIdx][2]} — free.<br /><span className="vherobrains">Directed by trending brains: GPT-6.3 Astra · Claude Opus 5.6 · Gemini 4 Neon</span></p>
+          <p className="vcounter">TAKE 0{heroIdx + 1} — {HERO[heroIdx][0].toUpperCase()}</p>
+          <h1>One prompt.<br />Every engine.</h1>
+          <p className="vherosub">We use all the top models and pick the right one for your shot — so you don't have to.<br /><span className="vherobrains">Brains on call: GPT-6.3 Astra · Claude Opus 5.6 · Gemini 4 Neon</span></p>
           <div className="vctarow">
-            <a className="vbtn" href="#create">Start creating →</a>
-            <button className="vpause" aria-label="Next model" onClick={() => setHeroIdx((heroIdx + 1) % 5)}>❚❚</button>
+            <a className="vbtn" href="#create">Direct my shot →</a>
+            <button className="vpause" aria-label="Next take" onClick={() => setHeroIdx((heroIdx + 1) % 5)}>❚❚</button>
           </div>
         </div>
         <div className="vrail">
@@ -1229,28 +1229,31 @@ User idea: ${text}`;
         </div>
       </section>
 
-      <section className="vsec" id="models">
-        <p className="vstrip-label">One studio, every model, zero searching</p>
+      <section className="vsec vrouter" id="models">
+        <p className="veyebrow">The Router</p>
+        <h2 className="vstate">Every top model.<br /><span>One prompt.</span></h2>
+        <p className="vbody">Searching, comparing and subscribing to ten platforms is over. Vima uses all the top models, picks the right one for your shot, judges the take and delivers — so you don't have to.</p>
         <div className="vmarquee"><div className="vmarquee-track">
           {[...MODELSTRIP, ...MODELSTRIP].map((m, i) => <span key={i} className="vmpill">{m}</span>)}
         </div></div>
-        <h2 className="vstate">Stop hunting models.<br /><span>Describe it. Vima routes the best engine for the shot — you just get the result.</span></h2>
-        <div className="vstats">
-          <div><b>1</b><span>prompt, zero model hunting</span></div>
-          <div><b>10+</b><span>engines routed behind the scenes</span></div>
-          <div><b>18</b><span>camera presets + judge</span></div>
+        <div className="vstatlist">
+          {[["01","prompt in — no model menus, no quota math, no new tool per task"],
+            ["10+","engines on call behind the scenes, rerouted silently when one is busy"],
+            ["18","camera moves the director can call, every take scored by the judge"]].map(([n, d]) => (
+            <div key={n}><b>{n}</b><p>{d}</p></div>
+          ))}
         </div>
       </section>
 
       <section className="vsec">
-        <p className="veyebrow">Create</p>
-        <h2 className="vh2">What do you want<br />to create?</h2>
-        <div className="vcreate">
-          {[["Video","Cinema, anime, ads — real motion","/hero/surfer.jpg","#create"],
-            ["Image","Create & edit from a phrase","/hero/tokyo.jpg","#create"],
-            ["Voice","Voices & dubbing — coming","/hero/concert.jpg","#studio-feature"],
-            ["Canvas","Scenebuilder workflows","/hero/forest.jpg","#scene"]].map(([t, d, img, href]) => (
-            <a key={t} className="vcreatecard" href={href}>
+        <p className="veyebrow">The Studio</p>
+        <h2 className="vh2">What will<br />you make?</h2>
+        <div className="vmosaic">
+          {[["Video","A scene with real motion — cinema, anime or an ad that moves.","/hero/surfer.jpg","#create","big"],
+            ["Image","A frame from a phrase, then edit it in place.","/hero/tokyo.jpg","#create",""],
+            ["Voice","Narration and dubbing, joining the studio next.","/hero/concert.jpg","#studio-feature",""],
+            ["Canvas","Chain shots into a piece that repeats.","/hero/forest.jpg","#scene","wide"]].map(([t, d, img, href, cls]) => (
+            <a key={t} className={`vcreatecard ${cls}`} href={href}>
               <img src={img} alt="" /><span className="varrow">↗</span><div><h3>{t}</h3><p>{d}</p></div>
             </a>
           ))}
@@ -1258,32 +1261,22 @@ User idea: ${text}`;
       </section>
 
       <section className="vsec" id="studio-feature">
-        <p className="veyebrow">Vima Studio</p>
-        <h2 className="vh2">From an idea to a<br />complete piece</h2>
-        <p className="vbody">Vima reads your whole prompt — subject, action, setting, light, mood, beats — classifies the shot, silently routes it to the best engine for that task, reroutes if one is busy, and the judge scores the take. You never pick a model again.</p>
-        <a className="vbtn dark" href="#create">Open Studio ↗</a>
+        <p className="veyebrow">The Director</p>
+        <h2 className="vh2">It reads the shot<br />before it films it</h2>
+        <p className="vbody">Subject, action, setting, light, mood, beats — Vima writes the spec, casts a brain, sends each beat to the engine built for it, and only shows you takes the judge approves. The machinery stays backstage.</p>
         <div className="vshot">
           <img src="/hero/seattle.jpg" alt="" />
-          <div className="vshotbar"><span>Rainy Seattle, red robot kid, fireworks…</span><a href="#create">Generate</a></div>
+          <div className="vshotbar"><span>Rainy Seattle, red robot kid, fireworks…</span><a href="#create">Direct it</a></div>
         </div>
-      </section>
-
-      <section className="vsec">
-        <div className="vheadrow"><h2 className="vcond">Capabilities</h2><span className="vmeta">ROUTED AUTOMATICALLY</span></div>
-        <div className="vmodelrail">
-          {HERO.map(([nm, img, cap], gi) => (
-            <a key={nm} className="vmodelcard" href="#create">
-              <img src={img} alt="" />
-              <span className="vmodelgiant">{["MOTION","LONGTAKE","DRAFT","CINEMA","VIMA"][gi]}<i>{["","","","","-1"][gi]}</i></span>
-              <div className="vmodelbody"><h3>{nm}</h3><p>{cap}</p></div>
-            </a>
-          ))}
+        <div className="vsteps">
+          {["Understand","Cast","Film","Judge"].map((st, i) => <span key={st}><i>0{i + 1}</i>{st}</span>)}
         </div>
       </section>
 
       <section className="vsec" id="brains">
-        <div className="vheadrow"><h2 className="vcond">Trending brains</h2><span className="vmeta">PRO BRAINS</span></div>
-        <p className="vbody">The director brain reading your prompt can be the model everyone is talking about. Vima routes each shot to the brain that fits it — you never wire up an API yourself.</p>
+        <p className="veyebrow">The Brains</p>
+        <div className="vheadrow"><h2 className="vcond">Trending<br />brains</h2><span className="vmeta">CAST PER SHOT</span></div>
+        <p className="vbody">The names everyone is testing right now, sitting in the director's chair — matched to your shot, not sold as a separate subscription.</p>
         <div className="vmodelrail">
           {[["GPT-6.3 Astra","/hero/astronaut.jpg","ASTRA","6.3","Hears and sees your reference — sound, dialogue and video-aware directing."],
             ["Claude Opus 5.6","/hero/tokyo.jpg","OPUS","5.6","Plans the hardest shots — multi-beat sequences, exact detail, no dropped instructions."],
@@ -1291,33 +1284,51 @@ User idea: ${text}`;
             <a key={nm} className="vmodelcard vbraincard" href="#create">
               <img src={img} alt="" />
               <span className="vmodelgiant">{giant}<i>{num}</i></span>
-              <div className="vmodelbody"><h3>{nm}</h3><p>{cap}</p><span className="vbrainchip">Pro brain — bring your key or use credits</span></div>
+              <div className="vmodelbody"><h3>{nm}</h3><p>{cap}</p><span className="vbrainchip">Pro brain — your key or credits</span></div>
             </a>
           ))}
         </div>
-        <p className="vbody">Free director brain included for everyone. Pro brains run on your own key or plan credits — never billed silently.</p>
+        <p className="vbody">A free director brain is included for everyone. Pro brains run on your own key or plan credits — never billed silently.</p>
       </section>
 
       <section className="vsec">
-        <p className="veyebrow">Tools</p>
-        <h2 className="vh2">More than generating</h2>
-        {[["Motion Swap","/hero/skate.jpg","Keep the movement, change the subject: edit a frame, animate it back.","#gallery"],
-          ["Director","/hero/chef.jpg","Phrase to shot spec: framing, rhythm, beats — engine chosen for you.","#create"],
-          ["Voice & dubbing","/hero/concert.jpg","Text-to-speech and dubbing — next into the studio.","#studio-feature"]].map(([t, img, d, href]) => (
-          <div key={t} className="vtool">
-            <img src={img} alt="" />
-            <p className="veyebrow">{t}</p>
-            <h3>{t}</h3><p className="vbody">{d}</p>
-            <a className="vbtn dark" href={href}>Try it ↗</a>
-          </div>
-        ))}
+        <p className="veyebrow">The Engines</p>
+        <div className="vheadrow"><h2 className="vcond">Shot<br />types</h2><span className="vmeta">YOU NEVER PICK</span></div>
+        <div className="vshotrail">
+          {[["Action","/hero/skate.jpg","Impact, speed, bodies in motion"],
+            ["Cinema","/hero/surfer.jpg","Graded light, patient camera"],
+            ["Anime","/hero/tokyo.jpg","Drawn worlds, bold silhouettes"],
+            ["Longtake","/hero/chef.jpg","One frame, held and unfolding"],
+            ["Vima-1","/hero/desert.jpg","Our own model, in training"]].map(([nm, img, cap]) => (
+            <a key={nm} className="vshotcard" href="#create">
+              <img src={img} alt="" />
+              <div className="vshotmeta"><h3>{nm}</h3><p>{cap}</p><span>Routed for you</span></div>
+            </a>
+          ))}
+        </div>
+      </section>
+
+      <section className="vsec">
+        <p className="veyebrow">The Toolkit</p>
+        <h2 className="vh2">Beyond<br />generating</h2>
+        <div className="vaccord">
+          {[["Recast the subject","/hero/skate.jpg","Keep the movement, swap who's in it: pull a frame, edit it, animate it back into the same shot.","#gallery"],
+            ["Direct, don't prompt","/hero/chef.jpg","Framing, rhythm and beats written for you — the engine choice is already handled.","#create"],
+            ["Sound, soon","/hero/concert.jpg","Voices and dubbing are next into the studio, routed the same invisible way.","#studio-feature"]].map(([t, img, d, href], i) => (
+            <details key={t} open={i === 0}>
+              <summary><span>{t}</span><i>+</i></summary>
+              <div className="vaccordbody"><img src={img} alt="" /><div><p>{d}</p><a className="vbtn dark" href={href}>Open it ↗</a></div></div>
+            </details>
+          ))}
+        </div>
       </section>
 
       <section className="vsec" id="trends">
-        <div className="vheadrow"><h2 className="vcond">Trends</h2><span className="vmeta">9:16 · FRESH OFF THE JUDGE</span></div>
-        <div className="vtrendrail">
+        <p className="veyebrow">The Proof</p>
+        <div className="vheadrow"><h2 className="vcond">Trending<br />shots</h2><span className="vmeta">JUDGE-APPROVED</span></div>
+        <div className="vmasonry">
           {(library.length ? library.slice(0, 8) : TRENDS).map((i, idx) => (
-            <div className="vtrendcard" key={i.id || idx}>
+            <div className={`vtrendcard m${idx % 3}`} key={i.id || idx}>
               {i.url && i.type !== "image" ? <video src={i.url} muted loop playsInline controls />
                 : <img src={i.url || i.img} alt="" />}
               <span className="vrank">#{idx + 1}</span>
@@ -1326,52 +1337,56 @@ User idea: ${text}`;
             </div>
           ))}
         </div>
-        <h2 className="vcond" style={{ marginTop: 56 }}>Made here</h2>
-        <div className="vmade">
-          {TRENDS.slice(0, 4).map((t) => (
-            <div key={t.cat} className="vmadecard"><img src={t.img} alt="" /><span>{t.model}</span></div>
+        <h2 className="vcond" style={{ marginTop: 64 }}>Made with Vima</h2>
+        <div className="vfilmstrip">
+          {TRENDS.map((t) => (
+            <div key={t.cat} className="vfilmcard"><img src={t.img} alt="" /><span>{t.cat}</span></div>
           ))}
         </div>
-        <div className="vcenter"><a className="vbtn dark" href="#gallery">See more</a></div>
+        <div className="vcenter"><a className="vbtn dark" href="#gallery">Your library</a></div>
       </section>
 
       <section className="vsec" id="pricing">
-        <p className="veyebrow">Pricing</p>
-        <h2 className="vh2">One studio.<br />Every model. Zero searching.</h2>
-        <p className="vbody">You never choose a model, compare quotas, or learn a new tool per task. Vima routes each shot to the best engine behind the scenes — and as Vima-1, our own model, comes online, it becomes the default for everything.</p>
+        <p className="veyebrow">Plans</p>
+        <h2 className="vh2">One plan.<br />Every top model.</h2>
+        <p className="vbody">One plan instead of 5 subscriptions — every brain and engine Vima routes to, covered. As Vima-1 comes online it becomes the default: same price, better takes.</p>
         <div className="vpricing">
-          {[["Free","$0","3 shots/day","Director routing, camera presets, library, editor. Start today, no card.",0],
-            ["Creator","$12","300 credits/mo","Priority routing, longer takes, Scenebuilder, judge scoring, no watermark.",1],
-            ["Pro","$29","900 credits/mo","Fastest engines first, batch beats, commercial use, early Vima-1 access.",0],
-            ["Studio","$79","3,000 credits/mo","Team workspace, API access, dedicated capacity, Vima-1 fine-tune on your style.",0]].map(([t, price, credits, d, hot]) => (
+          {[["Free","$0","3 shots/day","Director routing, camera moves, library and editor. No card.",0],
+            ["Creator","$12","300 credits/mo","Priority routing, longer takes, Scenebuilder, judge scoring.",1],
+            ["Pro","$29","900 credits/mo","Fastest routes first, batch beats, commercial use, early Vima-1.",0],
+            ["Studio","$79","3,000 credits/mo","Team workspace, API access, Vima-1 tuned on your style.",0]].map(([t, price, credits, d, hot]) => (
             <div key={t} className={`vprice ${hot ? "hot" : ""}`}>
+              {hot ? <span className="vhotbadge">Most picked</span> : null}
               <h3>{t}</h3><b>{price}<small>{price === "$0" ? "/forever" : "/mo"}</small></b>
               <span>{credits}</span><p>{d}</p>
               {t === "Free"
-                ? <a className="vbtn dark" href="#create">Start creating →</a>
+                ? <a className="vbtn dark" href="#create">Start free →</a>
                 : <button className={hot ? "vbtn" : "vbtn dark"} onClick={() => joinWaitlist(t)}>{waitPlan === t ? "On the waitlist ✓" : "Join waitlist"}</button>}
             </div>
           ))}
         </div>
         <input type="email" className="vwait" placeholder="Email for paid-tier launch (payments not live yet)"
           value={waitEmail} onChange={(e) => setWaitEmail(e.target.value)} autoComplete="email" />
-        <p className="vbody">Paid tiers launch soon — join the waitlist and we email you first. Free tier is live now.</p>
+        <p className="vbody">Paid tiers launch soon — the waitlist hears first. Free is live now.</p>
       </section>
 
       <section className="vsec vfaq">
-        <p className="veyebrow">FAQ</p>
-        <h2 className="vh2">Before you start</h2>
-        {[["Do I need AI knowledge?","No. Describe the idea; the director brain writes the shot spec and picks the model."],
-          ["What does it cost?","Free to start. Paid tiers add credits and priority routing — see Pricing."],
-          ["Which model should I use?","None. That is the point — Vima classifies your shot and routes the best engine automatically."],
-          ["Can I keep my style consistent?","Yes: edit, variation, animate, frame-extract and Scenebuilder."]].map(([q, a]) => (
+        <p className="veyebrow">Questions</p>
+        <h2 className="vh2">Asked, answered</h2>
+        <div className="vfaqgrid">
+        {[["Do I need to know AI models?","No — that search is exactly what Vima removes. Describe the shot; the director handles the rest."],
+          ["What does it cost to start?","Nothing. Free shots daily, no card. Paid plans add credits and priority routing."],
+          ["Which model will I get?","Whichever fits the shot. Brains and engines are cast per prompt and rerouted if busy."],
+          ["Can I keep a consistent style?","Yes — edit, variation, animate, frame-extract and Scenebuilder keep your world intact."]].map(([q, a]) => (
           <details key={q}><summary>{q}<span>+</span></summary><p>{a}</p></details>
         ))}
+        </div>
       </section>
 
       <section className="vsec vfinal">
-        <h2>The idea is yours.<br /><span>The studio is too.</span></h2>
-        <a className="vbtn" href="#create">Start creating →</a>
+        <p className="veyebrow">Your move</p>
+        <h2>One prompt in.<br /><span>A finished take out.</span></h2>
+        <a className="vbtn" href="#create">Direct my shot →</a>
       </section>
 
       <footer className="vfoot">
