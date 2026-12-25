@@ -355,6 +355,16 @@ const HF_SPACES = [
       1, 1, 42, true, 5, "UniPCMultistep", 3.0, 16, false, true],
   },
   {
+    id: "ltxi2v", name: "LTX-Video Distilled (image)", host: "lightricks-ltx-video-distilled.hf.space", ep: "image_to_video",
+    needsImage: true,
+    data: (img, prompt, duration, aspect) => {
+      const [w, h] = IMG_SIZES[aspect] || [512, 704];
+      return [prompt, "worst quality, inconsistent motion, blurry, jittery, distorted, static, frozen", img, null,
+        h, w, "image-to-video", Math.min(5, duration), Math.round(Math.min(5, duration) * 24) + 1,
+        42, true, 1, true];
+    },
+  },
+  {
     id: "hunyuan", name: "HunyuanVideo 1.5", host: "multimodalart-hunyuan-video-1-5.hf.space", ep: "generate",
     needsImage: true,
     data: (img, prompt) => [img, prompt, 61, 6, 5.0, -1, 1.0, true],
@@ -916,15 +926,15 @@ User idea: ${text}`;
 
   const genAction = mode === "freeai" ? generateFreeAI : mode === "free" ? generateFree
     : mode === "wangp" || mode === "flow" ? copyWanPrompt : generateAI;
-  const genLabel = busy || (mode === "freeai" ? "Generate · $0" : mode === "free" ? `Generate · ${duration}s`
+  const genLabel = busy || (mode === "freeai" ? "Generate · $0" : mode === "free" ? "Generate preview (not AI)"
     : mode === "wangp" ? "Copy for WanGP" : mode === "flow" ? "Copy + open Flow"
     : `Generate · ${cost > 0 ? "$" + cost.toFixed(2) : "free try"}`);
   const ENGINES = [
-    ["freeai", "💎 Free AI Video", "Wan 2.2 → Hunyuan → LTX", "5 GPU-min/day"],
-    ["free", "⚡ Instant", "On this phone", "Unlimited"],
+    ["freeai", "💎 Free AI Video — GO-TO", "Wan 2.2 → LTX → Hunyuan", "Real motion · 5 GPU-min/day"],
     ["flow", "🌊 Google Flow", "Veo Lite", "50 credits/day"],
-    ["wangp", "🖥️ WanGP", "Wan / MiniMax H3", "Unlimited · NVIDIA"],
+    ["wangp", "🖥️ WanGP", "Wan / MiniMax H3", "Unlimited · NVIDIA/Kaggle"],
     ["ai", "✨ Paid AI", "HappyWan / H3", "~25¢/clip"],
+    ["free", "⚡ Preview only (not AI)", "Camera move on a picture", "Unlimited · no real motion"],
   ];
   const routerSuggestion = routeShot(prompt);
 
@@ -1104,7 +1114,7 @@ User idea: ${text}`;
             </div>
           </div>
         ) : mode === "free" ? (
-          <div className="cost">Instant preview stone: camera-move render on this phone, unlimited. For real AI motion use Free AI Video.</div>
+          <div className="cost">⚠️ Preview only — this moves a camera over a still picture. It cannot make a kid eat, walk, or do anything. For real action use 💎 Free AI Video (the go-to) or Google Flow.</div>
         ) : (
           <div className="stack">
             <select value={model} onChange={(e) => setModel(e.target.value)}>
