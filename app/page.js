@@ -25,6 +25,7 @@ const MODELS = [
   ["alibaba/happywan", "HappyWan — the reel's model", { "480p": 0.05, "720p": 0.1, "1080p": 0.2 }],
   ["alibaba/happywan-prime", "HappyWan Prime — faster", { "480p": 0.068, "720p": 0.14, "1080p": 0.28 }],
   ["alibaba/wan-3.0", "Wan 3.0", { "480p": 0.05, "720p": 0.1, "1080p": 0.2 }],
+  ["minimax/hailuo-3-max", "MiniMax H3 Max — the WanGP reel model", { "480p": 0.05, "720p": 0.08, "1080p": 0.08 }],
   ["alibaba/wan-2.6:free", "Wan 2.6 :free — experimental, may fail", { "480p": 0, "720p": 0, "1080p": 0 }],
 ];
 const SIZES = { "9:16": [720, 1280], "16:9": [1280, 720], "1:1": [960, 960] };
@@ -444,6 +445,14 @@ export default function Home() {
     }
   }
 
+  async function copyWanPrompt() {
+    const presetName = PRESETS.find((p) => p[0] === preset)?.[2] || preset;
+    const text = `${presetName} camera move, ${duration} seconds, ${aspect}. ${prompt}`;
+    try { await navigator.clipboard.writeText(text); setNotice("Prompt copied. Paste it into WanGP with your photo and hit generate there."); }
+    catch { setNotice(text); }
+    setError("");
+  }
+
   async function shareResult() {
     if (!result) return;
     const file = new File([result.blob], `motionfield-${result.preset}.${result.ext || "webm"}`, { type: result.blob.type });
@@ -521,8 +530,18 @@ export default function Home() {
             <div className="row">
               <button className={`chip red ${mode === "free" ? "on" : ""}`} onClick={() => setMode("free")}>🆓 Free — on this phone</button>
               <button className={`chip red ${mode === "ai" ? "on" : ""}`} onClick={() => setMode("ai")}>✨ AI — HappyWan</button>
+              <button className={`chip red ${mode === "wangp" ? "on" : ""}`} onClick={() => setMode("wangp")}>🆓 Free AI — WanGP</button>
             </div>
-            {mode === "free" ? (
+            {mode === "wangp" ? (
+              <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
+                <div className="cost">Real free AI video (Wan 2.2 / MiniMax H3) via WanGP, the open-source \u201cGPU Poor\u201d app. It needs an NVIDIA GPU, so it runs on Kaggle\u2019s free T4 or a Windows NVIDIA laptop \u2014 not on this phone, and not on a MacBook Air.</div>
+                <p className="small">1. Copy your shot prompt below (camera preset baked in).<br/>2. Open WanGP on Kaggle/Windows using the guide in the repo.<br/>3. Paste prompt + your photo, pick Wan 2.2 or MiniMax H3, generate. $0, no credits.</p>
+                <div className="row">
+                  <a className="chip" href="https://github.com/deepbeepmeep/Wan2GP" target="_blank" rel="noreferrer">WanGP on GitHub</a>
+                  <a className="chip" href="https://github.com/kumailrizvi890/motionfield/blob/main/kaggle/wangp-free-ai.md" target="_blank" rel="noreferrer">Kaggle / Windows guide</a>
+                </div>
+              </div>
+            ) : mode === "free" ? (
               <div className="cost" style={{ marginTop: 12 }}>
                 $0.00 · renders a real downloadable video right here. No key, no account, works offline after load.
               </div>
@@ -599,8 +618,8 @@ export default function Home() {
 
       <div className="genbar"><div className="inner">
         {busy && <div className="progress"><i style={{ width: `${progress}%` }} /></div>}
-        <button className="gen" disabled={!!busy} onClick={mode === "free" ? generateFree : generateAI}>
-          {busy || (mode === "free" ? `Generate free video · ${duration}s` : `Generate with AI · ${cost > 0 ? "$" + cost.toFixed(2) : "free try"}`)}
+        <button className="gen" disabled={!!busy} onClick={mode === "free" ? generateFree : mode === "wangp" ? copyWanPrompt : generateAI}>
+          {busy || (mode === "free" ? `Generate free video · ${duration}s` : mode === "wangp" ? "Copy prompt for free WanGP" : `Generate with AI · ${cost > 0 ? "$" + cost.toFixed(2) : "free try"}`)}
         </button>
       </div></div>
     </main>

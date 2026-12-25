@@ -8,6 +8,7 @@ const MODELS = {
   "alibaba/wan-3.0": { "480p": 0.05, "720p": 0.1, "1080p": 0.2 },
   // Listed on OpenRouter at $0 (rate-limited). Not in the current video
   // catalog, so this is an experimental free attempt, clearly labelled.
+  "minimax/hailuo-3-max": { "480p": 0.05, "720p": 0.08, "1080p": 0.08 },
   "alibaba/wan-2.6:free": { "480p": 0, "720p": 0, "1080p": 0 },
 };
 const ORIGIN = "https://openrouter.ai";
@@ -29,7 +30,7 @@ export async function POST(req) {
   if (!rates) return json({ error: "Model not allowed in this app" }, 400);
   if (!prompt || typeof prompt !== "string" || prompt.length > 2000)
     return json({ error: "Prompt required (max 2000 chars)" }, 400);
-  const dur = Math.min(15, Math.max(2, Number(duration) || 5));
+  const dur = Math.min(15, Math.max(model.startsWith("minimax/") ? 5 : 2, Number(duration) || 5));
   const res = ["480p", "720p", "1080p"].includes(resolution) ? resolution : "480p";
   const aspect = ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"].includes(aspectRatio) ? aspectRatio : "9:16";
   const cost = +(rates[res] * dur).toFixed(4);
@@ -38,7 +39,8 @@ export async function POST(req) {
   if (imageDataUrl && (typeof imageDataUrl !== "string" || !imageDataUrl.startsWith("data:image/") || imageDataUrl.length > 6_000_000))
     return json({ error: "Image too large. Use a photo under ~4MB." }, 400);
 
-  const payload = { model, prompt, duration: dur, resolution: res, aspect_ratio: aspect };
+  const sendRes = model === "minimax/hailuo-3-max" ? (res === "480p" ? "480p" : "768p") : res;
+  const payload = { model, prompt, duration: dur, resolution: sendRes, aspect_ratio: aspect };
   if (imageDataUrl) {
     payload.frame_images = [{ type: "image_url", image_url: { url: imageDataUrl }, frame_type: "first_frame" }];
   }
