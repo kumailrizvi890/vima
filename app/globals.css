@@ -816,3 +816,14 @@ html,body{overflow-x:hidden}
 @media(max-width:820px){.vagent.shots{grid-template-columns:1fr}}
 .vlogo .vi{position:relative;display:inline-block}
 .vlogo .vi::after{content:"";position:absolute;left:50%;top:.08em;transform:translateX(-50%);width:.16em;height:.16em;border-radius:50%;background:#7c5cff;box-shadow:0 0 8px rgba(124,92,255,.8)}
+
+/* Library clean, no dock, logo tittle fix */
+body{padding-bottom:0}
+.dash{padding-bottom:24px}
+@media(max-width:820px){.dash{padding-bottom:20px}}
+.dashstatus{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:75;
+ width:min(680px,calc(100vw - 28px));margin:0;box-shadow:0 22px 60px rgba(0,0,0,.6)}
+.vlogo{line-height:1}
+.vlogo .vi::after{top:.37em;width:.18em;height:.18em;background:#8b5cff;
+ box-shadow:0 0 7px rgba(139,92,255,.75)}
+.deditor{width:min(640px,100%)}

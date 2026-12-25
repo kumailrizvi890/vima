@@ -1023,8 +1023,8 @@ User idea: ${text}`;
       },
       gemini: async () => {
         if (!geminiKey.trim()) return null;
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey.trim()}`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
+        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+          method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey.trim() },
           body: JSON.stringify({ contents: [{ parts: [{ text: instruction }] }] }),
         });
         const d = await r.json();
@@ -1229,16 +1229,11 @@ User idea: ${text}`;
     try { return { ...DEFAULT_POS, ...JSON.parse(localStorage.getItem("mf-canvas-pos") || "{}") }; }
     catch { return DEFAULT_POS; }
   });
-  const [cview, setCview] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("mf-canvas-view") || "null") || { x: 10, y: 10, k: 0.72 }; }
-    catch { return { x: 10, y: 10, k: 0.72 }; }
-  });
+  const [cview, setCview] = useState({ x: 0, y: 0, k: 0.3 });
   const canvasBoxRef = useRef(null);
   const pointersRef = useRef(new Map());
   const dragRef = useRef(null);
-  useEffect(() => { if (!localStorage.getItem("mf-canvas-view") && window.innerWidth < 820) setCview({ x: 6, y: 6, k: 0.52 }); }, []);
   useEffect(() => { try { localStorage.setItem("mf-canvas-pos", JSON.stringify(nodePos)); } catch {} }, [nodePos]);
-  useEffect(() => { try { localStorage.setItem("mf-canvas-view", JSON.stringify(cview)); } catch {} }, [cview]);
   const clampK = (k) => Math.min(1.8, Math.max(0.3, k));
   function zoomAt(cx, cy, factor) {
     setCview((v) => { const k = clampK(v.k * factor);
@@ -1248,7 +1243,24 @@ User idea: ${text}`;
     const box = canvasBoxRef.current; if (!box) return;
     zoomAt(box.clientWidth / 2, box.clientHeight / 2, factor);
   }
-  function resetView() { setCview({ x: 10, y: 10, k: window.innerWidth < 820 ? 0.52 : 0.72 }); }
+  function resetView() {
+    // Default framing: 30% zoom, node cluster centered in the canvas.
+    const box = canvasBoxRef.current;
+    const k = 0.3, cx = 790, cy = 470;
+    if (!box) { setCview({ x: 0, y: 0, k }); return; }
+    setCview({ k, x: Math.round(box.clientWidth / 2 - cx * k),
+      y: Math.round(box.clientHeight / 2 - cy * k) });
+  }
+  const centeredRef = useRef(false);
+  useEffect(() => {
+    if (view !== "app" || tab !== "generate" || centeredRef.current) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      if (canvasBoxRef.current) { centeredRef.current = true; resetView(); clearInterval(t); }
+      else if (++tries > 30) clearInterval(t);
+    }, 100);
+    return () => clearInterval(t);
+  }, [view, tab]);
   function focusNode(id) {
     setSelNode(id); setAgentOpen(false); setTab("generate");
     const box = canvasBoxRef.current; if (!box) return;
@@ -1353,8 +1365,10 @@ User idea: ${text}`;
   async function testBrain() {
     setBrainTest("Testing brains with a real Seattle hook request...");
     const got = await brainText('Reply ONLY JSON {"ok":true,"hook":"one short hook line for a winter Pike Place Seattle reel"}');
-    setBrainTest(got ? `${got.brain} answered: ${got.text.slice(0, 220)}`
-      : "No brain answered. Free brain is at its limit right now. Add a free Gemini key (recommended, no card) or Groq key in Backstage and test again.");
+    const errs = got?.errors?.length
+      ? ` Server brain errors: ${got.errors.map((e) => `${e.brain}: ${e.error}`).join(" | ")}` : "";
+    setBrainTest(got ? `${got.brain} answered: ${got.text.slice(0, 220)}${errs}`
+      : `No brain answered.${errs} Free brain may be at its limit. Add a free Gemini key (recommended, no card) or Groq key in Backstage and test again.`);
   }
   const activePack = packs.find((x) => x.id === packId) || packs[0];
   function savePacks(next) { setPacks(next); try { localStorage.setItem("mf-agent-packs", JSON.stringify(next)); } catch {} }
@@ -1437,10 +1451,13 @@ Return ONLY valid JSON, no markdown:
   }
   async function brainText(instruction) {
     // 1) Server brain (env keys, never exposed) 2) user browser keys 3) free brain
+    let brainErrors = [];
     try {
       const r = await fetch("/api/agent", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ instruction }) });
-      if (r.ok) { const d = await r.json(); if (d.text) return { text: d.text, brain: d.brain }; }
+      const d = await r.json().catch(() => ({}));
+      brainErrors = d.brainErrors || [];
+      if (r.ok && d.text) return { text: d.text, brain: d.model ? `${d.brain} (${d.model})` : d.brain, errors: brainErrors };
     } catch {}
     const keyed = [
       ["opus", anthropicKey, async () => {
@@ -1455,8 +1472,8 @@ Return ONLY valid JSON, no markdown:
           body: JSON.stringify({ model: "gpt-6.3-astra", messages: [{ role: "user", content: instruction }] }) });
         const d = await r.json(); return d.choices?.[0]?.message?.content || ""; }],
       ["gemini", geminiKey, async () => {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey.trim()}`,
-          { method: "POST", headers: { "Content-Type": "application/json" },
+        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+          { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey.trim() },
             body: JSON.stringify({ contents: [{ parts: [{ text: instruction }] }] }) });
         const d = await r.json(); return d.candidates?.[0]?.content?.parts?.[0]?.text || ""; }],
       ["groq", groqKey, async () => {
@@ -1473,7 +1490,9 @@ Return ONLY valid JSON, no markdown:
       const r = await fetch("/api/brain", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ instruction }) });
       const text = await r.text();
-      if (r.ok && text.includes("{")) return { text, brain: r.headers.get("x-vima-brain") || "free" };
+      const hdr = r.headers.get("x-vima-brain-errors");
+      if (hdr) { try { brainErrors = JSON.parse(decodeURIComponent(hdr)); } catch {} }
+      if (r.ok && text.includes("{")) return { text, brain: r.headers.get("x-vima-brain") || "free", errors: brainErrors };
     } catch {}
     return null;
   }
@@ -1960,7 +1979,10 @@ Return ONLY valid JSON, no markdown:
           <section className="vlibwrap">
             <div className="dpanel" style={{marginTop:0}}>
               <div className="dhead"><h2>Library</h2><span>{library.length ? `${library.length} takes, everything editable` : "Your generations land here"}</span>
-                <button className="dchip on" onClick={() => setTab("generate")}>New take</button></div>
+                <span className="drow" style={{margin:0}}>
+                {sceneIds.length > 0 && <button className="dchip" onClick={() => setSceneIds([])}>Clear scene</button>}
+                <button className="dchip" disabled={!!busy || sceneIds.length < 2} onClick={stitchScene}>Stitch scene ({sceneIds.length})</button>
+                <button className="dchip on" onClick={() => setTab("generate")}>New take</button></span></div>
               {library.length === 0
                 ? <div className="dempty">No generations yet. Describe a shot on the canvas and hit Generate.</div>
                 : <div className="dlib">
@@ -1974,10 +1996,6 @@ Return ONLY valid JSON, no markdown:
                       </div>
                     ))}
                   </div>}
-              <div className="drow" style={{ marginTop: 14 }}>
-                <button className="dchip on" disabled={!!busy || sceneIds.length < 2} onClick={stitchScene}>Stitch scene ({sceneIds.length})</button>
-                {sceneIds.length > 0 && <button className="dchip" onClick={() => setSceneIds([])}>Clear scene</button>}
-              </div>
             </div>
           </section>
           ) : (
@@ -2171,7 +2189,9 @@ Return ONLY valid JSON, no markdown:
         <canvas ref={canvasRef} width={W} height={H} style={{ display: "none" }} />
 
         {selected && (
-          <div className="dpanel deditor">
+          <div className="authback" onClick={() => setSelected(null)}>
+          <div className="vdrawer deditor" onClick={(e) => e.stopPropagation()}>
+            <button className="authx" aria-label="Close editor" onClick={() => setSelected(null)}>×</button>
             <p className="dashlabel">Edit {selected.type === "image" ? "image" : "video frame"}</p>
             {selected.type === "image" ? <img className="dmedia" src={selected.url} alt="Editing" /> : <video className="dmedia" src={selected.url} controls playsInline muted loop />}
             <input className="dinput" type="text" placeholder="make it daytime, add snow, remove the car" value={editText} onChange={(e) => setEditText(e.target.value)} />
@@ -2181,6 +2201,7 @@ Return ONLY valid JSON, no markdown:
               <button className="dchip" disabled={!!busy} onClick={() => animateItem(selected)}>Animate</button>
               <button className="dchip" onClick={() => setSelected(null)}>Close</button>
             </div>
+          </div>
           </div>
         )}
 
@@ -2261,18 +2282,6 @@ Return ONLY valid JSON, no markdown:
 
       </>)}
 
-      {view === "landing" && <nav className="vdock" aria-label="Main">
-        <button className={view==="landing"?"on":""} onClick={goLanding}>
-          <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-6v-6h-4v6H4z"/></svg><span>Home</span></button>
-        <button className={view==="app"&&tab==="generate"?"on":""} onClick={()=>openApp("generate")}>
-          <svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg><span>Presets</span></button>
-        <button className="vdockcenter" aria-label="Create" onClick={()=>openApp("generate")}>
-          <svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM3 10l2-5 16 3-1 4M7 6l3 4M12 7l3 3.6M17 8l3 3"/></svg></button>
-        <button className={view==="app"&&tab==="library"?"on":""} onClick={()=>openApp("library")}>
-          <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-9-9c-1.2-2.8.5-6 3.5-6C9 5 12 8 12 8s3-3 5.5-3c3 0 4.7 3.2 3.5 6-2 4.5-9 9-9 9z"/></svg><span>Library</span></button>
-        <button className={view==="app"&&tab==="generate"?"on":""} onClick={()=>openApp("generate")}>
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/></svg><span>Scene</span></button>
-      </nav>}
       {authOpen && (
         <div className="authback" onClick={()=>setAuthOpen(false)}>
           <div className="authcard" onClick={(e)=>e.stopPropagation()}>
