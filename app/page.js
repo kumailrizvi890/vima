@@ -930,21 +930,21 @@ export default function Home() {
   }
   function itemActions(item) {
     return (
-      <div className="row" style={{ marginTop: 8 }}>
-        <button className="chip" disabled={!!busy} onClick={() => { setSelected(item); setEditText(""); }}>✏️ Edit</button>
-        <button className="chip" disabled={!!busy} onClick={() => animateItem(item)}>🎬 Animate</button>
-        <button className="chip" disabled={!!busy} onClick={() => useAsSource(item)}>📌 Use as source</button>
+      <div className="drow" style={{ marginTop: 8 }}>
+        <button className="dchip" disabled={!!busy} onClick={() => { setSelected(item); setEditText(""); }}>Edit</button>
+        <button className="dchip" disabled={!!busy} onClick={() => animateItem(item)}>Animate</button>
+        <button className="dchip" disabled={!!busy} onClick={() => useAsSource(item)}>Use as source</button>
         {item.type === "image"
-          ? <button className="chip" disabled={!!busy} onClick={() => variation(item)}>🔁 Variation</button>
-          : <button className="chip" disabled={!!busy} onClick={() => extractFrame(item)}>🖼 Extract frame</button>}
+          ? <button className="dchip" disabled={!!busy} onClick={() => variation(item)}>Variation</button>
+          : <button className="dchip" disabled={!!busy} onClick={() => extractFrame(item)}>Extract frame</button>}
         {item.type !== "image" && (
-          <button className={`chip ${sceneIds.includes(item.id) ? "red on" : ""}`}
+          <button className={`dchip ${sceneIds.includes(item.id) ? "on" : ""}`}
             onClick={() => setSceneIds(sceneIds.includes(item.id) ? sceneIds.filter((x) => x !== item.id) : [...sceneIds, item.id])}>
-            🎞 {sceneIds.includes(item.id) ? `Scene #${sceneIds.indexOf(item.id) + 1}` : "Add to scene"}
+            {sceneIds.includes(item.id) ? `Scene #${sceneIds.indexOf(item.id) + 1}` : "Add to scene"}
           </button>
         )}
         {item.type !== "image" && [0.5, 2].map((s) => (
-          <button key={s} className="chip" disabled={!!busy} onClick={() => remixVideo(item, s)}>{s}× remix</button>
+          <button key={s} className="dchip" disabled={!!busy} onClick={() => remixVideo(item, s)}>{s}× remix</button>
         ))}
       </div>
     );
@@ -1100,7 +1100,7 @@ User idea: ${text}`;
   }
   async function stitchScene() {
     const clips = sceneIds.map((id) => library.find((i) => i.id === id)).filter(Boolean);
-    if (clips.length < 2) { setError("Add at least 2 clips to the scene first (🎞 Scene button on library videos)."); return; }
+    if (clips.length < 2) { setError("Add at least 2 clips to the scene first (Scene button on library videos)."); return; }
     setError(""); setBusy("Stitching scene…"); setProgress(0);
     try {
       const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -1243,7 +1243,6 @@ User idea: ${text}`;
           <a href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}}>Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();openApp("library");}}>Assets</a>
         </nav>
         <div className="vnavright">
-          <a className="vcircle" href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}} aria-label="Search studio"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg></a>
           {user ? <button className="vsignin" onClick={() => openApp("flow")}>{(user.email||"Studio").split("@")[0]}</button> : <button className="vsignin" onClick={() => setAuthOpen(true)}>Sign in</button>}
           <a className="vcircle" href="#" onClick={(e)=>{e.preventDefault();openApp("library");}} aria-label="Your library"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-5.5 8-5.5s6.5 1.5 8 5.5"/></svg></a>
         </div>
@@ -1413,25 +1412,30 @@ User idea: ${text}`;
       </>)}
       {view === "app" && (<>
       {/* ===== Vima dashboard, reference layout in purple ===== */}
+      <header className="vnav">
+        <a className="vlogo" href="#top" onClick={(e)=>{e.preventDefault();goLanding();}}>vima<i>.</i></a>
+        <nav className="vlinks">
+          <a href="#" onClick={(e)=>{e.preventDefault();setTab("flow");}}>Studio</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("generate");}}>Tools</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("home");}}>Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("library");}}>Assets</a>
+        </nav>
+        <div className="vnavright">
+          {user ? <button className="vsignin" onClick={signOut}>{(user.email||"Studio").split("@")[0]}</button> : <button className="vsignin" onClick={() => setAuthOpen(true)}>Sign in</button>}
+          <a className="vcircle" href="#" onClick={(e)=>{e.preventDefault();setTab("library");}} aria-label="Your library"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-5.5 8-5.5s6.5 1.5 8 5.5"/></svg></a>
+        </div>
+      </header>
       <div className="dash">
         <div className="dashtop">
-          <button className="vlogo" onClick={goLanding}>vima<i>.</i></button>
           <nav className="dashtabs">
             {[["home","Home"],["generate","Generate"],["flow","Flow"],["library","Library"]].map(([id,nm])=>(
               <button key={id} className={tab===id?"on":""} onClick={()=>setTab(id)}>{nm}</button>))}
           </nav>
-          <div className="dashuser">
-            {user ? <><span>{user.email}</span><button className="chip" onClick={signOut}>Sign out</button></>
-              : <button className="vsignin" onClick={()=>setAuthOpen(true)}>Sign in</button>}
-            <button className="vbtn small" disabled={!!busy} onClick={genAction}>Run flow</button>
-          </div>
+          <button className="vbtn small" disabled={!!busy} onClick={genAction}>Run flow</button>
         </div>
         <div className="dashgrid">
           <aside className="dashrail">
             <input className="dashsearch" placeholder="Search assets" value={assetQ} onChange={(e)=>setAssetQ(e.target.value)} />
             <p className="dashlabel">Assets</p>
             <button className="dashasset" onClick={()=>setTab("library")}>▸ My takes <span>{library.length}</span></button>
-            <button className="dashasset" onClick={()=>setTab("generate")}>▸ Scenebuilder <span>{sceneIds.length}</span></button>
+            <button className="dashasset" onClick={()=>setTab("flow")}>▸ Scenebuilder <span>{sceneIds.length}</span></button>
             <p className="dashlabel">Characters</p>
             <div className="dashchars">
               {[["/hero/face.jpg","Portrait"],["/hero/horse.jpg","Rider"],["/hero/tokyo.jpg","City lead"],["/hero/astronaut.jpg","Explorer"]].filter(([img,nm])=>nm.toLowerCase().includes(assetQ.toLowerCase())).map(([img,nm])=>(
@@ -1458,7 +1462,7 @@ User idea: ${text}`;
             <div className="node n-sampler"><p>Director sampler</p>
               {[["Route", classifyRoute(prompt, spec, {duration}).task || "Auto"],["Brain", brainChoice==="auto"?"Auto cast":brainChoice],["Camera", PRESETS.find(x=>x[0]===preset)?.[2]],["Judge", result?.judge?.motion ?? "After take"]].map(([k,v])=>(
                 <div key={k} className="noderow"><span>{k}</span><b>{v}</b></div>))}
-              <button className="chip" disabled={!!busy} onClick={enhancePrompt}>Read prompt</button></div>
+              <button className="dchip" disabled={!!busy} onClick={enhancePrompt}>Read prompt</button></div>
             <div className="node n-voice"><p>Voiceover</p><b>{voice}</b>
               <div className="nodechips"><span>English</span><span>Lip sync soon</span></div></div>
             <div className="node n-preview"><p><span className="dashdot" /> Live preview</p>
@@ -1471,7 +1475,7 @@ User idea: ${text}`;
         </div>
         <div className="dashbar">
           <div className="dashbartabs">{["Script","Emotion","Voice","Camera"].map((t,i)=>(
-            <button key={t} className={i===0?"on":""} onClick={()=>setTab(i===3?"generate":"flow")}>{t}</button>))}</div>
+            <button key={t} className={i===0?"on":""} onClick={()=>setTab(i===3?"generate":i===2?"flow":"generate")}>{t}</button>))}</div>
           <div className="dashprompt">
             <label className="attach">＋<input type="file" accept="image/*" hidden onChange={onPhoto} /></label>
             <textarea value={prompt} onChange={(e)=>setPrompt(e.target.value)} placeholder="Describe the shot. Vima casts the model." rows={2} />
@@ -1483,227 +1487,214 @@ User idea: ${text}`;
           <div className="dashhomegrid">{[["/hero/surfer.jpg","Action"],["/hero/tokyo.jpg","City"],["/hero/kitten.jpg","Creature"],["/hero/chef.jpg","Food"]].map(([img,nm])=>(
             <button key={nm} onClick={()=>{setPrompt(nm+" scene, cinematic real motion");setTab("flow");}}><img src={img} alt="" /><span>{nm}</span></button>))}</div>
         </div>}
-      </div>
-      <div className="studiolabel" id="studio"><span>{tab==="library"?"Library":tab==="generate"?"Generate":"Flow controls"}</span></div>
+        {(error || notice || busy) && <div className="dashstatus">
+          {busy && <><b>{busy}</b>{progress > 0 && <div className="dprogress"><i style={{ width: `${progress}%` }} /></div>}</>}
+          {error && <p className="derr">{error}</p>}
+          {notice && <p className="dok">{notice}</p>}
+        </div>}
+        <canvas ref={canvasRef} width={W} height={H} style={{ display: "none" }} />
 
-      {/* Composer, Flow prompt box × Higgsfield control bar */}
-      <section className="composer" id="create">
-        <div className="modes">
-          {[["text", "Text to Video"], ["frames", "Frames to Video"], ["ingredients", "Ingredients to Video"]].map(([id, nm]) => (
-            <button key={id} className={flowMode === id ? "on" : ""}
-              onClick={() => { setFlowMode(id); if (id === "text") setSourceKind("scene"); }}>{nm}</button>
-          ))}
-        </div>
-        <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Describe the shot. Vima picks the engine. A red robot kid with a glowing heart runs through rainy Seattle at night, slips, gets up laughing, then fireworks explode over the Space Needle as the camera orbits…" />
-        <div className="attachrow">
-          <label className="attach">＋ Start frame
-            <input type="file" accept="image/*" hidden onChange={onPhoto} /></label>
-          <button className="attach" disabled={!!busy} onClick={makeAIImage}>Vima Image</button>
-          <button className="attach" disabled={!!busy} onClick={enhancePrompt}>Vima Director</button>
-          {(() => { const r = recallPrompt(prompt); return r ? (
-            <button className="attach suggest" onClick={() => setPrompt(r.item.prompt)}>
-              Memory: similar to a past clip ({Math.round(r.score * 100)}%)
-            </button>) : null; })()}
-          {routerSuggestion && routerSuggestion.preset !== preset && (
-            <button className="attach suggest" onClick={() => setPreset(routerSuggestion.preset)}>
-              Camera: {PRESETS.find((p) => p[0] === routerSuggestion.preset)?.[2]} {Math.round(routerSuggestion.confidence * 100)}%
-            </button>
-          )}
-        </div>
-        <div className="controlbar">
-          <select className="modelchip" value={mode} onChange={(e) => setMode(e.target.value)} aria-label="Model">
-            {ENGINES.map(([id, nm]) => <option key={id} value={id}>{nm}</option>)}
-          </select>
-          <div className="seg">
-            {Object.keys(SIZES).map((a) => (
-              <button key={a} className={aspect === a ? "on" : ""} onClick={() => setAspect(a)}>{a}</button>
-            ))}
-          </div>
-          <div className="seg">
-            {[3, 5, 8].map((d) => (
-              <button key={d} className={duration === d ? "on" : ""} onClick={() => setDuration(d)}>{d}s</button>
-            ))}
-          </div>
-          <button className={`brainchip ${enhance ? "on" : ""}`} onClick={() => setEnhance(!enhance)}
-            title="Vima Director">{enhance ? "Director On" : "Director Off"}</button>
-          <button className="generate" disabled={!!busy} onClick={genAction}>{genLabel} →</button>
-        </div>
-        {busy && <div className="progress"><i style={{ width: `${progress}%` }} /></div>}
-        <div className="limits">
-          {ENGINES.map(([id, nm, ds, lim]) => (
-            <button key={id} className={`limit ${mode === id ? "on" : ""}`} onClick={() => setMode(id)}>
-              <b>{nm}</b><span>{ds} · {lim}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {error && <div className="err">{error}</div>}
-      {notice && <div className="ok">{notice}</div>}
-
-      {/* Stage: only real source/result, never the cartoon */}
-      {(sourceKind === "photo" || result) && (
-        <section className="stagewrap">
-          {result
-            ? (result.type === "image"
-              ? <img className="result" src={result.url} alt="Generated" />
-              : <video className="result" src={result.url} controls playsInline loop />)
-            : <canvas ref={canvasRef} width={W} height={H} className="result" />}
-          {result && <>
-            <p className="small">{result.type === "image" ? "Your image" : "Your clip"} · {result.model || ""}</p>
-            <div className="row">
-              <a className="dl" href={result.url} download={`vima-${result.preset}.${result.ext || "webm"}`}>⬇ Download</a>
-              <button className="dl" onClick={shareResult}>Share</button>
+        {tab === "home" && <div className="dgrid2">
+          <div className="dpanel"><p className="dashlabel">Studio overview</p>
+            <div className="dstats">
+              <div><b>{library.length}</b><span>Takes</span></div>
+              <div><b>{sceneIds.length}</b><span>In scene</span></div>
+              <div><b>{result?.judge?.motion ?? "Ready"}</b><span>Judge</span></div>
+              <div><b>{owner ? "Owner" : "Free"}</b><span>Plan</span></div>
             </div>
-            {itemActions(result)}
-          </>}
-        </section>
-      )}
-      {!(sourceKind === "photo" || result) && <canvas ref={canvasRef} width={W} height={H} style={{ display: "none" }} />}
-
-      {spec && (
-        <section className="panel editor">
-          <p className="label">Vima Director: shot spec</p>
-          {[["subject", "Subject"], ["action", "Action over time"], ["setting", "Setting"], ["lighting", "Lighting"], ["mood", "Mood"]].map(([k, nm]) => (
-            <div key={k} className="specrow">
-              <span>{nm}</span>
-              <input type="text" value={spec[k] || ""} onChange={(e) => setSpec({ ...spec, [k]: e.target.value })} />
+            <div className="drow">
+              <button className="dchip on" onClick={() => setTab("generate")}>Generate a take</button>
+              <button className="dchip" onClick={() => setTab("flow")}>Open flow</button>
+              <button className="dchip" onClick={() => setTab("library")}>My library</button>
             </div>
-          ))}
-          <p className="label" style={{ marginTop: 12 }}>Directed shot prompt</p>
-          <textarea className="specprompt" value={spec.video_prompt || ""}
-            onChange={(e) => setSpec({ ...spec, video_prompt: e.target.value })} />
-          {spec.shots?.length > 1 && (
-            <div className="row" style={{ marginTop: 10 }}>
-              {spec.shots.map((s, i) => (
-                <button key={i} className="chip" onClick={() => setSpec({ ...spec, video_prompt: s.video_prompt })}>
-                  Beat {i + 1}: {s.beat}
+          </div>
+          <div className="dpanel"><p className="dashlabel">Latest take</p>
+            {library[0] ? <>
+              {library[0].type === "image" ? <img className="dmedia" src={library[0].url} alt="Latest take" /> : <video className="dmedia" src={library[0].url} controls playsInline muted loop />}
+              <p className="dsmall">{library[0].prompt || "Your latest generation"}</p>
+              <div className="drow"><a className="dchip on" href={library[0].url} download={`vima-${library[0].preset}.${library[0].ext || "webm"}`}>Download</a>
+              <button className="dchip" onClick={() => { setSelected(library[0]); setTab("library"); }}>Edit take</button></div>
+            </> : <p className="dsmall">Nothing yet. Describe a shot below and Vima directs the rest.</p>}
+          </div>
+        </div>}
+
+        {tab === "generate" && <>
+        <div className="dgrid2" id="presets">
+          <div className="dpanel">
+            <p className="dashlabel">Shot setup</p>
+            <div className="dseg">
+              {[["text", "Text"], ["frames", "Frames"], ["ingredients", "Ingredients"]].map(([id, nm]) => (
+                <button key={id} className={flowMode === id ? "on" : ""} onClick={() => { setFlowMode(id); if (id === "text") setSourceKind("scene"); }}>{nm} to Video</button>
+              ))}
+            </div>
+            <div className="drow">
+              <label className="dchip">Start frame<input type="file" accept="image/*" hidden onChange={onPhoto} /></label>
+              <button className="dchip" disabled={!!busy} onClick={makeAIImage}>Make image</button>
+              <button className="dchip" disabled={!!busy} onClick={enhancePrompt}>Read prompt</button>
+              <button className={`dchip ${enhance ? "on" : ""}`} onClick={() => setEnhance(!enhance)}>Director {enhance ? "on" : "auto"}</button>
+            </div>
+            {(() => { const r = recallPrompt(prompt); return r ? (
+              <button className="dchip suggest" onClick={() => setPrompt(r.item.prompt)}>Memory match {Math.round(r.score * 100)}%: reuse past prompt</button>) : null; })()}
+            {routerSuggestion && routerSuggestion.preset !== preset && (
+              <button className="dchip suggest" onClick={() => setPreset(routerSuggestion.preset)}>
+                Camera suggestion: {PRESETS.find((p) => p[0] === routerSuggestion.preset)?.[2]} {Math.round(routerSuggestion.confidence * 100)}%
+              </button>
+            )}
+            <p className="dashlabel">Format</p>
+            <div className="drow">
+              <div className="dseg">{Object.keys(SIZES).map((a) => (
+                <button key={a} className={aspect === a ? "on" : ""} onClick={() => setAspect(a)}>{a}</button>))}</div>
+              <div className="dseg">{[3, 5, 8].map((d) => (
+                <button key={d} className={duration === d ? "on" : ""} onClick={() => setDuration(d)}>{d}s</button>))}</div>
+            </div>
+            <p className="dashlabel">Route</p>
+            <div className="dseg">
+              {ENGINES.map(([id, nm]) => (
+                <button key={id} className={mode === id ? "on" : ""} onClick={() => setMode(id)}>{nm}</button>))}
+            </div>
+            <p className="dsmall">{ENGINES.find((e) => e[0] === mode)?.[2]}. {ENGINES.find((e) => e[0] === mode)?.[3]}.</p>
+            {mode === "freeai" && <>
+              <div className="dseg">
+                {[["auto", "Auto route"], ["wan", "Motion"], ["hunyuan", "Cinema"], ["ltx", "Draft"]].map(([id, nm]) => (
+                  <button key={id} className={freeModel === id ? "on" : ""} onClick={() => setFreeModel(id)}>{nm}</button>))}
+              </div>
+              <input className="dinput" type="password" placeholder="Studio access token, optional and free" value={hfToken} autoComplete="off"
+                onChange={(e) => { setHfToken(e.target.value); localStorage.setItem("mf-hf-token", e.target.value.trim()); setHfStatus(""); }}
+                onBlur={async () => {
+                  if (!hfToken.trim()) return;
+                  setHfStatus("Checking token...");
+                  try {
+                    const r = await fetch("https://huggingface.co/api/whoami-v2", { headers: { Authorization: `Bearer ${hfToken.trim()}` } });
+                    if (!r.ok) throw new Error(r.status);
+                    const d = await r.json();
+                    setHfStatus(`Token works, ${d.name}. Hit Generate.`);
+                  } catch { setHfStatus("Token check failed. Re-copy it, or hit Generate and see."); }
+                }} />
+              {hfStatus && <p className="dsmall">{hfStatus}</p>}
+            </>}
+            {mode === "flow" && <div className="drow"><a className="dchip" href="https://labs.google/fx/tools/flow" target="_blank" rel="noreferrer">Open overflow studio</a></div>}
+            {mode === "wangp" && <div className="drow">
+              <a className="dchip" href="https://github.com/deepbeepmeep/Wan2GP" target="_blank" rel="noreferrer">Local engine repo</a>
+              <a className="dchip" href="https://github.com/kumailrizvi890/vima/blob/main/kaggle/wangp-free-ai.md" target="_blank" rel="noreferrer">Kaggle guide</a>
+            </div>}
+            <button className="dgenerate" disabled={!!busy} onClick={genAction}>{genLabel} →</button>
+          </div>
+
+          <div className="dpanel">
+            <p className="dashlabel">Camera presets</p>
+            <div className="dpresets">
+              {PRESETS.map(([id, ic, nm, ds]) => (
+                <button key={id} className={preset === id ? "on" : ""} onClick={() => setPreset(id)}>
+                  <span>{ic}</span><b>{nm}</b><small>{ds}</small>
                 </button>
               ))}
             </div>
-          )}
-          <div className="row" style={{ marginTop: 10 }}>
-            <button className="chip" disabled={!!busy} onClick={enhancePrompt}>↻ Re-read prompt</button>
-            <button className="chip" onClick={() => setSpec(null)}>Clear</button>
-          </div>
-        </section>
-      )}
-
-      {/* Higgsfield preset rail */}
-      <section id="presets">
-        <div className="sectionhead"><h2>Camera presets</h2><span>Basic & Epic control · {PRESETS.find((p) => p[0] === preset)?.[2]} selected</span></div>
-        <div className="rail">
-          {PRESETS.map(([id, ic, nm, ds]) => (
-            <button key={id} className={`presetcard ${preset === id ? "on" : ""}`} onClick={() => setPreset(id)}>
-              <span className="pic">{ic}</span><span className="pnm">{nm}</span><span className="pds">{ds}</span>
-            </button>
-          ))}
-        </div>
-        <div className="row" style={{ marginTop: 12 }}>
-          <span className="small">Intensity {intensity.toFixed(1)}×</span>
-          <input type="range" min="0.4" max="1.6" step="0.1" value={intensity}
-            onChange={(e) => setIntensity(+e.target.value)} style={{ flex: 1 }} />
-          {Object.entries({ vignette: "Vignette", grain: "Grain", letterbox: "Letterbox", caption: "Caption" }).map(([k, nm]) => (
-            <button key={k} className={`chip ${fx[k] ? "on" : ""}`} onClick={() => setFx({ ...fx, [k]: !fx[k] })}>{nm}</button>
-          ))}
-        </div>
-      </section>
-
-      {/* Engine settings */}
-      <section className="panel">
-        <p className="label">{ENGINES.find((e) => e[0] === mode)?.[1]} settings</p>
-        {mode === "freeai" ? (
-          <div className="stack">
-            <div className="cost">Describe the shot. Vima classifies it (action, anime, face, product, landscape…), routes the best engine, and reroutes automatically if the studio is busy. 1–5 min.</div>
-            <details className="backstage"><summary>Backstage: manual override</summary>
-            <div className="row">
-              {[["auto", "Auto (recommended)"], ["wan", "Motion engine"], ["hunyuan", "Cinema engine"], ["ltx", "Draft engine"]].map(([id, nm]) => (
-                <button key={id} className={`chip ${freeModel === id ? "on" : ""}`} onClick={() => setFreeModel(id)}>{nm}</button>
+            <div className="drow" style={{ marginTop: 12 }}>
+              <span className="dsmall">Intensity {intensity.toFixed(1)}x</span>
+              <input type="range" min="0.4" max="1.6" step="0.1" value={intensity} onChange={(e) => setIntensity(+e.target.value)} style={{ flex: 1 }} />
+            </div>
+            <div className="drow">
+              {Object.entries({ vignette: "Vignette", grain: "Grain", letterbox: "Letterbox", caption: "Caption" }).map(([k, nm]) => (
+                <button key={k} className={`dchip ${fx[k] ? "on" : ""}`} onClick={() => setFx({ ...fx, [k]: !fx[k] })}>{nm}</button>
               ))}
-            </div></details>
-            <input type="password" placeholder="Studio access token (optional, free) (hf_…), free, no card" value={hfToken} autoComplete="off"
-              onChange={(e) => { setHfToken(e.target.value); localStorage.setItem("mf-hf-token", e.target.value.trim()); setHfStatus(""); }}
-              onBlur={async () => {
-                if (!hfToken.trim()) return;
-                setHfStatus("Checking token…");
-                try {
-                  const r = await fetch("https://huggingface.co/api/whoami-v2", { headers: { Authorization: `Bearer ${hfToken.trim()}` } });
-                  if (!r.ok) throw new Error(r.status);
-                  const d = await r.json();
-                  setHfStatus(`✅ Token works, ${d.name}. Hit Generate.`);
-                } catch { setHfStatus("⚠️ Token check failed, re-copy it, or hit Generate and see."); }
-              }} />
-            {hfStatus && <p className="small">{hfStatus}</p>}
-            <p className="small">Optional free token raises your daily studio capacity. Details in Backstage below.</p>
+            </div>
+            {result && <>
+              <p className="dashlabel">Result</p>
+              {result.type === "image" ? <img className="dmedia" src={result.url} alt="Generated" /> : <video className="dmedia" src={result.url} controls playsInline loop />}
+              <div className="drow">
+                <a className="dchip on" href={result.url} download={`vima-${result.preset}.${result.ext || "webm"}`}>Download</a>
+                <button className="dchip" onClick={shareResult}>Share</button>
+                <button className="dchip" onClick={() => setTab("library")}>Open in library</button>
+              </div>
+              {itemActions(result)}
+            </>}
           </div>
-        ) : mode === "flow" ? (
-          <div className="stack">
-            <div className="cost">Overflow capacity when the main studio is full.</div>
-            <div className="row"><a className="chip" href="https://labs.google/fx/tools/flow" target="_blank" rel="noreferrer">Open overflow</a></div>
-          </div>
-        ) : mode === "wangp" ? (
-          <div className="stack">
-            <div className="cost">Run Vima on your own GPU, unlimited, your hardware.</div>
-            <div className="row">
-              <a className="chip" href="https://github.com/deepbeepmeep/Wan2GP" target="_blank" rel="noreferrer">Local engine repo</a>
-              <a className="chip" href="https://github.com/kumailrizvi890/vima/blob/main/kaggle/wangp-free-ai.md" target="_blank" rel="noreferrer">Kaggle guide</a>
+        </div>
+        </>}
+
+        {(tab === "flow" || tab === "generate") && spec && (
+          <div className="dpanel">
+            <p className="dashlabel">Director shot spec</p>
+            <div className="dspecgrid">
+              {[["subject", "Subject"], ["action", "Action"], ["setting", "Setting"], ["lighting", "Lighting"], ["mood", "Mood"]].map(([k, nm]) => (
+                <label key={k}><span>{nm}</span>
+                  <input className="dinput" type="text" value={spec[k] || ""} onChange={(e) => setSpec({ ...spec, [k]: e.target.value })} /></label>
+              ))}
+            </div>
+            <textarea className="dinput dtextarea" value={spec.video_prompt || ""} onChange={(e) => setSpec({ ...spec, video_prompt: e.target.value })} />
+            <div className="drow">
+              {spec.shots?.length > 1 && spec.shots.map((s, i) => (
+                <button key={i} className="dchip" onClick={() => setSpec({ ...spec, video_prompt: s.video_prompt })}>Beat {i + 1}: {s.beat}</button>
+              ))}
+              <button className="dchip" disabled={!!busy} onClick={enhancePrompt}>Re-read prompt</button>
+              <button className="dchip" onClick={() => setSpec(null)}>Clear spec</button>
+              <button className="dchip on" disabled={!!busy} onClick={genAction}>Generate this shot</button>
             </div>
           </div>
-        ) : null}
-      </section>
+        )}
 
-      {selected && (
-        <section className="panel editor">
-          <p className="label">✏️ Edit {selected.type === "image" ? "image" : "video frame"}</p>
-          {selected.type === "image"
-            ? <img className="result" src={selected.url} alt="Editing" />
-            : <video className="result" src={selected.url} controls playsInline muted loop />}
-          <input type="text" placeholder="make it daytime · add snow · remove the car"
-            value={editText} onChange={(e) => setEditText(e.target.value)} style={{ marginTop: 10 }} />
-          <div className="row" style={{ marginTop: 10 }}>
-            <button className="chip red on" disabled={!!busy} onClick={() => editImage(selected)}>Apply edit</button>
-            <button className="chip" disabled={!!busy} onClick={() => variation(selected)}>🔁 Variation</button>
-            <button className="chip" disabled={!!busy} onClick={() => animateItem(selected)}>🎬 Animate</button>
-            <button className="chip" onClick={() => setSelected(null)}>Close</button>
+        {tab === "flow" && <div className="dgrid2" id="scene">
+          <div className="dpanel">
+            <p className="dashlabel">Scenebuilder</p>
+            <p className="dsmall">{sceneIds.length ? `${sceneIds.length} clips in tap order. Stitch into one ${aspect} video.` : "Add library videos to build a sequence. Open Library and tap Add to scene."}</p>
+            <div className="drow">
+              <button className="dchip on" disabled={!!busy || sceneIds.length < 2} onClick={stitchScene}>Stitch scene ({sceneIds.length})</button>
+              {sceneIds.length > 0 && <button className="dchip" onClick={() => setSceneIds([])}>Clear</button>}
+              <button className="dchip" onClick={() => setTab("library")}>Pick clips</button>
+            </div>
           </div>
-        </section>
-      )}
+          <div className="dpanel">
+            <p className="dashlabel">Flow controls</p>
+            <div className="drow">
+              <button className="dchip" disabled={!!busy} onClick={enhancePrompt}>Read prompt into nodes</button>
+              <button className="dchip" onClick={() => setTab("generate")}>Camera and format</button>
+              <button className={`dchip ${charLock ? "on" : ""}`} onClick={() => setCharLock(!charLock)}>Character lock {charLock ? "on" : "off"}</button>
+            </div>
+            <p className="dsmall">Prompt, character, director and voice nodes feed the live preview. Run flow generates from the current node setup.</p>
+          </div>
+        </div>}
 
-      <section id="gallery">
-        <div className="sectionhead"><h2>Last Made</h2><span>{library.length ? `${library.length} · everything editable` : "Your generations land here"}</span></div>
-        {library.length === 0
-          ? <div className="empty">No generations yet, write a prompt above and hit Generate.</div>
-          : <div className="gallery">
-              {library.map((i) => (
-                <div className="gcard" key={i.id}>
-                  {i.type === "image"
-                    ? <img src={i.url} alt="Generated" />
-                    : <video src={i.url} controls playsInline muted loop />}
-                  <p className="gmeta">{i.type === "image" ? "🖼" : "🎬"} {i.model || i.mode} · {i.preset}</p>
-                  {i.prompt && <p className="gprompt">{i.prompt}</p>}
-                  <a href={i.url} download={`vima-${i.preset}.${i.ext || "webm"}`}>⬇ Download</a>
-                  {itemActions(i)}
-                </div>
-              ))}
-            </div>}
-      </section>
+        {selected && (
+          <div className="dpanel deditor">
+            <p className="dashlabel">Edit {selected.type === "image" ? "image" : "video frame"}</p>
+            {selected.type === "image" ? <img className="dmedia" src={selected.url} alt="Editing" /> : <video className="dmedia" src={selected.url} controls playsInline muted loop />}
+            <input className="dinput" type="text" placeholder="make it daytime, add snow, remove the car" value={editText} onChange={(e) => setEditText(e.target.value)} />
+            <div className="drow">
+              <button className="dchip on" disabled={!!busy} onClick={() => editImage(selected)}>Apply edit</button>
+              <button className="dchip" disabled={!!busy} onClick={() => variation(selected)}>Variation</button>
+              <button className="dchip" disabled={!!busy} onClick={() => animateItem(selected)}>Animate</button>
+              <button className="dchip" onClick={() => setSelected(null)}>Close</button>
+            </div>
+          </div>
+        )}
 
-      <section className="panel" id="scene">
-        <p className="label">🎞 Scenebuilder</p>
-        <p className="small">{sceneIds.length
-          ? `${sceneIds.length} clips in tap order, stitch into one ${aspect} video.`
-          : "Add library videos with 🎞 to build a sequence, Flow-style."}</p>
-        <div className="row" style={{ marginTop: 8 }}>
-          <button className="chip red on" disabled={!!busy || sceneIds.length < 2} onClick={stitchScene}>Stitch scene ({sceneIds.length})</button>
-          {sceneIds.length > 0 && <button className="chip" onClick={() => setSceneIds([])}>Clear</button>}
-        </div>
-      </section>
+        {tab === "library" && <div className="dpanel">
+          <div className="dhead"><h2>Library</h2><span>{library.length ? `${library.length} takes, everything editable` : "Your generations land here"}</span>
+            <button className="dchip on" onClick={() => setTab("generate")}>New take</button></div>
+          {library.length === 0
+            ? <div className="dempty">No generations yet. Describe a shot in the prompt bar and hit Generate.</div>
+            : <div className="dlib">
+                {library.filter((i) => !assetQ || (i.prompt || "").toLowerCase().includes(assetQ.toLowerCase())).map((i) => (
+                  <div className="dcard" key={i.id}>
+                    {i.type === "image" ? <img src={i.url} alt="Generated" /> : <video src={i.url} controls playsInline muted loop />}
+                    <p className="dmeta">{i.type === "image" ? "Image" : "Video"} · {i.model || i.mode} · {i.preset}{i.judge ? ` · Judge ${i.judge.motion}` : ""}</p>
+                    {i.prompt && <p className="dprompt">{i.prompt}</p>}
+                    <div className="drow"><a className="dchip on" href={i.url} download={`vima-${i.preset}.${i.ext || "webm"}`}>Download</a></div>
+                    {itemActions(i)}
+                  </div>
+                ))}
+              </div>}
+          <div className="drow" style={{ marginTop: 14 }}>
+            <button className="dchip on" disabled={!!busy || sceneIds.length < 2} onClick={stitchScene}>Stitch scene ({sceneIds.length})</button>
+            {sceneIds.length > 0 && <button className="dchip" onClick={() => setSceneIds([])}>Clear scene</button>}
+          </div>
+        </div>}
 
-      <section className="panel"><details className="backstage"><summary>Backstage: engines, keys, owner</summary>
-        <p className="label">Infinity stones: every free power, one engine (yours)</p>
-        <div className="cost" style={{ marginBottom: 12 }}>🔒 Hard $0 cap on Vima itself: no card on file, free routes can never charge you. Pro brains (Astra/Opus) only run on a paid key you add yourself below.</div>
-        <div className="limits">
+        <details className="dpanel dbackstage"><summary>Backstage: engines, keys, owner</summary>
+
+        <p className="dashlabel">Infinity stones: every free power, one engine (yours)</p>
+        <div className="dsmall" style={{ marginBottom: 12 }}>🔒 Hard $0 cap on Vima itself: no card on file, free routes can never charge you. Pro brains (Astra/Opus) only run on a paid key you add yourself below.</div>
+        <div className="dlimits">
           {[
             ["🧠 GPT-6.3 Astra", "Pro brain · paid key · audio/video", "https://platform.openai.com/api-keys"],
             ["🧠 Claude Opus 5.6", "Pro brain · paid key · hardest shots", "https://console.anthropic.com/settings/keys"],
@@ -1725,65 +1716,67 @@ User idea: ${text}`;
             ["🎬 Alibaba Wan API", "50s free quota · 90 days", "https://www.alibabacloud.com/product/modelstudio"],
             ["🎬 Kling", "66 free credits/day · web", "https://klingai.com"],
           ].map(([nm, ds, url]) => (
-            <a key={nm} className="limit" href={url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+            <a key={nm} className="dlimit" href={url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
               <b>{nm}</b><span>{ds}</span>
             </a>
           ))}
         </div>
         {Object.keys(gateway).length > 0 && (
-          <p className="small" style={{ marginTop: 12 }}>
+          <p className="dsmall" style={{ marginTop: 12 }}>
             Gateway ledger: {Object.entries(gateway).map(([id, g]) =>
               `${id} ${g.calls} calls · ~${g.quotaUsed}s quota${circuitOpen(id) ? " · circuit OPEN" : ""}`).join(" · ")}
           </p>
         )}
-        <div className="stack" style={{ marginTop: 14 }}>
-          <input type="password" placeholder="Gemini free API key (aistudio.google.com/apikey), browser only"
+        <div className="dstack" style={{ marginTop: 14 }}>
+          <input className="dinput" type="password" placeholder="Gemini free API key (aistudio.google.com/apikey), browser only"
             value={geminiKey} autoComplete="off"
             onChange={(e) => { setGeminiKey(e.target.value); localStorage.setItem("mf-gemini-key", e.target.value.trim()); }} />
-          <input type="password" placeholder="Groq free API key (console.groq.com/keys), browser only"
+          <input className="dinput" type="password" placeholder="Groq free API key (console.groq.com/keys), browser only"
             value={groqKey} autoComplete="off"
             onChange={(e) => { setGroqKey(e.target.value); localStorage.setItem("mf-groq-key", e.target.value.trim()); }} />
-          <input type="password" placeholder="Pollinations free API key (enter.pollinations.ai/keys), backend video stone"
+          <input className="dinput" type="password" placeholder="Pollinations free API key (enter.pollinations.ai/keys), backend video stone"
             value={pollKey} autoComplete="off"
             onChange={(e) => { setPollKey(e.target.value); localStorage.setItem("mf-poll-key", e.target.value.trim()); }} />
-          <p className="small">Free brains, no card. With either key the director brain becomes a real frontier-class LLM that catches every detail of your prompt. Keys never leave this browser except to Google/Groq.</p>
-          <p className="label" style={{ marginTop: 10 }}>Director brain</p>
-          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+          <p className="dsmall">Free brains, no card. With either key the director brain becomes a real frontier-class LLM that catches every detail of your prompt. Keys never leave this browser except to Google/Groq.</p>
+          <p className="dashlabel" style={{ marginTop: 10 }}>Director brain</p>
+          <div className="drow" style={{ flexWrap: "wrap", gap: 8 }}>
             {[["auto","Auto (routed)"],["astra","GPT-6.3 Astra"],["opus","Claude Opus 5.6"],["gemini","Gemini"],["groq","Groq"],["free","Free only"]].map(([id, nm]) => (
-              <button key={id} className={`chip ${brainChoice === id ? "on" : ""}`}
+              <button key={id} className={`dchip ${brainChoice === id ? "on" : ""}`}
                 onClick={() => { setBrainChoice(id); localStorage.setItem("mf-brain", id); }}>{nm}</button>
             ))}
           </div>
-          <p className="small">Auto routes sound/dialogue/reference shots to Astra, complex multi-shot to Opus, everything else to the free/Gemini brain. Pro brains are paid APIs, they only run with your key below, and Vima never bills you for them.</p>
-          <input type="password" placeholder="OpenAI key for GPT-6.3 Astra (platform.openai.com/api-keys), paid, browser only"
+          <p className="dsmall">Auto routes sound/dialogue/reference shots to Astra, complex multi-shot to Opus, everything else to the free/Gemini brain. Pro brains are paid APIs, they only run with your key below, and Vima never bills you for them.</p>
+          <input className="dinput" type="password" placeholder="OpenAI key for GPT-6.3 Astra (platform.openai.com/api-keys), paid, browser only"
             value={openaiKey} autoComplete="off"
             onChange={(e) => { setOpenaiKey(e.target.value); localStorage.setItem("mf-openai-key", e.target.value.trim()); }} />
-          <input type="password" placeholder="Anthropic key for Claude Opus 5.6 (console.anthropic.com), paid, browser only"
+          <input className="dinput" type="password" placeholder="Anthropic key for Claude Opus 5.6 (console.anthropic.com), paid, browser only"
             value={anthropicKey} autoComplete="off"
             onChange={(e) => { setAnthropicKey(e.target.value); localStorage.setItem("mf-anthropic-key", e.target.value.trim()); }} />
-          <input type="text" placeholder="Vima-1 endpoint URL (your model, routed first when set)"
+          <input className="dinput" type="text" placeholder="Vima-1 endpoint URL (your model, routed first when set)"
             defaultValue={typeof window !== "undefined" ? localStorage.getItem("mf-vima1-endpoint") || "" : ""}
             onChange={(e) => localStorage.setItem("mf-vima1-endpoint", e.target.value.trim())} />
-          <label className="small" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <label className="dsmall" style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <input type="checkbox" checked={owner} onChange={(e) => { setOwner(e.target.checked); localStorage.setItem("mf-owner", e.target.checked ? "1" : "0"); }} />
             Owner mode, Kumail unlimited, hard $0, no credits ever
           </label>
-          {owner && <p className="small">Owner mode on: every route free, no limits applied to you.</p>}
+          {owner && <p className="dsmall">Owner mode on: every route free, no limits applied to you.</p>}
         </div>
-        </details></section>
+        
+        </details>
+      </div>
 
       </>)}
 
       <nav className="vdock" aria-label="Main">
         <button className={view==="landing"?"on":""} onClick={goLanding}>
           <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-6v-6h-4v6H4z"/></svg><span>Home</span></button>
-        <button className={view==="app"&&tab==="generate"?"on":""} onClick={()=>{openApp("generate");setTimeout(()=>document.getElementById("presets")?.scrollIntoView({behavior:"smooth"}),80);}}>
+        <button className={view==="app"&&tab==="generate"?"on":""} onClick={()=>openApp("generate")}>
           <svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg><span>Presets</span></button>
         <button className="vdockcenter" aria-label="Create" onClick={()=>openApp("flow")}>
           <svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM3 10l2-5 16 3-1 4M7 6l3 4M12 7l3 3.6M17 8l3 3"/></svg></button>
         <button className={view==="app"&&tab==="library"?"on":""} onClick={()=>openApp("library")}>
           <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-9-9c-1.2-2.8.5-6 3.5-6C9 5 12 8 12 8s3-3 5.5-3c3 0 4.7 3.2 3.5 6-2 4.5-9 9-9 9z"/></svg><span>Library</span></button>
-        <button className="" onClick={()=>{openApp("generate");setTimeout(()=>document.getElementById("scene")?.scrollIntoView({behavior:"smooth"}),80);}}>
+        <button className={view==="app"&&tab==="flow"?"on":""} onClick={()=>openApp("flow")}>
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/></svg><span>Scene</span></button>
       </nav>
       {authOpen && (
@@ -1805,10 +1798,10 @@ User idea: ${text}`;
           </div>
         </div>
       )}
-      <footer className="foot">
+      {view === "landing" && <footer className="foot">
         vima. One studio, every model, zero searching. Describe it. Vima directs.
         Share → Add to Home Screen to run it like an app.
-      </footer>
+      </footer>}
     </main>
   );
 }
