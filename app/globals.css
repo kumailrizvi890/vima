@@ -827,3 +827,14 @@ body{padding-bottom:0}
 .vlogo .vi::after{top:.37em;width:.18em;height:.18em;background:#8b5cff;
  box-shadow:0 0 7px rgba(139,92,255,.75)}
 .deditor{width:min(640px,100%)}
+
+/* Canvas drag usability */
+.vnode{cursor:grab;touch-action:none}
+.vnode input,.vnode textarea,.vnode select,.vnode video{touch-action:auto;cursor:auto}
+.vnode button,.vnode a,.vnode label{cursor:pointer}
+.vnode.sel{z-index:10}
+.vnode.dragging{z-index:20;cursor:grabbing;border-color:#8b5cff;
+ box-shadow:0 0 0 2px rgba(139,92,255,.65),0 30px 70px rgba(0,0,0,.65)}
+.vnodehead{padding:12px 6px;margin:-8px -6px 8px;border-radius:12px}
+.vnodehead:hover{background:rgba(139,92,255,.12)}
+.vdrag{font-size:19px!important;padding:2px 4px}

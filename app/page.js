@@ -1268,11 +1268,34 @@ User idea: ${text}`;
     setCview((v) => ({ ...v, x: box.clientWidth / 2 - (nx + NODE_W[id] / 2) * v.k,
       y: Math.max(10, box.clientHeight / 2 - (ny + 140) * v.k) }));
   }
-  function nodeDragStart(e, id) {
-    e.stopPropagation(); setSelNode(id);
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    dragRef.current = { kind: "node", id, sx: e.clientX, sy: e.clientY, orig: nodePos[id] };
+  const [dragNode, setDragNode] = useState("");
+  const cviewRef = useRef(cview); cviewRef.current = cview;
+  const nodePosRef = useRef(nodePos); nodePosRef.current = nodePos;
+  function nodePointerDown(e, id) {
+    setSelNode(id);
+    // Inputs, buttons and media stay fully usable; drag from anywhere else
+    // on the node (header, padding, labels, empty space).
+    if (e.target.closest("input,textarea,select,button,a,label,video,[contenteditable]")) return;
+    e.stopPropagation();
+    e.preventDefault();
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+    setDragNode(id);
+    dragRef.current = { kind: "node", id, sx: e.clientX, sy: e.clientY, orig: nodePosRef.current[id] };
   }
+  useEffect(() => {
+    const move = (e) => {
+      const d = dragRef.current; if (!d || d.kind !== "node") return;
+      const k = cviewRef.current.k;
+      const dx = (e.clientX - d.sx) / k, dy = (e.clientY - d.sy) / k;
+      setNodePos((p) => ({ ...p, [d.id]: [Math.round(d.orig[0] + dx), Math.round(d.orig[1] + dy)] }));
+    };
+    const up = () => { if (dragRef.current?.kind === "node") { dragRef.current = null; setDragNode(""); } };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => { window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
+  }, []);
   function canvasPointerDown(e) {
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointersRef.current.size === 2) {
@@ -1320,7 +1343,7 @@ User idea: ${text}`;
       speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {}
   }
   const nodeHead = (id, title, sub) => (
-    <div className="vnodehead" onPointerDown={(e) => nodeDragStart(e, id)}>
+    <div className="vnodehead" title="Drag to move">
       <span className="vdrag" aria-hidden="true">⠿</span><b>{title}</b>{sub && <span>{sub}</span>}
       <i className={`vport ${stage ? "live" : ""}`} />
     </div>
@@ -1988,7 +2011,9 @@ Return ONLY valid JSON, no markdown:
                 : <div className="dlib">
                     {library.filter((i) => !assetQ || (i.prompt || "").toLowerCase().includes(assetQ.toLowerCase())).map((i) => (
                       <div className="dcard" key={i.id}>
-                        {i.type === "image" ? <img src={i.url} alt="Generated" /> : <video src={i.url} controls playsInline muted loop />}
+                        {i.type === "image"
+                          ? <img src={i.url} alt="Generated, click to edit" style={{cursor:"pointer"}} onClick={() => { setSelected(i); setEditText(""); }} />
+                          : <video src={i.url} controls playsInline muted loop />}
                         <p className="dmeta">{i.type === "image" ? "Image" : "Video"} · {i.model || i.mode} · {i.preset}{i.judge ? ` · Judge ${i.judge.motion}` : ""}</p>
                         {i.prompt && <p className="dprompt">{i.prompt}</p>}
                         <div className="drow"><a className="dchip on" href={i.url} download={`vima-${i.preset}.${i.ext || "webm"}`}>Download</a></div>
@@ -2008,7 +2033,7 @@ Return ONLY valid JSON, no markdown:
                   <path key={id} className={stage ? "live" : ""} d={wire(id)} />))}
               </svg>
 
-              <div className={`vnode ${selNode==="prompt"?"sel":""}`} style={{ left: nodePos.prompt[0], top: nodePos.prompt[1], width: NODE_W.prompt }} onPointerDown={() => setSelNode("prompt")}>
+              <div className={`vnode ${selNode==="prompt"?"sel":""} ${dragNode==="prompt"?"dragging":""}`} data-node="prompt" style={{ left: nodePos.prompt[0], top: nodePos.prompt[1], width: NODE_W.prompt }} onPointerDown={(e) => nodePointerDown(e, "prompt")}> 
                 {nodeHead("prompt", "Prompt", "your idea")}
                 <textarea className="vtext" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe the shot. Vima casts the model." />
                 <div className="drow">
@@ -2023,7 +2048,7 @@ Return ONLY valid JSON, no markdown:
                   <button className="dchip suggest" onClick={() => setPrompt(r.item.prompt)}>Memory match {Math.round(r.score * 100)}%: reuse</button>) : null; })()}
               </div>
 
-              <div className={`vnode ${selNode==="reference"?"sel":""}`} style={{ left: nodePos.reference[0], top: nodePos.reference[1], width: NODE_W.reference }} onPointerDown={() => setSelNode("reference")}>
+              <div className={`vnode ${selNode==="reference"?"sel":""} ${dragNode==="reference"?"dragging":""}`} data-node="reference" style={{ left: nodePos.reference[0], top: nodePos.reference[1], width: NODE_W.reference }} onPointerDown={(e) => nodePointerDown(e, "reference")}> 
                 {nodeHead("reference", "Reference image", "start frame")}
                 {refUrl ? <img className="vrefimg" src={refUrl} alt="Reference" /> : <div className="vrefempty">No reference yet. Upload a photo or make an image.</div>}
                 <div className="drow">
@@ -2034,7 +2059,7 @@ Return ONLY valid JSON, no markdown:
                 <p className="dsmall">{sourceKind === "photo" ? "Start frame locked into generation." : "Text only until you add a frame."}</p>
               </div>
 
-              <div className={`vnode ${selNode==="character"?"sel":""}`} style={{ left: nodePos.character[0], top: nodePos.character[1], width: NODE_W.character }} onPointerDown={() => setSelNode("character")}>
+              <div className={`vnode ${selNode==="character"?"sel":""} ${dragNode==="character"?"dragging":""}`} data-node="character" style={{ left: nodePos.character[0], top: nodePos.character[1], width: NODE_W.character }} onPointerDown={(e) => nodePointerDown(e, "character")}> 
                 {nodeHead("character", "Character", charLock ? "locked" : "free")}
                 <img className="vrefimg small" src={refUrl || "/hero/face.jpg"} alt="Character" />
                 <input className="dinput" type="text" placeholder="Character name / look" value={charName} onChange={(e) => setCharName(e.target.value)} />
@@ -2042,7 +2067,7 @@ Return ONLY valid JSON, no markdown:
                   <input type="checkbox" checked={charLock} onChange={(e) => setCharLock(e.target.checked)} /></label>
               </div>
 
-              <div className={`vnode ${selNode==="emotion"?"sel":""}`} style={{ left: nodePos.emotion[0], top: nodePos.emotion[1], width: NODE_W.emotion }} onPointerDown={() => setSelNode("emotion")}>
+              <div className={`vnode ${selNode==="emotion"?"sel":""} ${dragNode==="emotion"?"dragging":""}`} data-node="emotion" style={{ left: nodePos.emotion[0], top: nodePos.emotion[1], width: NODE_W.emotion }} onPointerDown={(e) => nodePointerDown(e, "emotion")}> 
                 {nodeHead("emotion", "Emotion", `${emotionLevel}%`)}
                 <div className="drow">
                   {["Joy","Awe","Tension","Calm","Drama","Playful"].map((em) => (
@@ -2053,7 +2078,7 @@ Return ONLY valid JSON, no markdown:
                   <b>{emotionLevel}%</b></div>
               </div>
 
-              <div className={`vnode ${selNode==="audio"?"sel":""}`} style={{ left: nodePos.audio[0], top: nodePos.audio[1], width: NODE_W.audio }} onPointerDown={() => setSelNode("audio")}>
+              <div className={`vnode ${selNode==="audio"?"sel":""} ${dragNode==="audio"?"dragging":""}`} data-node="audio" style={{ left: nodePos.audio[0], top: nodePos.audio[1], width: NODE_W.audio }} onPointerDown={(e) => nodePointerDown(e, "audio")}> 
                 {nodeHead("audio", "Audio / Voice", voiceMute ? "muted" : voice)}
                 <div className="drow">
                   {["Warm narrator","Deep narrator","Bright creator"].map((v) => (
@@ -2066,7 +2091,7 @@ Return ONLY valid JSON, no markdown:
                 </div>
               </div>
 
-              <div className={`vnode ${selNode==="camera"?"sel":""}`} style={{ left: nodePos.camera[0], top: nodePos.camera[1], width: NODE_W.camera }} onPointerDown={() => setSelNode("camera")}>
+              <div className={`vnode ${selNode==="camera"?"sel":""} ${dragNode==="camera"?"dragging":""}`} data-node="camera" style={{ left: nodePos.camera[0], top: nodePos.camera[1], width: NODE_W.camera }} onPointerDown={(e) => nodePointerDown(e, "camera")}> 
                 {nodeHead("camera", "Camera", PRESETS.find((p) => p[0] === preset)?.[2])}
                 <div className="vcamgrid">
                   {PRESETS.map(([id, ic, nm]) => (
@@ -2080,7 +2105,7 @@ Return ONLY valid JSON, no markdown:
                 </div>
               </div>
 
-              <div className={`vnode ${selNode==="director"?"sel":""}`} style={{ left: nodePos.director[0], top: nodePos.director[1], width: NODE_W.director }} onPointerDown={() => setSelNode("director")}>
+              <div className={`vnode ${selNode==="director"?"sel":""} ${dragNode==="director"?"dragging":""}`} data-node="director" style={{ left: nodePos.director[0], top: nodePos.director[1], width: NODE_W.director }} onPointerDown={(e) => nodePointerDown(e, "director")}> 
                 {nodeHead("director", "Director", stage || "ready")}
                 <div className="vstages">
                   {["Understand","Cast","Film","Judge"].map((st) => <span key={st} className={stage === st ? "on" : ""}>{st}</span>)}
@@ -2104,7 +2129,7 @@ Return ONLY valid JSON, no markdown:
                 </> : <p className="dsmall">Hit Read prompt and the shot spec appears here, fully editable before you generate.</p>}
               </div>
 
-              <div className={`vnode ${selNode==="format"?"sel":""}`} style={{ left: nodePos.format[0], top: nodePos.format[1], width: NODE_W.format }} onPointerDown={() => setSelNode("format")}>
+              <div className={`vnode ${selNode==="format"?"sel":""} ${dragNode==="format"?"dragging":""}`} data-node="format" style={{ left: nodePos.format[0], top: nodePos.format[1], width: NODE_W.format }} onPointerDown={(e) => nodePointerDown(e, "format")}> 
                 {nodeHead("format", "Format", `${aspect} · ${duration}s`)}
                 <div className="dseg">
                   {[["text", "Text"], ["frames", "Frames"], ["ingredients", "Ingredients"]].map(([id, nm]) => (
@@ -2146,10 +2171,10 @@ Return ONLY valid JSON, no markdown:
                 </div>}
               </div>
 
-              <div className={`vnode vpreview ${selNode==="preview"?"sel":""}`} style={{ left: nodePos.preview[0], top: nodePos.preview[1], width: NODE_W.preview }} onPointerDown={() => setSelNode("preview")}>
+              <div className={`vnode vpreview ${selNode==="preview"?"sel":""} ${dragNode==="preview"?"dragging":""}`} data-node="preview" style={{ left: nodePos.preview[0], top: nodePos.preview[1], width: NODE_W.preview }} onPointerDown={(e) => nodePointerDown(e, "preview")}> 
                 {nodeHead("preview", "Live preview", busy ? stage || "working" : "ready")}
-                {result ? (result.type==="image" ? <img className="vprevmedia" src={result.url} alt="Latest take" /> : <video className="vprevmedia" src={result.url} controls playsInline loop />)
-                  : library[0] ? (library[0].type==="image" ? <img className="vprevmedia" src={library[0].url} alt="Latest take" /> : <video className="vprevmedia" src={library[0].url} controls playsInline muted loop />)
+                {result ? (result.type==="image" ? <img className="vprevmedia" src={result.url} alt="Latest take, click to edit" onClick={() => document.getElementById("preview-edit")?.focus()} /> : <video className="vprevmedia" src={result.url} controls playsInline loop />)
+                  : library[0] ? (library[0].type==="image" ? <img className="vprevmedia" src={library[0].url} alt="Latest take, click to edit" onClick={() => document.getElementById("preview-edit")?.focus()} /> : <video className="vprevmedia" src={library[0].url} controls playsInline muted loop />)
                   : refUrl ? <img className="vprevmedia" src={refUrl} alt="Preview" />
                   : <img className="vprevmedia" src="/hero/desert.jpg" alt="Preview" />}
                 <div className="vstages">
@@ -2164,6 +2189,19 @@ Return ONLY valid JSON, no markdown:
                   <button className="dchip" onClick={shareResult}>Share</button>
                   <button className="dchip" onClick={() => setTab("library")}>Library</button>
                 </div>}
+                {<>
+                  <label className="vspec"><span>Edit this take</span>
+                    <input id="preview-edit" className="dinput" type="text" value={editText}
+                      placeholder="make it daytime, add snow, remove the car"
+                      onChange={(e) => setEditText(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter" && !busy) editImage(result || library[0]); }} /></label>
+                  <div className="drow">
+                    <button className="dchip on" disabled={!!busy || !(result || library[0])} onClick={() => editImage(result || library[0])}>Apply edit</button>
+                    <button className="dchip" disabled={!!busy || !(result || library[0])} onClick={() => variation(result || library[0])}>Variation</button>
+                    <button className="dchip" disabled={!!busy} onClick={genAction}>Regenerate</button>
+                  </div>
+                  <p className="dsmall">{(result || library[0]) ? "Edits save as a new take. Original stays in your library." : "Generate a take, then edit it right here."}</p>
+                </>}
                 {result && itemActions(result)}
                 <div className="drow">
                   <button className="dchip" disabled={!!busy || sceneIds.length < 2} onClick={stitchScene}>Stitch scene ({sceneIds.length})</button>
