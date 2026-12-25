@@ -2140,7 +2140,7 @@ Return ONLY valid JSON, no markdown, no em dashes:
                   <div key={b.id} className="dashmodel"><span className="dashdot" />{b.name}
                     <span>{b.status} · {b.cost}</span></div>))}
                 {!brainStatus && <p className="dsmall">Checking connected brains...</p>}
-                <p className="dsmall">Chain: Gemini, Groq, OpenRouter free, Pollinations, local playbook. {brainStatus?.quota || ""}</p>
+                <p className="dsmall">Chain: Gemini, Groq, Pollinations, local playbook. {brainStatus?.quota || ""}</p>
                 <div className="drow"><button className="dchip on" onClick={testBrain}>Test brain chain live</button>
                 <button className="dchip" onClick={() => setBackstageOpen(true)}>Backstage keys</button></div>
                 {brainTest && <p className="dsmall">{brainTest}</p>}
@@ -2281,7 +2281,7 @@ Return ONLY valid JSON, no markdown, no em dashes:
                 <p className="dsmall">Server brains: {brainStatus ? (brainStatus.brains?.length ? brainStatus.brains.join(", ") : "none configured, free brain route active") : "checking..."}</p>
                 {(brainStatus?.status || []).map((b) => (
                   <div key={b.id} className="dashmodel"><span className="dashdot" />{b.name}<span>{b.status} · {b.cost}</span></div>))}
-                <p className="dsmall">Chain: Gemini, Groq, OpenRouter free, Pollinations, local. Per user daily cap. Owner never billed, no card routes.</p>
+                <p className="dsmall">Chain: Gemini, Groq, Pollinations, local. Per user daily cap. Owner never billed, no card routes.</p>
                 <p className="dsmall">Your browser keys: {[anthropicKey && "Claude", openaiKey && "Astra", geminiKey && "Gemini", groqKey && "Groq"].filter(Boolean).join(", ") || "none yet"}</p>
                 <p className="dsmall">Recommended free brain: Gemini AI Studio key, no card, 2 minutes at aistudio.google.com/apikey, paste in Backstage. Groq free key also works at console.groq.com/keys. Claude and Astra are pro, your key or credits.</p>
                 <div className="drow">

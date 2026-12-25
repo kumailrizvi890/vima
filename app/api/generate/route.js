@@ -14,7 +14,7 @@ const MODELS = {
 const ORIGIN = "https://openrouter.ai";
 
 function keyFrom(req) {
-  return req.headers.get("x-openrouter-key") || process.env.OPENROUTER_API_KEY || "";
+  return req.headers.get("x-openrouter-key") || ""; // BYOK only, no server key
 }
 function json(data, status = 200) {
   return Response.json(data, { status });
