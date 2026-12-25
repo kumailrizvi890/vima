@@ -574,3 +574,22 @@ body{background:var(--bg)!important}
  .vstatlist div{grid-template-columns:1fr;gap:8px;border-left:1px solid rgba(139,123,216,.35);padding-left:20px}
 }
 @media(max-width:760px){.vprice.hot{transform:none}.vpricing{padding-top:14px}}
+
+/* Reduced landing: half the scroll */
+.vsec{padding:44px 0 4px}
+.vheroband{aspect-ratio:1.9;max-height:52vh}
+.vherosub{margin:10px 0 16px;font-size:18px;line-height:25px}
+.vstate{margin:6px 0 18px}
+.vstatlist{margin-top:20px;gap:14px}
+.vstatlist b{font-size:34px}
+.vsteps{margin-top:18px}
+.vmosaic{grid-auto-rows:150px}
+.vmodelcard{flex-basis:min(78%,420px)}
+.vshotcard{flex-basis:min(52vw,220px);aspect-ratio:3/3.6}
+.vmasonry .m0{aspect-ratio:9/11}.vmasonry .m1{aspect-ratio:9/9}.vmasonry .m2{aspect-ratio:9/12}
+.vprice{padding:18px}
+.vprice p{margin-bottom:14px}
+.vfaq summary{min-height:62px}
+.vfaq details p{margin-bottom:16px}
+.vfinal{padding:56px 0 44px}
+.vfinal h2{margin-bottom:22px}
