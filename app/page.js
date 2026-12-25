@@ -924,17 +924,14 @@ User idea: ${text}`;
     if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: "MotionField clip" }).catch(() => {});
   }
 
-  const genAction = mode === "freeai" ? generateFreeAI : mode === "free" ? generateFree
-    : mode === "wangp" || mode === "flow" ? copyWanPrompt : generateAI;
-  const genLabel = busy || (mode === "freeai" ? "Generate · $0" : mode === "free" ? "Generate preview (not AI)"
-    : mode === "wangp" ? "Copy for WanGP" : mode === "flow" ? "Copy + open Flow"
-    : `Generate · ${cost > 0 ? "$" + cost.toFixed(2) : "free try"}`);
+  const genAction = mode === "freeai" ? generateFreeAI : copyWanPrompt;
+  const genLabel = busy || (mode === "freeai" ? "Generate free AI video · $0"
+    : mode === "wangp" ? "Copy for WanGP · $0" : "Copy + open Flow · $0");
   const ENGINES = [
     ["freeai", "💎 Free AI Video — GO-TO", "Wan 2.2 → LTX → Hunyuan", "Real motion · 5 GPU-min/day"],
     ["flow", "🌊 Google Flow", "Veo Lite", "50 credits/day"],
     ["wangp", "🖥️ WanGP", "Wan / MiniMax H3", "Unlimited · NVIDIA/Kaggle"],
-    ["ai", "✨ Paid AI", "HappyWan / H3", "~25¢/clip"],
-    ["free", "⚡ Preview only (not AI)", "Camera move on a picture", "Unlimited · no real motion"],
+
   ];
   const routerSuggestion = routeShot(prompt);
 
@@ -1113,31 +1110,7 @@ User idea: ${text}`;
               <a className="chip" href="https://github.com/kumailrizvi890/motionfield/blob/main/kaggle/wangp-free-ai.md" target="_blank" rel="noreferrer">Kaggle guide</a>
             </div>
           </div>
-        ) : mode === "free" ? (
-          <div className="cost">⚠️ Preview only — this moves a camera over a still picture. It cannot make a kid eat, walk, or do anything. For real action use 💎 Free AI Video (the go-to) or Google Flow.</div>
-        ) : (
-          <div className="stack">
-            <select value={model} onChange={(e) => setModel(e.target.value)}>
-              {MODELS.map(([id, nm]) => <option key={id} value={id}>{nm}</option>)}
-            </select>
-            <div className="row">
-              {["480p", "720p", "1080p"].map((r) => (
-                <button key={r} className={`chip ${resolution === r ? "on" : ""}`} onClick={() => setResolution(r)}>{r}</button>
-              ))}
-            </div>
-            <div className={`cost ${cost > 0 ? "paid" : ""}`}>
-              {cost > 0 ? `≈ $${cost.toFixed(2)} for this ${duration}s ${resolution} clip.` : "$0 if the free endpoint accepts it."}
-            </div>
-            {cost > 0 && (
-              <label className="check">
-                <input type="checkbox" checked={approvePaid} onChange={(e) => setApprovePaid(e.target.checked)} />
-                <span>I approve spending about <b>${cost.toFixed(2)}</b> on this one clip.</span>
-              </label>
-            )}
-            <input type="password" placeholder="OpenRouter API key (sk-or-…) — browser only"
-              value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" />
-          </div>
-        )}
+        ) : null}
       </section>
 
       {selected && (
