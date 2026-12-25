@@ -497,3 +497,5 @@ body{background:var(--bg)!important}
 .vmodelbody{z-index:2}
 .modes button,.attach,.modelchip,.seg,.chip,.engine,.engcard,.stone{background:rgba(255,255,255,.04)!important;border-color:rgba(255,255,255,.08)!important;color:#e8e5f2!important}
 .seg button{color:#a8a3b8}
+.vwait{width:100%;margin-top:16px;padding:14px 16px;border-radius:12px;border:1px solid #262233;background:#121118;color:#f5f5f5;font-size:16px}
+.backstage summary{cursor:pointer;color:#8B7BD8;font-size:14px;padding:8px 0}
