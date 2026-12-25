@@ -635,7 +635,17 @@ export default function Home() {
         (hfToken.trim()
           ? "Daily free GPU minutes are likely used up (5 min/day, resets 24h after first use). Use Flow / Kling / PixVerse free credits in the stones below, or WanGP on Kaggle (~30 GPU-hrs/week)."
           : "Add a free Hugging Face token below (no card, 5 GPU-min/day) — anonymous quota gets rejected."));
-    } catch (e) { setError(e.message); setBusy(""); setProgress(0); }
+    } catch (e) {
+      setBusy(""); setProgress(0);
+      if (/quota|rejected|used up/i.test(e.message)) {
+        // Never dead-end: hand the understood prompt to Flow's free credits.
+        const text = spec?.video_prompt || prompt;
+        try { await navigator.clipboard.writeText(text); } catch {}
+        setError("");
+        setNotice("Free GPU quota is used up for today — your understood prompt is copied. Opening Google Flow (50 free credits/day): paste, generate, download. HF quota resets 24h after first use.");
+        window.open("https://labs.google/fx/tools/flow", "_blank");
+      } else setError(e.message);
+    }
   }
 
   async function generateAI() {
