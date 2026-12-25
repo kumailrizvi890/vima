@@ -606,7 +606,7 @@ export default function Home() {
         img.src = URL.createObjectURL(imageBlob);
       }
       setProgress(18);
-      const chain = freeModel === "auto" ? HF_SPACES : HF_SPACES.filter((s) => s.id === freeModel);
+      const chain = (freeModel === "auto" ? HF_SPACES : HF_SPACES.filter((s) => s.id === freeModel)).filter((s) => !circuitOpen(s.id));
       const errors = [];
       for (const space of chain) {
         try {
@@ -617,10 +617,14 @@ export default function Home() {
           const vr = await fetch(url);
           if (!vr.ok) throw new Error("clip download failed");
           const blob = await vr.blob();
+          gatewayRecord(space.id, true);
+          const judge = await judgeClip(blob);
           await saveClip(blob, { preset, model: space.name, mode: "freeai", type: "video", ext: "mp4", prompt });
+          if (judge) setNotice(`Real AI video done with ${space.name} — $0. Judge: ${judge.motion}/100 motion (${judge.verdict}).`);
           setNotice(`Real AI video done with ${space.name} — $0.${shots.length > 1 ? ` Beat 1 of ${shots.length}: generate the rest from the shot spec, then stitch in Scenebuilder.` : ""} Saved to your library below.`);
           setBusy(""); setProgress(0); return;
         } catch (e) {
+          gatewayRecord(space.id, false);
           errors.push(e.message);
           // ZeroGPU reserves ~60s per call and failed calls still burn it.
           // Cascading through 5 spaces torches the whole day quota in one click.
@@ -835,7 +839,8 @@ export default function Home() {
       source: "local parser (distilled router)",
     };
   }
-  async function compilePrompt(text) {
+  async function compilePrompt(rawText) {
+    const { clean: text } = guardrail(rawText);
     const instruction = `You are a film director prompt compiler for AI video. Understand the user's full intent, every specific detail, number, color, sequence and instruction. Return ONLY valid JSON, no markdown:
 {"subject":"who/what, exact appearance","action":"what happens over time, in order, with physics","setting":"where, exact details","camera":"dolly-in|orbit|fpv|aerial|arc|crash-zoom|handheld|static","lighting":"...","mood":"...","image_prompt":"one detailed still first-frame prompt capturing subject+setting+lighting, no text","video_prompt":"one detailed motion prompt: subject action beat by beat over time, environment reacting, camera movement, ending state, no text no watermark","negative":"things to avoid","shots":[{"beat":"short label","video_prompt":"motion prompt for this beat only"}]}
 Split shots into 1-3 beats ONLY if the idea has a clear sequence; otherwise 1 shot. Never drop a user detail. Never add text/captions unless asked.
@@ -964,6 +969,70 @@ User idea: ${text}`;
     setBusy(""); setProgress(0);
   }
 
+
+  // ---- Engine core: Kumail's 6 AI projects as one system ----
+  // 1 Gateway: per-provider circuit breaker + quota ledger (his 01-llm-gateway)
+  const [gateway, setGateway] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("mf-gateway") || "{}"); } catch { return {}; }
+  });
+  function gatewayRecord(id, ok, quotaSeconds = 60) {
+    setGateway((g) => {
+      const cur = g[id] || { fails: 0, openUntil: 0, calls: 0, quotaUsed: 0, lastOk: 0 };
+      const next = { ...g, [id]: {
+        fails: ok ? 0 : cur.fails + 1,
+        openUntil: !ok && cur.fails + 1 >= 2 ? Date.now() + 30 * 60 * 1000 : cur.openUntil,
+        calls: cur.calls + 1,
+        quotaUsed: cur.quotaUsed + quotaSeconds,
+        lastOk: ok ? Date.now() : cur.lastOk,
+      } };
+      localStorage.setItem("mf-gateway", JSON.stringify(next));
+      return next;
+    });
+  }
+  const circuitOpen = (id) => (gateway[id]?.openUntil || 0) > Date.now();
+  // 2 Red-team guardrails: strip instructions that ruin generations
+  function guardrail(text) {
+    const blocked = [];
+    let clean = text;
+    for (const [re, why] of [
+      [/\b(watermark|logo|subtitle|caption)s?\b/gi, "text overlays"],
+      [/\b(4k|8k|ultra hd)\b/gi, "fake resolution tags"],
+    ]) if (re.test(clean)) { blocked.push(why); clean = clean.replace(re, ""); }
+    return { clean: clean.replace(/\s+/g, " ").trim(), blocked };
+  }
+  // 3 Judge: score a clip's real motion (frame difference), 0-100
+  async function judgeClip(blob) {
+    try {
+      const v = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.src = URL.createObjectURL(blob);
+      await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej; });
+      const cv = document.createElement("canvas"); cv.width = 64; cv.height = 64;
+      const ctx = cv.getContext("2d", { willReadFrequently: true });
+      const grab = async (t) => {
+        v.currentTime = Math.min(t, Math.max(0, v.duration - 0.05));
+        await new Promise((res) => { v.onseeked = res; setTimeout(res, 800); });
+        ctx.drawImage(v, 0, 0, 64, 64);
+        return ctx.getImageData(0, 0, 64, 64).data;
+      };
+      const a = await grab(0.1), b = await grab(v.duration / 2), c = await grab(v.duration - 0.1);
+      const diff = (x, y) => { let s = 0; for (let i = 0; i < x.length; i += 16) s += Math.abs(x[i] - y[i]); return s / (x.length / 16); };
+      const motion = Math.min(100, Math.round((diff(a, b) + diff(b, c)) * 2.2));
+      return { motion, verdict: motion > 45 ? "strong real motion" : motion > 18 ? "real motion" : "near-static — judge suggests regenerate" };
+    } catch { return null; }
+  }
+  // 4 RAG prompt memory: retrieve closest past prompt/spec from library
+  function recallPrompt(text) {
+    const words = new Set(text.toLowerCase().match(/[a-z0-9]+/g) || []);
+    let best = null, bestScore = 0;
+    for (const item of library) {
+      if (!item.prompt) continue;
+      const iw = new Set(item.prompt.toLowerCase().match(/[a-z0-9]+/g) || []);
+      const score = [...words].filter((w) => iw.has(w)).length / Math.max(1, words.size);
+      if (score > bestScore) { bestScore = score; best = item; }
+    }
+    return bestScore > 0.35 ? { item: best, score: bestScore } : null;
+  }
+
   async function shareResult() {
     if (!result) return;
     const file = new File([result.blob], `motionfield-${result.preset}.${result.ext || "webm"}`, { type: result.blob.type });
@@ -1020,6 +1089,10 @@ User idea: ${text}`;
             <input type="file" accept="image/*" hidden onChange={onPhoto} /></label>
           <button className="attach" disabled={!!busy} onClick={makeAIImage}>🤖 AI image</button>
           <button className="attach" disabled={!!busy} onClick={enhancePrompt}>🧠 Understand prompt</button>
+          {(() => { const r = recallPrompt(prompt); return r ? (
+            <button className="attach suggest" onClick={() => setPrompt(r.item.prompt)}>
+              Memory: similar to your {r.item.model || "past"} clip ({Math.round(r.score * 100)}%)
+            </button>) : null; })()}
           {routerSuggestion && routerSuggestion.preset !== preset && (
             <button className="attach suggest" onClick={() => setPreset(routerSuggestion.preset)}>
               Router: {PRESETS.find((p) => p[0] === routerSuggestion.preset)?.[2]} {Math.round(routerSuggestion.confidence * 100)}%
@@ -1242,6 +1315,12 @@ User idea: ${text}`;
             </a>
           ))}
         </div>
+        {Object.keys(gateway).length > 0 && (
+          <p className="small" style={{ marginTop: 12 }}>
+            Gateway ledger: {Object.entries(gateway).map(([id, g]) =>
+              `${id} ${g.calls} calls · ~${g.quotaUsed}s quota${circuitOpen(id) ? " · circuit OPEN" : ""}`).join(" · ")}
+          </p>
+        )}
         <div className="stack" style={{ marginTop: 14 }}>
           <input type="password" placeholder="Gemini free API key (aistudio.google.com/apikey) — browser only"
             value={geminiKey} autoComplete="off"
