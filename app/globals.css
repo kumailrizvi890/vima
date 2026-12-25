@@ -834,3 +834,19 @@ body{padding-bottom:0}
 .vlogoSvg text{fill:#fff;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:26px;font-weight:600;letter-spacing:-.8px}
 .vlogoStem{fill:#fff}
 .vlogoDot{fill:#8b5cff}
+
+
+/* Film mode */
+.vfilmcanvas{position:relative;height:920px;overflow:auto;border-radius:20px;
+ border:1px solid rgba(139,123,216,.3);background:radial-gradient(circle at 30% 20%,rgba(84,56,200,.16),transparent 55%),#0b0914}
+.vfilmnode{position:absolute}
+.vfilmnode .vprevmedia{width:100%;border-radius:12px;aspect-ratio:16/10;object-fit:cover}
+.vfilmtimeline{display:flex;gap:12px;overflow-x:auto;padding:12px;border-radius:18px;
+ background:#100d1c;border:1px solid rgba(255,255,255,.08)}
+.vfilmclip{flex:0 0 190px;display:flex;flex-direction:column;gap:6px;background:#17132a;
+ border:1px solid rgba(139,123,216,.35);border-radius:14px;padding:10px}
+.vfilmclip video{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:10px;background:#000}
+.vfilmclip input[type=range]{width:100%}
+@media(max-width:820px){.vfilmcanvas{height:760px}.vfilmclip{flex-basis:160px}}
+
+@media(max-width:820px){.dashtopbtns .dchip.filmchip{display:inline-flex}}

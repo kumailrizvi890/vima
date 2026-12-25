@@ -1263,7 +1263,7 @@ User idea: ${text}`;
     return () => clearInterval(t);
   }, [view, tab]);
   function focusNode(id) {
-    setSelNode(id); setAgentOpen(false); setTab("generate");
+    setSelNode(id); setAgentOpen(false); setFilmOpen(false); setTab("generate");
     const box = canvasBoxRef.current; if (!box) return;
     const [nx, ny] = nodePos[id] || [0, 0];
     setCview((v) => ({ ...v, x: box.clientWidth / 2 - (nx + NODE_W[id] / 2) * v.k,
@@ -1531,7 +1531,12 @@ Return ONLY valid JSON, no markdown:
   async function generateShot(shot, idx, reroll = false) {
     const label = `Shot ${idx + 1}${reroll ? " reroll" : ""}`;
     setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: reroll ? "rerolling" : "casting" } }));
-    const imageBlob = await fetchAIImage(shot.image_prompt || shot.video_prompt, aspect,
+    let imageBlob = null;
+    if (shot.characterLock && refUrl) {
+      try { const rr = await fetch(refUrl); if (rr.ok) imageBlob = await rr.blob(); } catch {}
+      if (imageBlob) setAgentBusy(`${label}: character lock frame loaded`);
+    }
+    if (!imageBlob) imageBlob = await fetchAIImage(shot.image_prompt || shot.video_prompt, aspect,
       (s) => setAgentBusy(`${label}: ${s}`));
     const poster = await saveClip(imageBlob, { preset: shot.camera || preset, model: "Vima Agent poster",
       mode: "image", type: "image", ext: "jpg", prompt: shot.image_prompt });
@@ -1648,6 +1653,233 @@ Return ONLY valid JSON, no markdown:
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = "vima-content-pack.zip"; a.click();
   }
+
+
+  // ---- Film mode: idea to treatment, scenes, shots, timeline, one film ----
+  const [filmOpen, setFilmOpen] = useState(false);
+  const [filmIdea, setFilmIdea] = useState("Seattle short film: a young courier crosses rainy Pike Place at dawn to deliver a glowing package to a follower home, haunted Underground shortcut, dreamy ending on the waterfront");
+  const [filmGenre, setFilmGenre] = useState("Drama");
+  const [filmTarget, setFilmTarget] = useState(30);
+  const [filmAspect, setFilmAspect] = useState("16:9");
+  const [filmPlan, setFilmPlan] = useState(null);
+  const [filmApproved, setFilmApproved] = useState(false);
+  const [filmBusy, setFilmBusy] = useState("");
+  const [filmDone, setFilmDone] = useState({}); // shot idx -> {item, judge, poster}
+  const [filmOrder, setFilmOrder] = useState([]);
+  const [filmCaptions, setFilmCaptions] = useState(true);
+  const [filmTitleCard, setFilmTitleCard] = useState(true);
+  const [filmResult, setFilmResult] = useState(null);
+  const [filmPos, setFilmPos] = useState({});
+  const filmDragRef = useRef(null);
+  function openFilm() { setTab("generate"); setAgentOpen(false); setFilmOpen(true);
+    if (!brainStatus) fetch("/api/agent").then((r) => r.json()).then(setBrainStatus).catch(() => {}); }
+  function filmInstruction() {
+    return `You are Vima Film director. Write a shootable short film plan. No questions.
+${OPERATOR_PLAYBOOK}
+IDEA OR SCRIPT: ${filmIdea}
+GENRE: ${filmGenre}. TARGET LENGTH: ${filmTarget} seconds. ASPECT: ${filmAspect}.
+CHARACTER LOCK: ${charName || "lead character from the idea"}. Same face, wardrobe and look in every shot. Describe once, repeat in every image_prompt.
+Return ONLY valid JSON, no markdown, no em dashes:
+{"title":"film title","logline":"one line","treatment":"3 sentence treatment","character":{"name":"lead name","description":"exact face, hair, wardrobe, look reused every shot"},"music":"score direction for whole film","scenes":[{"label":"Scene 1: short label","setting":"where and when","dialogue":"spoken line or empty","voiceover":"voiceover line or empty","music":"cue for this scene","shots":[{"label":"shot label","image_prompt":"detailed still first frame with locked character description, no text","video_prompt":"beat by beat motion, camera move, ending state, no text no watermark","camera":"dolly-in|orbit|fpv|aerial|arc|crash-zoom|handheld|static","emotion":"one word","audio":"sound direction","duration":4}]}]}
+3 to 5 scenes, 1 to 2 shots per scene, total near ${filmTarget} seconds. Every shot generatable as one AI clip.`;
+  }
+  function flattenFilm(plan, brain) {
+    if (!plan || !Array.isArray(plan.scenes) || !plan.scenes.length) return null;
+    const shots = [];
+    plan.scenes.forEach((sc, si) => (sc.shots || []).forEach((sh) => shots.push({
+      ...sh, scene: si, sceneLabel: sc.label || `Scene ${si + 1}`, setting: sc.setting || "",
+      dialogue: sc.dialogue || "", voiceover: sc.voiceover || "", music: sc.music || plan.music || "",
+      duration: sh.duration || 4, trimIn: 0, trimOut: 0 })));
+    if (!shots.length) return null;
+    return { ...plan, brain, shots,
+      character: plan.character || { name: charName || "Lead", description: charName || "the lead character, same look every shot" } };
+  }
+  function localFilmPlan() {
+    const lock = charName || "young Seattle courier in a dark purple rain jacket, curly black hair, warm determined face";
+    const mk = (label, setting, dialogue, voiceover, music, shots) => ({ label, setting, dialogue, voiceover, music, shots });
+    const shot = (label, img, vid, camera, emotion, audio) => ({ label, camera, emotion, audio, duration: 5,
+      image_prompt: `${lock}, ${img}, cinematic film still, photorealistic, no text overlay`,
+      video_prompt: `${lock}. ${vid}, cinematic, real physical motion, environment reacting, no text, no watermark` });
+    return flattenFilm({
+      title: "The Last Delivery", logline: "A courier crosses dreamy rainy Seattle to deliver light to one follower home.",
+      treatment: "At dawn in Pike Place, a courier takes one glowing package. The Underground shortcut turns haunted, then the waterfront opens and the delivery lands. A quiet Seattle dream in three movements.",
+      character: { name: charName || "The Courier", description: lock },
+      music: "Sparse piano and rain, strings only at the delivery",
+      scenes: [
+        mk("Scene 1: Pike Place dawn", "Pike Place Market sign and clock, blue hour, rain", "One last delivery.", "Every city has one door that matters.", "Piano, market ambience",
+          [shot("Opening sign", "under the Pike Place Market sign and clock, wet pavement reflections", "Slow dolly-in as she looks up at the sign, package glowing in her arms, crowd silhouettes moving", "dolly-in", "Awe", "Rain, distant market sounds")]),
+        mk("Scene 2: Rachel and the run", "Market stalls, flowers, Rachel the pig", "", "She runs where the city remembers.", "Beat enters, footsteps",
+          [shot("Market run", "running past flower stalls and Rachel the bronze pig", "Handheld tracking beside her run through the market, flowers and lights streaking past", "handheld", "Drama", "Footsteps, breath, market murmur")]),
+        mk("Scene 3: Haunted Underground", "Seattle Underground brick arches below street level", "Not this way. Not again.", "", "Low drone, dripping water",
+          [shot("Underground shortcut", "in a haunted brick arch tunnel, shaft of dusty light", "Fpv glide behind her through the arches, a distant figure crosses and vanishes, she keeps moving", "fpv", "Tension", "Drone, drips, echo")]),
+        mk("Scene 4: Follower home", "Quiet Seattle street, warm windows, name plate by door", "You are home now.", "Some deliveries change the street.", "Strings resolve",
+          [shot("Door reveal", "at a cozy follower home door with a name plate, warm light", "Orbit from street to door as it opens to warm interior light, she sets the glowing package down and smiles", "orbit", "Joy", "Door, warm room tone")]),
+        mk("Scene 5: Waterfront finale", "Great Wheel, ferry, Elliott Bay at dawn", "", "Seattle, but make it a dream.", "Piano resolves, ferry horn",
+          [shot("City wide", "small on the waterfront, Great Wheel and ferry behind", "Aerial pull-back over the waterfront, city lights fading into dawn, ferry crossing, final wide frame", "aerial", "Calm", "Ferry horn, gulls, rain easing")]),
+      ] }, "local playbook");
+  }
+  async function planFilm() {
+    setError(""); setNotice(""); setFilmApproved(false); setFilmDone({}); setFilmOrder([]); setFilmResult(null);
+    setFilmBusy("Brain is writing treatment, scenes and shot list...");
+    const got = await brainText(filmInstruction());
+    let plan = null;
+    if (got) { const m = got.text.match(/\{[\s\S]*\}/);
+      try { plan = flattenFilm(JSON.parse(m[0]), got.brain); } catch {} }
+    if (!plan) plan = localFilmPlan();
+    setFilmPlan(plan); setFilmBusy("");
+    setFilmPos(Object.fromEntries(plan.shots.map((_, i) => [i, [20 + (i % 3) * 330, 20 + Math.floor(i / 3) * 430]])));
+    setNotice(`Film plan ready (${plan.brain}): ${plan.scenes.length} scenes, ${plan.shots.length} shots. Edit nodes, approve, then film it.`);
+  }
+  function filmShotLocked(shot) {
+    const lock = filmPlan?.character?.description || charName || "";
+    return { ...shot, characterLock: true,
+      image_prompt: `${lock}. ${shot.image_prompt}`,
+      video_prompt: `${lock}, same character in every shot. ${shot.video_prompt}` };
+  }
+  async function runFilm() {
+    if (!filmPlan || !filmApproved) { setError("Approve the film plan first."); return; }
+    setError(""); setNotice(""); setAspect(filmAspect); setFilmResult(null);
+    const done = { ...filmDone };
+    for (let i = 0; i < filmPlan.shots.length; i++) {
+      if (done[i]?.item) continue;
+      try {
+        setFilmBusy(`Filming shot ${i + 1} of ${filmPlan.shots.length}: ${filmPlan.shots[i].label}`);
+        let r = await generateShot(filmShotLocked(filmPlan.shots[i]), i);
+        if (r.judge && r.judge.motion < 18) {
+          setFilmBusy(`Shot ${i + 1} judged near-static (${r.judge.motion}/100). Rerolling once.`);
+          const stronger = filmShotLocked(filmPlan.shots[i]);
+          stronger.video_prompt += " Strong continuous physical motion in every second.";
+          r = await generateShot(stronger, i, true);
+        }
+        done[i] = r; setFilmDone({ ...done });
+        setShotState((st) => ({ ...st, [i]: { status: "done", judge: r.judge?.motion, url: r.item.url, posterUrl: r.poster.url } }));
+      } catch (e) {
+        setFilmBusy(""); setAgentBusy("");
+        setError(/quota|rejected|used up/i.test(e.message)
+          ? `Studio at capacity on shot ${i + 1}. Finished shots are saved, run Film again later to continue.`
+          : `Shot ${i + 1} hit a snag. Finished shots are saved, run Film again to continue.`);
+        setFilmOrder(Object.keys(done).map(Number).sort((a, b) => a - b));
+        return;
+      }
+    }
+    setFilmBusy(""); setAgentBusy("");
+    setFilmOrder(filmPlan.shots.map((_, i) => i));
+    setNotice("All shots filmed and judged. Reorder or trim on the timeline, then stitch the film.");
+  }
+  function filmScriptText() {
+    if (!filmPlan) return "";
+    const lines = [filmPlan.title.toUpperCase(), "", filmPlan.logline || "", "", "TREATMENT", filmPlan.treatment || "",
+      "", `CHARACTER LOCK: ${filmPlan.character?.name} - ${filmPlan.character?.description}`,
+      `MUSIC: ${filmPlan.music || ""}`, ""];
+    filmPlan.scenes.forEach((sc, si) => {
+      lines.push(sc.label || `Scene ${si + 1}`, `Setting: ${sc.setting || ""}`);
+      if (sc.dialogue) lines.push(`Dialogue: ${sc.dialogue}`);
+      if (sc.voiceover) lines.push(`Voiceover: ${sc.voiceover}`);
+      if (sc.music) lines.push(`Music cue: ${sc.music}`);
+      filmPlan.shots.filter((s) => s.scene === si).forEach((s) =>
+        lines.push(`  Shot: ${s.label} (${s.camera}, ${s.duration}s)`, `  ${s.video_prompt}`));
+      lines.push("");
+    });
+    lines.push("Made with vima. Music and voiceover cues are directions in the script, not baked audio tracks.");
+    return lines.join("\n");
+  }
+  function downloadText(name, text) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = name; a.click();
+  }
+  async function stitchFilm() {
+    const order = (filmOrder.length ? filmOrder : Object.keys(filmDone).map(Number)).filter((i) => filmDone[i]?.item);
+    if (!order.length) { setError("Film at least one shot first, then stitch."); return; }
+    setError(""); setFilmBusy("Stitching your film..."); setProgress(0);
+    try {
+      const [FW, FH] = SIZES[filmAspect] || [1280, 720];
+      const cv = document.createElement("canvas"); cv.width = FW; cv.height = FH;
+      const ctx = cv.getContext("2d");
+      const mime = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"]
+        .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
+      if (!mime) throw new Error("This browser can't record video. Try Chrome.");
+      const rec = new MediaRecorder(cv.captureStream(30), { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+      const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      const doneRec = new Promise((res) => (rec.onstop = res));
+      rec.start(200);
+      const drawCaption = (text) => {
+        if (!filmCaptions || !text) return;
+        ctx.font = `600 ${Math.round(FW * 0.032)}px Inter, sans-serif`;
+        ctx.textAlign = "center";
+        const words = text.split(" "); const rows = []; let row = "";
+        for (const w of words) { if ((row + " " + w).length > 42) { rows.push(row); row = w; } else row = row ? row + " " + w : w; }
+        if (row) rows.push(row);
+        rows.slice(-2).forEach((r, ri) => {
+          const y = FH - 46 - (rows.slice(-2).length - 1 - ri) * FW * 0.045;
+          ctx.fillStyle = "rgba(0,0,0,.62)";
+          const tw = ctx.measureText(r).width;
+          ctx.fillRect(FW / 2 - tw / 2 - 16, y - FW * 0.036, tw + 32, FW * 0.05);
+          ctx.fillStyle = "#fff"; ctx.fillText(r, FW / 2, y);
+        });
+      };
+      if (filmTitleCard) {
+        const t0 = performance.now();
+        await new Promise((resolve) => { const tick = () => {
+          const t = (performance.now() - t0) / 2000;
+          ctx.fillStyle = "#07060b"; ctx.fillRect(0, 0, FW, FH);
+          const g = ctx.createRadialGradient(FW/2, FH/2, 40, FW/2, FH/2, FW * 0.7);
+          g.addColorStop(0, "rgba(84,56,200,.55)"); g.addColorStop(1, "rgba(7,6,11,0)");
+          ctx.fillStyle = g; ctx.fillRect(0, 0, FW, FH);
+          ctx.globalAlpha = Math.min(1, t * 2, Math.max(0, (1 - t) * 3));
+          ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+          ctx.font = `700 ${Math.round(FW * 0.062)}px Inter, sans-serif`;
+          ctx.fillText((filmPlan.title || "Untitled").toUpperCase(), FW / 2, FH / 2);
+          ctx.font = `500 ${Math.round(FW * 0.026)}px Inter, sans-serif`; ctx.fillStyle = "#b9b3cc";
+          ctx.fillText(filmPlan.logline || "", FW / 2, FH / 2 + FW * 0.07);
+          ctx.globalAlpha = 1;
+          if (t < 1) requestAnimationFrame(tick); else resolve();
+        }; requestAnimationFrame(tick); });
+      }
+      for (let oi = 0; oi < order.length; oi++) {
+        const i = order[oi]; const shot = filmPlan.shots[i];
+        const v = document.createElement("video");
+        v.muted = true; v.playsInline = true; v.src = filmDone[i].item.url;
+        await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej; });
+        const start = Math.min(shot.trimIn || 0, Math.max(0, v.duration - 0.3));
+        const end = Math.max(start + 0.3, v.duration - (shot.trimOut || 0));
+        v.currentTime = start;
+        await new Promise((res) => { v.onseeked = res; setTimeout(res, 700); });
+        await v.play();
+        await new Promise((resolve) => { const tick = () => {
+          const scale = Math.max(FW / v.videoWidth, FH / v.videoHeight);
+          const dw = v.videoWidth * scale, dh = v.videoHeight * scale;
+          ctx.fillStyle = "#000"; ctx.fillRect(0, 0, FW, FH);
+          ctx.drawImage(v, (FW - dw) / 2, (FH - dh) / 2, dw, dh);
+          drawCaption(shot.dialogue || shot.voiceover || "");
+          setProgress(Math.round(((oi + Math.min(1, v.currentTime / Math.max(0.1, end))) / order.length) * 100));
+          if (!v.ended && v.currentTime < end) requestAnimationFrame(tick); else { v.pause(); resolve(); }
+        }; requestAnimationFrame(tick); });
+      }
+      rec.stop(); await doneRec;
+      const blob = new Blob(chunks, { type: mime.split(";")[0] });
+      const item = await saveClip(blob, { preset: "film", model: `Vima Film: ${filmPlan.title}`,
+        mode: "film", type: "video", ext: mime.includes("mp4") ? "mp4" : "webm", prompt: filmIdea });
+      try { const projects = JSON.parse(localStorage.getItem("mf-film-projects") || "[]");
+        projects.unshift({ title: filmPlan.title, at: Date.now(), plan: filmPlan, order, itemId: item.id });
+        localStorage.setItem("mf-film-projects", JSON.stringify(projects.slice(0, 12))); } catch {}
+      setFilmResult(item);
+      setNotice(`Film stitched from ${order.length} shots and saved to your library. Export it below with poster and script.`);
+    } catch (e) { setError(e.message); }
+    setFilmBusy(""); setProgress(0);
+  }
+  function filmNodeDown(e, i) {
+    if (e.target.closest("input,textarea,select,button,a,label,video")) return;
+    e.preventDefault();
+    filmDragRef.current = { i, sx: e.clientX, sy: e.clientY, orig: filmPos[i] || [20, 20] };
+    const move = (ev) => { const d = filmDragRef.current; if (!d) return;
+      setFilmPos((p) => ({ ...p, [d.i]: [Math.max(0, d.orig[0] + ev.clientX - d.sx), Math.max(0, d.orig[1] + ev.clientY - d.sy)] })); };
+    const up = () => { filmDragRef.current = null;
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  }
+  const filmEditShot = (i, patch) => setFilmPlan((p) => ({ ...p, shots: p.shots.map((s, j) => j === i ? { ...s, ...patch } : s) }));
+  const filmMove = (pos, dir) => setFilmOrder((o) => { const n = [...o]; const t = pos + dir;
+    if (t < 0 || t >= n.length) return o; [n[pos], n[t]] = [n[t], n[pos]]; return n; });
 
   const genAction = mode === "freeai" ? generateFreeAI : copyWanPrompt;
   const genLabel = busy || (mode === "freeai" ? "Generate: Vima directs"
@@ -1869,7 +2101,7 @@ Return ONLY valid JSON, no markdown:
             {[["generate","Canvas"],["library","Library"]].map(([id,nm])=>(
               <button key={id} className={tab===id?"on":""} onClick={()=>setTab(id)}>{nm}</button>))}
           </nav>
-          <span className="dashtopbtns"><button className={`dchip ${agentOpen?"on":""}`} onClick={() => { setTab("generate"); setAgentOpen(!agentOpen); }}>Vima Agent</button><button className="dchip" onClick={() => setBackstageOpen(true)}>Backstage</button><button className="vbtn small" disabled={!!busy} onClick={genAction}>{busy ? stage || "Working" : "Generate"} →</button></span>
+          <span className="dashtopbtns"><button className={`dchip filmchip ${filmOpen?"on":""}`} onClick={() => filmOpen ? setFilmOpen(false) : openFilm()}>Film</button><button className={`dchip ${agentOpen?"on":""}`} onClick={() => { setTab("generate"); setFilmOpen(false); setAgentOpen(!agentOpen); }}>Vima Agent</button><button className="dchip" onClick={() => setBackstageOpen(true)}>Backstage</button><button className="vbtn small" disabled={!!busy} onClick={genAction}>{busy ? stage || "Working" : "Generate"} →</button></span>
         </div>
         <div className="dashgrid">
           <aside className="dashrail">
@@ -1878,7 +2110,8 @@ Return ONLY valid JSON, no markdown:
             {[["prompt","Prompt"],["reference","Reference image"],["character","Character"],["emotion","Emotion"],["audio","Audio / Voice"],["camera","Camera"],["director","Director"],["format","Format"],["preview","Live preview"]].map(([id,nm])=>(
               <button key={id} className={`dashasset ${selNode===id?"on":""}`} onClick={()=>focusNode(id)}>▸ {nm}<span>{selNode===id?"Selected":"Go"}</span></button>))}
             <p className="dashlabel">Assets</p>
-            <button className={`dashasset ${agentOpen?"on":""}`} onClick={()=>{setTab("generate");setAgentOpen(true);}}>▸ Vima Agent<span>{activePack.name}</span></button>
+            <button className={`dashasset ${filmOpen?"on":""}`} onClick={openFilm}>▸ Film mode<span>script to film</span></button>
+            <button className={`dashasset ${agentOpen?"on":""}`} onClick={()=>{setTab("generate");setFilmOpen(false);setAgentOpen(true);}}>▸ Vima Agent<span>{activePack.name}</span></button>
             <button className="dashasset" onClick={()=>setTab("library")}>▸ My takes <span>{library.length}</span></button>
             <button className="dashasset" onClick={()=>{setTab("library");}}>▸ Scenebuilder <span>{sceneIds.length}</span></button>
             <p className="dashlabel">Characters</p>
@@ -1896,7 +2129,149 @@ Return ONLY valid JSON, no markdown:
             <button className="dashasset" onClick={() => setBackstageOpen(true)}>Backstage keys<span>Open</span></button>
           </aside>
 
-          {tab === "generate" && agentOpen ? (
+          {tab === "generate" && filmOpen ? (
+          <section className="vlibwrap vagent vfilm">
+            <div className="dpanel" style={{marginTop:0}}>
+              <div className="dhead"><h2>Film mode</h2><span>Idea in. Treatment, scenes, shots, timeline, one film out.</span></div>
+              <p className="dsmall">Brain writes the film, character stays locked every shot, judge rerolls weak takes, you reorder and trim, vima stitches with title card and captions. Zero cost owner: free brains and engines, per user daily cap, paid brains only on user key or credits.</p>
+              <div className="vnode" style={{position:"relative",left:0,top:0,width:"100%"}}>
+                {nodeHead("director", "Brains and models, honest status", brainStatus?.chain || "checking")}
+                {(brainStatus?.status || []).map((b) => (
+                  <div key={b.id} className="dashmodel"><span className="dashdot" />{b.name}
+                    <span>{b.status} · {b.cost}</span></div>))}
+                {!brainStatus && <p className="dsmall">Checking connected brains...</p>}
+                <p className="dsmall">Chain: Gemini, Groq, OpenRouter free, Pollinations, local playbook. {brainStatus?.quota || ""}</p>
+                <div className="drow"><button className="dchip on" onClick={testBrain}>Test brain chain live</button>
+                <button className="dchip" onClick={() => setBackstageOpen(true)}>Backstage keys</button></div>
+                {brainTest && <p className="dsmall">{brainTest}</p>}
+              </div>
+              <label className="vspec"><span>Idea or script</span>
+                <textarea className="vtext" rows={4} value={filmIdea} onChange={(e) => setFilmIdea(e.target.value)} /></label>
+              <div className="drow" style={{flexWrap:"wrap"}}>
+                <div className="dseg">{["Drama","Comedy","Horror","Romance","Action","Documentary"].map((g) => (
+                  <button key={g} className={filmGenre===g?"on":""} onClick={() => setFilmGenre(g)}>{g}</button>))}</div>
+                <div className="dseg">{[15,30,60,90].map((d) => (
+                  <button key={d} className={filmTarget===d?"on":""} onClick={() => setFilmTarget(d)}>{d}s</button>))}</div>
+                <div className="dseg">{Object.keys(SIZES).map((a) => (
+                  <button key={a} className={filmAspect===a?"on":""} onClick={() => { setFilmAspect(a); setAspect(a); }}>{a}</button>))}</div>
+              </div>
+              <div className="vnode" style={{position:"relative",left:0,top:0,width:"100%"}}>
+                {nodeHead("character", "Character lock", charLock ? "locked" : "set look")}
+                <div className="drow">
+                  {refUrl ? <img className="vrefimg small" src={refUrl} alt="Locked character" /> : <span className="dsmall">No reference image yet.</span>}
+                  <label className="dchip on">Upload reference<input type="file" accept="image/*" hidden onChange={onPhoto} /></label>
+                  <button className={`dchip ${charLock?"on":""}`} onClick={() => setCharLock(!charLock)}>{charLock ? "Lock on" : "Lock off"}</button>
+                </div>
+                <input className="dinput" type="text" placeholder="Character name and exact look, reused every shot"
+                  value={charName} onChange={(e) => setCharName(e.target.value)} />
+                <p className="dsmall">Reference frame starts every shot when set. Description is repeated in every prompt.</p>
+              </div>
+              <button className="dgenerate" disabled={!!filmBusy} onClick={planFilm}>
+                {filmBusy && !filmPlan ? filmBusy : "Write film plan with brain"} →</button>
+              {(filmBusy || agentBusy) && filmPlan && <p className="dsmall">{filmBusy} {agentBusy}</p>}
+              {progress > 0 && <div className="dprogress"><i style={{ width: `${progress}%` }} /></div>}
+              {filmPlan && <>
+                <div className="vnode vagentplan" style={{position:"relative",left:0,top:0,width:"100%"}}>
+                  {nodeHead("preview", "Treatment", filmPlan.brain)}
+                  <input className="dinput" type="text" value={filmPlan.title}
+                    onChange={(e) => setFilmPlan({ ...filmPlan, title: e.target.value })} />
+                  <label className="vspec"><span>Logline</span>
+                    <input className="dinput" type="text" value={filmPlan.logline || ""}
+                      onChange={(e) => setFilmPlan({ ...filmPlan, logline: e.target.value })} /></label>
+                  <label className="vspec"><span>Treatment</span>
+                    <textarea className="vtext" rows={3} value={filmPlan.treatment || ""}
+                      onChange={(e) => setFilmPlan({ ...filmPlan, treatment: e.target.value })} /></label>
+                  <label className="vspec"><span>Character lock description</span>
+                    <textarea className="vtext" rows={2} value={filmPlan.character?.description || ""}
+                      onChange={(e) => setFilmPlan({ ...filmPlan, character: { ...filmPlan.character, description: e.target.value } })} /></label>
+                  <p className="dsmall">Music: {filmPlan.music}</p>
+                  <div className="drow">
+                    {filmPlan.scenes.map((sc, si) => <span key={si} className="dchip">{sc.label}</span>)}
+                  </div>
+                </div>
+                <p className="dashlabel">Scene nodes, drag to arrange, edit in place</p>
+                <div className="vfilmcanvas">
+                  {filmPlan.shots.map((shot, i) => (
+                    <div key={i} className="vnode vfilmnode"
+                      style={{ left: (filmPos[i] || [20,20])[0], top: (filmPos[i] || [20,20])[1], width: 310 }}
+                      onPointerDown={(e) => filmNodeDown(e, i)}>
+                      {nodeHead("preview", `${shot.sceneLabel}`, shotState[i]?.status || (filmDone[i] ? "done" : "planned"))}
+                      {filmDone[i]?.item?.url
+                        ? <video className="vprevmedia" src={filmDone[i].item.url} controls playsInline muted loop />
+                        : shotState[i]?.posterUrl ? <img className="vprevmedia" src={shotState[i].posterUrl} alt="Shot poster" /> : null}
+                      <input className="dinput" type="text" value={shot.label}
+                        onChange={(e) => filmEditShot(i, { label: e.target.value })} />
+                      <textarea className="vtext" rows={3} value={shot.video_prompt}
+                        onChange={(e) => filmEditShot(i, { video_prompt: e.target.value })} />
+                      <label className="vspec"><span>Dialogue</span>
+                        <input className="dinput" type="text" value={shot.dialogue || ""}
+                          onChange={(e) => filmEditShot(i, { dialogue: e.target.value })} /></label>
+                      <label className="vspec"><span>Voiceover</span>
+                        <input className="dinput" type="text" value={shot.voiceover || ""}
+                          onChange={(e) => filmEditShot(i, { voiceover: e.target.value })} /></label>
+                      <div className="drow">
+                        <span className="dchip">{shot.camera}</span><span className="dchip">{shot.emotion}</span>
+                        <span className="dchip">{shot.duration}s</span>
+                        {filmDone[i]?.judge?.motion != null && <span className="dchip on">Judge {filmDone[i].judge.motion}/100</span>}
+                      </div>
+                      <p className="dsmall">Music cue: {shot.music} · Audio: {shot.audio}</p>
+                    </div>))}
+                </div>
+                <div className="drow">
+                  <button className={`dchip ${filmApproved?"on":""}`} onClick={() => setFilmApproved(!filmApproved)}>
+                    {filmApproved ? "Plan approved" : "Approve film plan"}</button>
+                  <button className="dgenerate" style={{flex:1}} disabled={!filmApproved || !!filmBusy} onClick={runFilm}>
+                    {filmBusy ? filmBusy : "Film every shot"} →</button>
+                </div>
+                <p className="dsmall">Approve gate first. Finished shots save to library and resume if quota pauses you.</p>
+              </>}
+              {filmPlan && Object.keys(filmDone).length > 0 && <>
+                <p className="dashlabel">Timeline, reorder and trim</p>
+                <div className="vfilmtimeline">
+                  {(filmOrder.length ? filmOrder : Object.keys(filmDone).map(Number)).filter((i) => filmDone[i]?.item).map((i, pos) => (
+                    <div key={i} className="vfilmclip">
+                      <video src={filmDone[i].item.url} muted playsInline loop
+                        onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
+                        onMouseLeave={(e) => e.currentTarget.pause()} />
+                      <b>{pos + 1}. {filmPlan.shots[i].label}</b>
+                      <span className="dsmall">Judge {filmDone[i].judge?.motion ?? "n/a"}</span>
+                      <div className="drow">
+                        <button className="dchip" onClick={() => filmMove(pos, -1)}>←</button>
+                        <button className="dchip" onClick={() => filmMove(pos, 1)}>→</button>
+                      </div>
+                      <label className="dsmall">Trim in {filmPlan.shots[i].trimIn || 0}s
+                        <input type="range" min="0" max="2" step="0.5" value={filmPlan.shots[i].trimIn || 0}
+                          onChange={(e) => filmEditShot(i, { trimIn: +e.target.value })} /></label>
+                      <label className="dsmall">Trim out {filmPlan.shots[i].trimOut || 0}s
+                        <input type="range" min="0" max="2" step="0.5" value={filmPlan.shots[i].trimOut || 0}
+                          onChange={(e) => filmEditShot(i, { trimOut: +e.target.value })} /></label>
+                    </div>))}
+                </div>
+                <div className="drow" style={{flexWrap:"wrap"}}>
+                  <button className={`dchip ${filmTitleCard?"on":""}`} onClick={() => setFilmTitleCard(!filmTitleCard)}>Title card</button>
+                  <button className={`dchip ${filmCaptions?"on":""}`} onClick={() => setFilmCaptions(!filmCaptions)}>Burn captions</button>
+                  <button className="dgenerate" style={{flex:1}} disabled={!!filmBusy} onClick={stitchFilm}>
+                    {filmBusy ? filmBusy : "Stitch into one film"} →</button>
+                </div>
+              </>}
+              {filmResult && <div className="vnode vagentplan" style={{position:"relative",left:0,top:0,width:"100%"}}>
+                {nodeHead("preview", "Your film", filmResult.ext)}
+                <video className="vprevmedia" src={filmResult.url} controls playsInline />
+                <div className="drow" style={{flexWrap:"wrap"}}>
+                  <a className="dchip on" href={filmResult.url} download={`vima-film.${filmResult.ext || "webm"}`}>Export film</a>
+                  {Object.values(filmDone)[0]?.poster?.url &&
+                    <a className="dchip" href={Object.values(filmDone)[0].poster.url} download="vima-film-poster.jpg">Export poster</a>}
+                  <button className="dchip" onClick={() => downloadText("vima-film-script.txt", filmScriptText())}>Export script</button>
+                  <button className="dchip" onClick={() => setTab("library")}>Open library</button>
+                </div>
+                <p className="dsmall">Saved to library as a film project. Export is MP4 where the browser supports it, WebM otherwise. Music and voiceover are script cues, not baked audio.</p>
+              </div>}
+              {filmPlan && !filmResult && <div className="drow">
+                <button className="dchip" onClick={() => downloadText("vima-film-script.txt", filmScriptText())}>Export script now</button>
+              </div>}
+            </div>
+          </section>
+          ) : tab === "generate" && agentOpen ? (
           <section className="vlibwrap vagent">
             <div className="dpanel" style={{marginTop:0}}>
               <div className="dhead"><h2>Vima Agent</h2><span>Describe the outcome. Vima plans, films, judges, captions.</span></div>
@@ -1904,6 +2279,9 @@ Return ONLY valid JSON, no markdown:
               <div className="vnode" style={{position:"relative",left:0,top:0,width:"100%"}}>
                 {nodeHead("director", "Brain status", brainStatus ? (brainStatus.serverBrain ? "server connected" : "free route") : "checking")}
                 <p className="dsmall">Server brains: {brainStatus ? (brainStatus.brains?.length ? brainStatus.brains.join(", ") : "none configured, free brain route active") : "checking..."}</p>
+                {(brainStatus?.status || []).map((b) => (
+                  <div key={b.id} className="dashmodel"><span className="dashdot" />{b.name}<span>{b.status} · {b.cost}</span></div>))}
+                <p className="dsmall">Chain: Gemini, Groq, OpenRouter free, Pollinations, local. Per user daily cap. Owner never billed, no card routes.</p>
                 <p className="dsmall">Your browser keys: {[anthropicKey && "Claude", openaiKey && "Astra", geminiKey && "Gemini", groqKey && "Groq"].filter(Boolean).join(", ") || "none yet"}</p>
                 <p className="dsmall">Recommended free brain: Gemini AI Studio key, no card, 2 minutes at aistudio.google.com/apikey, paste in Backstage. Groq free key also works at console.groq.com/keys. Claude and Astra are pro, your key or credits.</p>
                 <div className="drow">

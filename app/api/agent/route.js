@@ -1,20 +1,21 @@
 // Vima Agent planning route. Server-side brains only (lib/server-brain).
 // Failures return sanitized brainErrors so the UI can show why a
 // configured brain did not answer instead of silently falling back.
-import { serverBrain, configuredBrains } from "../../../lib/server-brain";
+import { serverBrain, configuredBrains, brainStatus } from "../../../lib/server-brain";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function GET() {
   const brains = configuredBrains();
-  return Response.json({ serverBrain: brains.length > 0, brains });
+  return Response.json({ serverBrain: brains.length > 0, brains, status: brainStatus(), chain: "Gemini > Groq > OpenRouter free > Pollinations > local", quota: "per user daily cap, zero cost owner" });
 }
 
 export async function POST(req) {
   const { instruction } = await req.json().catch(() => ({}));
   if (!instruction || instruction.length > 12000)
     return Response.json({ error: "instruction required" }, { status: 400 });
-  const out = await serverBrain(instruction);
+  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
+  const out = await serverBrain(instruction, ip);
   if (out.text)
     return Response.json({ text: out.text, brain: out.brain, model: out.model || null, brainErrors: out.errors });
   return Response.json(
