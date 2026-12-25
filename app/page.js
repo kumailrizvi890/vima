@@ -462,6 +462,8 @@ export default function Home() {
   const [resolution, setResolution] = useState("480p");
   const [approvePaid, setApprovePaid] = useState(false);
   const [apiKey, setApiKey] = useState("");
+  const [geminiKey, setGeminiKey] = useState("");
+  const [groqKey, setGroqKey] = useState("");
   const [hfToken, setHfToken] = useState("");
   const [freeModel, setFreeModel] = useState("auto");
   const [hfStatus, setHfStatus] = useState("");
@@ -477,6 +479,8 @@ export default function Home() {
 
   useEffect(() => {
     setApiKey(localStorage.getItem("mf-or-key") || "");
+    setGeminiKey(localStorage.getItem("mf-gemini-key") || "");
+    setGroqKey(localStorage.getItem("mf-groq-key") || "");
     setHfToken(localStorage.getItem("mf-hf-token") || "");
     libAll().then((items) => setLibrary(items.map((i) => ({ ...i, url: URL.createObjectURL(i.blob) }))));
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -831,6 +835,36 @@ export default function Home() {
 {"subject":"who/what, exact appearance","action":"what happens over time, in order, with physics","setting":"where, exact details","camera":"dolly-in|orbit|fpv|aerial|arc|crash-zoom|handheld|static","lighting":"...","mood":"...","image_prompt":"one detailed still first-frame prompt capturing subject+setting+lighting, no text","video_prompt":"one detailed motion prompt: subject action beat by beat over time, environment reacting, camera movement, ending state, no text no watermark","negative":"things to avoid","shots":[{"beat":"short label","video_prompt":"motion prompt for this beat only"}]}
 Split shots into 1-3 beats ONLY if the idea has a clear sequence; otherwise 1 shot. Never drop a user detail. Never add text/captions unless asked.
 User idea: ${text}`;
+    const parseSpec = (body, source) => {
+      const match = (body || "").match(/\{[\s\S]*\}/);
+      if (!match) return null;
+      try { const p = JSON.parse(match[0]); return p.video_prompt ? { ...p, source } : null; }
+      catch { return null; }
+    };
+    if (geminiKey.trim()) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey.trim()}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: instruction }] }] }),
+        });
+        const d = await r.json();
+        const s = parseSpec(d.candidates?.[0]?.content?.parts?.[0]?.text, "AI director brain (Gemini free)");
+        if (s) return s;
+      } catch {}
+    }
+    if (groqKey.trim()) {
+      try {
+        const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${groqKey.trim()}` },
+          body: JSON.stringify({ model: "llama-3.3-70b-versatile",
+            messages: [{ role: "user", content: instruction }] }),
+        });
+        const d = await r.json();
+        const s = parseSpec(d.choices?.[0]?.message?.content, "AI director brain (Groq free)");
+        if (s) return s;
+      } catch {}
+    }
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         let r, body;
@@ -1167,8 +1201,39 @@ User idea: ${text}`;
         </div>
       </section>
 
+      <section className="panel">
+        <p className="label">💎 Infinity stones — every free power, one engine (yours)</p>
+        <div className="limits">
+          {[
+            ["🧠 Gemini brain", "Free key · best understanding", "https://aistudio.google.com/apikey"],
+            ["🧠 Groq brain", "Free key · Llama 70B fast", "https://console.groq.com/keys"],
+            ["🎬 Wan 2.2 Lightning", "Free GPU · distilled 4-step", "https://huggingface.co/settings/tokens"],
+            ["🎬 FramePack F1", "Free GPU · long motion", "https://huggingface.co/spaces/linoyts/FramePack-F1"],
+            ["🎬 LTX Distilled", "Free GPU · image+text video", "https://huggingface.co/spaces/Lightricks/ltx-video-distilled"],
+            ["🎬 HunyuanVideo 1.5", "Free GPU · Tencent", "https://huggingface.co/spaces/multimodalart/Hunyuan-Video-1-5"],
+            ["🖼 FLUX image + Kontext edit", "Free · Pollinations + HF", "https://pollinations.ai"],
+            ["🌊 Google Flow", "50 free credits/day · Veo", "https://labs.google/fx/tools/flow"],
+            ["🖥️ WanGP repo", "Unlimited · Kaggle/NVIDIA", "https://github.com/deepbeepmeep/Wan2GP"],
+            ["🧠 Distilled router", "Your model · on-device", "https://github.com/kumailrizvi890/motionfield"],
+          ].map(([nm, ds, url]) => (
+            <a key={nm} className="limit" href={url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+              <b>{nm}</b><span>{ds}</span>
+            </a>
+          ))}
+        </div>
+        <div className="stack" style={{ marginTop: 14 }}>
+          <input type="password" placeholder="Gemini free API key (aistudio.google.com/apikey) — browser only"
+            value={geminiKey} autoComplete="off"
+            onChange={(e) => { setGeminiKey(e.target.value); localStorage.setItem("mf-gemini-key", e.target.value.trim()); }} />
+          <input type="password" placeholder="Groq free API key (console.groq.com/keys) — browser only"
+            value={groqKey} autoComplete="off"
+            onChange={(e) => { setGroqKey(e.target.value); localStorage.setItem("mf-groq-key", e.target.value.trim()); }} />
+          <p className="small">Both free, no card. With either key the director brain becomes a real frontier-class LLM that catches every detail of your prompt. Keys never leave this browser except to Google/Groq.</p>
+        </div>
+      </section>
+
       <footer className="foot">
-        Free AI Video · AI image · Instant preview · Google Flow 50/day · WanGP unlimited · Paid ~25¢.
+        Free only. Real AI motion only. Wan · FramePack · LTX · Hunyuan · Flow · WanGP.
         Share → Add to Home Screen to run it like an app.
       </footer>
     </main>
