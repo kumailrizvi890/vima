@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS } from "./agent-packs";
+import { VimaLogo } from "./logo";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://hokefesiifihlrzhhkbp.supabase.co";
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 const supabase = SB_ANON ? createClient(SB_URL, SB_ANON) : null;
@@ -1679,7 +1680,7 @@ Return ONLY valid JSON, no markdown:
       {view === "landing" && (<>
       {/* ===== Vima landing ===== */}
       <header className="vnav">
-        <a className="vlogo" href="#top">v<span className="vi">ı</span>ma</a>
+        <a className="vlogo" href="#top"><VimaLogo /></a>
         <nav className="vlinks">
           <a href="#" onClick={(e)=>{e.preventDefault();openApp("generate");}}>Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();openApp("library");}}>Assets</a>
         </nav>
@@ -1843,7 +1844,7 @@ Return ONLY valid JSON, no markdown:
       </section>
 
       <footer className="vfoot">
-        <a className="vlogo" href="#top">v<span className="vi">ı</span>ma</a>
+        <a className="vlogo" href="#top"><VimaLogo /></a>
         <nav><a href="#" onClick={(e)=>{e.preventDefault();openApp("generate");}}>Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();openApp("library");}}>Assets</a><a href="#pricing">Pricing</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
         <div className="vfootrow"><span>© 2026 vima</span><span className="vlang">EN · Free</span></div>
       </footer>
@@ -1853,7 +1854,7 @@ Return ONLY valid JSON, no markdown:
       {view === "app" && (<>
       {/* ===== Vima dashboard, reference layout in purple ===== */}
       <header className="vnav">
-        <a className="vlogo" href="#top" onClick={(e)=>{e.preventDefault();goLanding();}}>v<span className="vi">ı</span>ma</a>
+        <a className="vlogo" href="#top" onClick={(e)=>{e.preventDefault();goLanding();}}><VimaLogo /></a>
         <nav className="vlinks">
           <a href="#" onClick={(e)=>{e.preventDefault();setTab("generate");}}>Studio</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("generate");}}>Tools</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("generate");}}>Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("library");}}>Assets</a>
         </nav>
@@ -2324,7 +2325,7 @@ Return ONLY valid JSON, no markdown:
         <div className="authback" onClick={()=>setAuthOpen(false)}>
           <div className="authcard" onClick={(e)=>e.stopPropagation()}>
             <button className="authx" aria-label="Close" onClick={()=>setAuthOpen(false)}>×</button>
-            <p className="vlogo">v<span className="vi">ı</span>ma</p>
+            <p className="vlogo"><VimaLogo /></p>
             <h2>{authMode==="in"?"Welcome back":"Create your studio"}</h2>
             <p className="small">One prompt. Every top model. We pick, you create.</p>
             <button className="vbtn authgoogle" onClick={signInGoogle}>Continue with Google</button>

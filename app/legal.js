@@ -1,8 +1,9 @@
+import { VimaLogo } from "./logo";
 export function LegalPage({ title, updated, sections }) {
   return (
     <main className="legal">
       <header className="legalnav">
-        <a className="vlogo" href="/">v<span className="vi">ı</span>ma</a>
+        <a className="vlogo" href="/"><VimaLogo /></a>
         <nav>
           <a href="/privacy">Privacy</a>
           <a href="/terms">Terms</a>

@@ -6,7 +6,7 @@ export const metadata = {
   keywords: ["AI video generator","GPT-6.3 Astra","Claude Opus 5.6","Gemini 4 Neon","text to video","image to video","AI director","Vima"],
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon.svg", apple: "/icon.svg" },
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Vima" },
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "vima" },
 };
 export const viewport = { themeColor: "#07060b", width: "device-width", initialScale: 1, viewportFit: "cover" };
 

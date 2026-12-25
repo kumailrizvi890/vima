@@ -827,3 +827,10 @@ body{padding-bottom:0}
 .vnodehead{padding:12px 6px;margin:-8px -6px 8px;border-radius:12px}
 .vnodehead:hover{background:rgba(139,92,255,.12)}
 .vdrag{font-size:19px!important;padding:2px 4px}
+
+/* Logo: lowercase vima, white letters, purple tittle on small i */
+.vlogo{color:#fff;text-transform:none}
+.vlogoSvg{display:block;height:1.18em;width:auto;overflow:visible}
+.vlogoSvg text{fill:#fff;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:26px;font-weight:600;letter-spacing:-.8px}
+.vlogoStem{fill:#fff}
+.vlogoDot{fill:#8b5cff}
