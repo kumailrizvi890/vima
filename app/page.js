@@ -355,6 +355,13 @@ const HF_SPACES = [
       1, 1, 42, true, 5, "UniPCMultistep", 3.0, 16, false, true],
   },
   {
+    id: "framepack", name: "FramePack F1", host: "linoyts-framepack-f1.hf.space", ep: "process",
+    needsImage: true,
+    data: (img, prompt, duration) => [img, prompt, false,
+      "blurry, deformed, watermark, text, static, frozen", 31337,
+      Math.min(5, Math.max(2, duration)), 9, 25, 1.0, 10.0, 0.0, 6, true, 16],
+  },
+  {
     id: "ltxi2v", name: "LTX-Video Distilled (image)", host: "lightricks-ltx-video-distilled.hf.space", ep: "image_to_video",
     needsImage: true,
     data: (img, prompt, duration, aspect) => {
@@ -928,7 +935,7 @@ User idea: ${text}`;
   const genLabel = busy || (mode === "freeai" ? "Generate free AI video · $0"
     : mode === "wangp" ? "Copy for WanGP · $0" : "Copy + open Flow · $0");
   const ENGINES = [
-    ["freeai", "💎 Free AI Video — GO-TO", "Wan 2.2 → LTX → Hunyuan", "Real motion · 5 GPU-min/day"],
+    ["freeai", "💎 Free AI Video — GO-TO", "Wan → FramePack → LTX → Hunyuan", "Real motion · 5 GPU-min/day"],
     ["flow", "🌊 Google Flow", "Veo Lite", "50 credits/day"],
     ["wangp", "🖥️ WanGP", "Wan / MiniMax H3", "Unlimited · NVIDIA/Kaggle"],
 
@@ -1076,7 +1083,7 @@ User idea: ${text}`;
         <p className="label">{ENGINES.find((e) => e[0] === mode)?.[1]} settings</p>
         {mode === "freeai" ? (
           <div className="stack">
-            <div className="cost">Real AI video, $0: AI image → <b>Wan 2.2 Lightning</b> (4-step distilled) → HunyuanVideo 1.5 → <b>LTX Distilled</b>. 1–5 min queue.</div>
+            <div className="cost">Real AI video, $0: AI image → <b>Wan 2.2 Lightning</b> → <b>FramePack F1</b> → <b>LTX Distilled</b> → HunyuanVideo 1.5 → LTX text-to-video. Five real models, auto-fallback, $0. 1–5 min queue.</div>
             <div className="row">
               {[["auto", "Auto chain"], ["wan", "Wan 2.2"], ["hunyuan", "Hunyuan 1.5"], ["ltx", "LTX text→video"]].map(([id, nm]) => (
                 <button key={id} className={`chip ${freeModel === id ? "on" : ""}`} onClick={() => setFreeModel(id)}>{nm}</button>
