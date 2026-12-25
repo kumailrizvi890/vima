@@ -665,17 +665,6 @@ button.vlogo{background:none;border:0;cursor:pointer;color:#fff}
  .dashhomegrid{grid-template-columns:1fr 1fr}.dashtabs{order:3;width:100%;justify-content:space-between}
  .dashuser span{display:none}
 }
-.vdock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));z-index:70;
- display:flex;align-items:flex-end;gap:2px;width:min(520px,calc(100vw - 24px));box-sizing:border-box;
- background:rgba(16,13,26,.92);backdrop-filter:blur(16px);border:1px solid rgba(139,123,216,.35);
- border-radius:999px;padding:10px 14px;box-shadow:0 24px 60px rgba(0,0,0,.55)}
-.vdock button{flex:1;background:none;border:0;color:#9d96b5;cursor:pointer;font:inherit;display:grid;justify-items:center;gap:3px;padding:4px 0}
-.vdock button svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
-.vdock button span{font-size:12.5px;font-weight:650}
-.vdock button.on{color:#fff}.vdock button.on svg{stroke:#a99ae0}
-.vdock .vdockcenter{flex:0 0 64px;width:64px;height:64px;border-radius:50%;background:#fff;color:#17122b;
- margin-top:-34px;display:grid;place-items:center;box-shadow:0 14px 34px rgba(0,0,0,.5),0 0 0 6px rgba(84,56,200,.25)}
-.vdock .vdockcenter svg{width:30px;height:30px;stroke:#17122b}
 body{padding-bottom:104px}
 .vctarow .vbtn{white-space:nowrap}
 @media(max-width:820px){.dashcanvas{min-height:780px}.n-voice{top:54%}.n-preview{bottom:2%}}
