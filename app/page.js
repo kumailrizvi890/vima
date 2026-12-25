@@ -1,6 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
+import { createClient } from "@supabase/supabase-js";
+const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://hokefesiifihlrzhhkbp.supabase.co";
+const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+const supabase = SB_ANON ? createClient(SB_URL, SB_ANON) : null;
 
 const PRESETS = [
   ["dolly-in", "◎", "Dolly In", "slow push to subject"],
@@ -504,6 +508,44 @@ export default function Home() {
   const [waitEmail, setWaitEmail] = useState("");
   const [waitPlan, setWaitPlan] = useState("");
   const [owner, setOwner] = useState(() => typeof window !== "undefined" && localStorage.getItem("mf-owner") === "1");
+  const [view, setView] = useState("landing"); // landing | app
+  const [tab, setTab] = useState("flow"); // home | generate | flow | library
+  const [user, setUser] = useState(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState("in");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPass, setAuthPass] = useState("");
+  const [authMsg, setAuthMsg] = useState("");
+  const [voice, setVoice] = useState("Warm narrator");
+  const [charLock, setCharLock] = useState(true);
+  const [assetQ, setAssetQ] = useState("");
+  function openApp(t = "flow") { setView("app"); setTab(t); window.scrollTo({ top: 0 }); }
+  function goLanding() { setView("landing"); window.scrollTo({ top: 0 }); }
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user || null));
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+      setUser(session?.user || null);
+      if (session?.user) { setAuthOpen(false); openApp("flow"); }
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
+  const AUTH_SETUP = "Sign in is built. One setup step remains: add NEXT_PUBLIC_SUPABASE_ANON_KEY in Vercel and enable Google in Supabase Auth. You can enter the studio now, no account needed.";
+  async function signInGoogle() {
+    if (!supabase) { setAuthMsg(AUTH_SETUP); return; }
+    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
+    if (error) setAuthMsg(error.message);
+  }
+  async function authEmailSubmit() {
+    if (!supabase) { setAuthMsg(AUTH_SETUP); return; }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(authEmail.trim()) || authPass.length < 6) { setAuthMsg("Enter a valid email and a password of 6+ characters."); return; }
+    const fn = authMode === "in" ? "signInWithPassword" : "signUp";
+    const { data, error } = await supabase.auth[fn]({ email: authEmail.trim(), password: authPass });
+    if (error) setAuthMsg(error.message);
+    else if (!data.session) setAuthMsg("Check your email to confirm, then sign in.");
+    else { setAuthOpen(false); openApp("flow"); }
+  }
+  async function signOut() { if (supabase) await supabase.auth.signOut(); setUser(null); goLanding(); }
   async function joinWaitlist(plan) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(waitEmail.trim())) { setNotice("Enter your email above, then tap Join waitlist."); return; }
     const entry = { email: waitEmail.trim(), plan, at: Date.now() };
@@ -1180,7 +1222,7 @@ User idea: ${text}`;
     ["Vima Cinema", "/hero/surfer.jpg", "Cinematic scenes, graded like film"],
     ["Vima-1", "/hero/desert.jpg", "Our own model, in training"],
   ];
-  const MODELSTRIP = [["GPT-6.3 Astra","Brain"],["Claude Opus 5.6","Brain"],["Gemini 4 Neon","Brain"],["Wan 2.2","Engine"],["FramePack","Engine"],["LTX Video","Engine"],["HunyuanVideo","Engine"],["FLUX","Image"],["Qwen Image Edit","Edit"],["Kling-class","Action"],["Seedance-class","Physics"]];
+  const MODELSTRIP = [["Seedance-class","Physics"],["GPT-6.3 Astra","Brain"],["Claude Opus 5.6","Brain"],["Gemini 4 Neon","Brain"],["Kling-class","Action"],["Wan 2.2","Engine"],["FramePack","Engine"],["LTX Video","Engine"],["HunyuanVideo","Engine"],["FLUX","Image"],["Qwen Image Edit","Edit"]];
   const TRENDS = [
     { img: "/hero/horse.jpg", cat: "Western", model: "Showcase" },
     { img: "/hero/face.jpg", cat: "Portrait", model: "Showcase" },
@@ -1193,16 +1235,17 @@ User idea: ${text}`;
 
   return (
     <main className="app">
-      {/* ===== Vima landing, competitor structure, truthful free models ===== */}
+      {view === "landing" && (<>
+      {/* ===== Vima landing ===== */}
       <header className="vnav">
         <a className="vlogo" href="#top">vima<i>.</i></a>
         <nav className="vlinks">
-          <a href="#create">Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#gallery">Assets</a>
+          <a href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}}>Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();openApp("library");}}>Assets</a>
         </nav>
         <div className="vnavright">
-          <a className="vcircle" href="#create" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg></a>
-          <a className="vsignin" href="#create">Sign in</a>
-          <a className="vcircle" href="#gallery" aria-label="Account"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-5.5 8-5.5s6.5 1.5 8 5.5"/></svg></a>
+          <a className="vcircle" href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}} aria-label="Search studio"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg></a>
+          {user ? <button className="vsignin" onClick={() => openApp("flow")}>{(user.email||"Studio").split("@")[0]}</button> : <button className="vsignin" onClick={() => setAuthOpen(true)}>Sign in</button>}
+          <a className="vcircle" href="#" onClick={(e)=>{e.preventDefault();openApp("library");}} aria-label="Your library"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-5.5 8-5.5s6.5 1.5 8 5.5"/></svg></a>
         </div>
       </header>
 
@@ -1216,9 +1259,11 @@ User idea: ${text}`;
         <div className="vherocopy">
           <p className="vcounter">TAKE 0{heroIdx + 1}: {HERO[heroIdx][0].toUpperCase()}</p>
           <h1>One prompt.<br />Every engine.</h1>
-          <p className="vherosub">We pick the top model for your shot, so you don't have to.</p>
+          <p className="vherosub">Seedance class physics. Astra and Opus brains. We pick the top model for your shot, so you don't have to.</p>
+          <p className="vtrust">Free to start · No card · No model menus · Judged takes</p>
           <div className="vctarow">
-            <a className="vbtn" href="#create">Direct my shot →</a>
+            <button className="vbtn" onClick={() => openApp("flow")}>Direct my shot →</button>
+            <a className="vbtn dark" href="#pricing">See plans</a>
             <button className="vpause" aria-label="Next take" onClick={() => setHeroIdx((heroIdx + 1) % 5)}>❚❚</button>
           </div>
         </div>
@@ -1254,11 +1299,11 @@ User idea: ${text}`;
         <p className="veyebrow">The Studio</p>
         <h2 className="vh2">What will you make?</h2>
         <div className="vmosaic">
-          {[["Video","Real motion, any style.","/hero/surfer.jpg","#create","big"],
-            ["Image","Phrase in, frame out.","/hero/face.jpg","#create",""],
-            ["Voice","Narration and dubbing, soon.","/hero/mic.jpg","#create",""],
-            ["Canvas","Shots chained into pieces.","/hero/waterfall.jpg","#scene","wide"]].map(([t, d, img, href, cls]) => (
-            <a key={t} className={`vcreatecard ${cls}`} href={href}>
+          {[["Video","Real motion, any style.","/hero/surfer.jpg","flow","big"],
+            ["Image","Phrase in, frame out.","/hero/face.jpg","generate",""],
+            ["Voice","Narration and dubbing, soon.","/hero/mic.jpg","flow",""],
+            ["Canvas","Shots chained into pieces.","/hero/waterfall.jpg","generate","wide"]].map(([t, d, img, href, cls]) => (
+            <a key={t} className={`vcreatecard ${cls}`} href="#" onClick={(e)=>{e.preventDefault();openApp(href);}}>
               <img src={img} alt="" /><span className="varrow">↗</span><div><h3>{t}</h3><p>{d}</p></div>
             </a>
           ))}
@@ -1272,7 +1317,7 @@ User idea: ${text}`;
           {[["GPT-6.3 Astra","/hero/astronaut.jpg","ASTRA","6.3","Hears and sees your reference."],
             ["Claude Opus 5.6","/hero/tokyo.jpg","OPUS","5.6","Plans the hardest shots."],
             ["Gemini 4 Neon","/hero/concert.jpg","NEON","4","Fast everyday directing."]].map(([nm, img, giant, num, cap]) => (
-            <a key={nm} className="vmodelcard vbraincard" href="#create">
+            <a key={nm} className="vmodelcard vbraincard" href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}}>
               <img src={img} alt="" />
               <span className="vmodelgiant">{giant}<i>{num}</i></span>
               <div className="vmodelbody"><h3>{nm}</h3><p>{cap}</p><span className="vbrainchip">Pro: your key or credits</span></div>
@@ -1292,7 +1337,7 @@ User idea: ${text}`;
             ["Longtake","/hero/chef.jpg","One frame, unfolding."],
             ["Recast","/hero/forest.jpg","Swap subject, keep motion."],
             ["Vima-1","/hero/desert.jpg","Our model, in training."]].map(([nm, img, cap]) => (
-            <a key={nm} className="vshotcard" href="#create">
+            <a key={nm} className="vshotcard" href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}}>
               <img src={img} alt="" />
               <div className="vshotmeta"><h3>{nm}</h3><p>{cap}</p><span>Routed for you</span></div>
             </a>
@@ -1310,11 +1355,11 @@ User idea: ${text}`;
                 : <img src={i.url || i.img} alt="" />}
               <span className="vrank">#{idx + 1}</span>
               <div className="vtrendmeta"><b>{i.cat || "Made"}</b><span>{(i.model || "Showcase").toUpperCase()}{i.judge ? ` · JUDGE ${i.judge}` : ""}</span></div>
-              {i.prompt && <button className="vrecreate" onClick={() => { setPrompt(i.prompt); document.getElementById("create")?.scrollIntoView({ behavior: "smooth" }); }}>Recreate</button>}
+              {i.prompt && <button className="vrecreate" onClick={() => { setPrompt(i.prompt); openApp("flow"); }}>Recreate</button>}
             </div>
           ))}
         </div>
-        <div className="vcenter"><a className="vbtn dark" href="#gallery">Your library</a></div>
+        <div className="vcenter"><button className="vbtn dark" onClick={() => openApp("library")}>Your library</button><button className="vbtn" onClick={() => openApp("flow")}>Make yours free →</button></div>
       </section>
 
       <section className="vsec" id="pricing">
@@ -1331,7 +1376,7 @@ User idea: ${text}`;
               <h3>{t}</h3><b>{price}<small>{price === "$0" ? "/forever" : "/mo"}</small></b>
               <span>{credits}</span><p>{d}</p>
               {t === "Free"
-                ? <a className="vbtn dark" href="#create">Start free →</a>
+                ? <button className="vbtn dark" onClick={() => openApp("flow")}>Start free →</button>
                 : <button className={hot ? "vbtn" : "vbtn dark"} onClick={() => joinWaitlist(t)}>{waitPlan === t ? "On the waitlist ✓" : "Join waitlist"}</button>}
             </div>
           ))}
@@ -1355,16 +1400,91 @@ User idea: ${text}`;
 
       <section className="vsec vfinal">
         <h2>One prompt in. <span>A finished take out.</span></h2>
-        <a className="vbtn" href="#create">Direct my shot →</a>
+        <button className="vbtn" onClick={() => openApp("flow")}>Direct my shot →</button>
       </section>
 
       <footer className="vfoot">
         <a className="vlogo" href="#top">vima<i>.</i></a>
-        <nav><a href="#create">Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#gallery">Assets</a><a href="#pricing">Pricing</a></nav>
+        <nav><a href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}}>Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();openApp("library");}}>Assets</a><a href="#pricing">Pricing</a></nav>
         <div className="vfootrow"><span>© 2026 vima</span><span className="vlang">EN · Free</span></div>
       </footer>
 
-      <div className="studiolabel" id="studio"><span>Studio</span></div>
+
+      </>)}
+      {view === "app" && (<>
+      {/* ===== Vima dashboard, reference layout in purple ===== */}
+      <div className="dash">
+        <div className="dashtop">
+          <button className="vlogo" onClick={goLanding}>vima<i>.</i></button>
+          <nav className="dashtabs">
+            {[["home","Home"],["generate","Generate"],["flow","Flow"],["library","Library"]].map(([id,nm])=>(
+              <button key={id} className={tab===id?"on":""} onClick={()=>setTab(id)}>{nm}</button>))}
+          </nav>
+          <div className="dashuser">
+            {user ? <><span>{user.email}</span><button className="chip" onClick={signOut}>Sign out</button></>
+              : <button className="vsignin" onClick={()=>setAuthOpen(true)}>Sign in</button>}
+            <button className="vbtn small" disabled={!!busy} onClick={genAction}>Run flow</button>
+          </div>
+        </div>
+        <div className="dashgrid">
+          <aside className="dashrail">
+            <input className="dashsearch" placeholder="Search assets" value={assetQ} onChange={(e)=>setAssetQ(e.target.value)} />
+            <p className="dashlabel">Assets</p>
+            <button className="dashasset" onClick={()=>setTab("library")}>▸ My takes <span>{library.length}</span></button>
+            <button className="dashasset" onClick={()=>setTab("generate")}>▸ Scenebuilder <span>{sceneIds.length}</span></button>
+            <p className="dashlabel">Characters</p>
+            <div className="dashchars">
+              {[["/hero/face.jpg","Portrait"],["/hero/horse.jpg","Rider"],["/hero/tokyo.jpg","City lead"],["/hero/astronaut.jpg","Explorer"]].filter(([img,nm])=>nm.toLowerCase().includes(assetQ.toLowerCase())).map(([img,nm])=>(
+                <button key={nm} className="dashchar" onClick={()=>{setPrompt(nm+" as the lead character, cinematic motion, "+prompt);setTab("flow");}}>
+                  <img src={img} alt="" /><span>{nm}</span></button>))}
+            </div>
+            <p className="dashlabel">Voices</p>
+            {["Warm narrator","Deep narrator","Bright creator"].map(v=>(
+              <button key={v} className={`dashasset ${voice===v?"on":""}`} onClick={()=>setVoice(v)}>{v}<span>{voice===v?"In use":"Preview"}</span></button>))}
+            <p className="dashlabel">Models routed for you</p>
+            {[["Seedance-class","Physics"],["GPT-6.3 Astra","Brain"],["Claude Opus 5.6","Brain"],["Gemini 4 Neon","Brain"],["Wan 2.2","Engine"]].map(([nm,k])=>(
+              <div key={nm} className="dashmodel"><span className="dashdot" />{nm}<span>{k}</span></div>))}
+          </aside>
+          <section className="dashcanvas">
+            <svg className="dashwires" viewBox="0 0 800 520" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M250 90 C 340 90, 340 180, 430 180" /><path d="M250 280 C 340 280, 340 220, 430 220" />
+              <path d="M580 200 C 640 200, 640 170, 700 170" /><path d="M580 380 C 640 380, 640 300, 700 300" />
+            </svg>
+            <div className="node n-prompt"><p>Prompt</p><b>{prompt.slice(0,110)}</b>
+              <div className="nodechips"><span>{aspect}</span><span>{duration}s</span><span>{PRESETS.find(x=>x[0]===preset)?.[2]}</span></div></div>
+            <div className="node n-char"><p>Character</p><img src={sourceKind==="photo"&&result?.url?result.url:"/hero/face.jpg"} alt="" />
+              <label className="dashlock">Character lock
+                <input type="checkbox" checked={charLock} onChange={(e)=>setCharLock(e.target.checked)} /></label></div>
+            <div className="node n-sampler"><p>Director sampler</p>
+              {[["Route", classifyRoute(prompt, spec, {duration}).task || "Auto"],["Brain", brainChoice==="auto"?"Auto cast":brainChoice],["Camera", PRESETS.find(x=>x[0]===preset)?.[2]],["Judge", result?.judge?.motion ?? "After take"]].map(([k,v])=>(
+                <div key={k} className="noderow"><span>{k}</span><b>{v}</b></div>))}
+              <button className="chip" disabled={!!busy} onClick={enhancePrompt}>Read prompt</button></div>
+            <div className="node n-voice"><p>Voiceover</p><b>{voice}</b>
+              <div className="nodechips"><span>English</span><span>Lip sync soon</span></div></div>
+            <div className="node n-preview"><p><span className="dashdot" /> Live preview</p>
+              {result ? (result.type==="image" ? <img src={result.url} alt="Latest take" /> : <video src={result.url} controls playsInline loop />)
+                : library[0] ? (library[0].type==="image" ? <img src={library[0].url} alt="Latest take" /> : <video src={library[0].url} controls playsInline muted loop />)
+                : <img src="/hero/desert.jpg" alt="Preview" />}
+              <div className="noderow"><span>{result?.prompt?.slice(0,40) || library[0]?.prompt?.slice(0,40) || "Your next take"}</span><b>{busy ? "Filming" : "Ready"}</b></div>
+            </div>
+          </section>
+        </div>
+        <div className="dashbar">
+          <div className="dashbartabs">{["Script","Emotion","Voice","Camera"].map((t,i)=>(
+            <button key={t} className={i===0?"on":""} onClick={()=>setTab(i===3?"generate":"flow")}>{t}</button>))}</div>
+          <div className="dashprompt">
+            <label className="attach">＋<input type="file" accept="image/*" hidden onChange={onPhoto} /></label>
+            <textarea value={prompt} onChange={(e)=>setPrompt(e.target.value)} placeholder="Describe the shot. Vima casts the model." rows={2} />
+            <button className="generate" disabled={!!busy} onClick={genAction}>{busy || "Generate"} →</button>
+          </div>
+        </div>
+        {tab==="home" && <div className="dashhome">
+          <h2>What will you create today?</h2>
+          <div className="dashhomegrid">{[["/hero/surfer.jpg","Action"],["/hero/tokyo.jpg","City"],["/hero/kitten.jpg","Creature"],["/hero/chef.jpg","Food"]].map(([img,nm])=>(
+            <button key={nm} onClick={()=>{setPrompt(nm+" scene, cinematic real motion");setTab("flow");}}><img src={img} alt="" /><span>{nm}</span></button>))}</div>
+        </div>}
+      </div>
+      <div className="studiolabel" id="studio"><span>{tab==="library"?"Library":tab==="generate"?"Generate":"Flow controls"}</span></div>
 
       {/* Composer, Flow prompt box × Higgsfield control bar */}
       <section className="composer" id="create">
@@ -1652,12 +1772,39 @@ User idea: ${text}`;
         </div>
         </details></section>
 
-      <nav className="vbottomnav">
-        <a href="#create"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 9h16M8 5v14M16 5v14" /></svg><span>Studio</span></a>
-        <a href="#models"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5L3 17.6V21h3.4l6.3-6.3a4 4 0 0 0 5-5.4l-2.8 2.8-2.5-.7-.7-2.5z" /></svg><span>Tools</span></a>
-        <a href="#trends"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="8.5" cy="10" r="1" /><circle cx="12" cy="7.5" r="1" /><circle cx="15.5" cy="10" r="1" /></svg><span>Moodboards</span></a>
-        <a href="#gallery"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg><span>Assets</span></a>
+      </>)}
+
+      <nav className="vdock" aria-label="Main">
+        <button className={view==="landing"?"on":""} onClick={goLanding}>
+          <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-6v-6h-4v6H4z"/></svg><span>Home</span></button>
+        <button className={view==="app"&&tab==="generate"?"on":""} onClick={()=>{openApp("generate");setTimeout(()=>document.getElementById("presets")?.scrollIntoView({behavior:"smooth"}),80);}}>
+          <svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg><span>Presets</span></button>
+        <button className="vdockcenter" aria-label="Create" onClick={()=>openApp("flow")}>
+          <svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM3 10l2-5 16 3-1 4M7 6l3 4M12 7l3 3.6M17 8l3 3"/></svg></button>
+        <button className={view==="app"&&tab==="library"?"on":""} onClick={()=>openApp("library")}>
+          <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-9-9c-1.2-2.8.5-6 3.5-6C9 5 12 8 12 8s3-3 5.5-3c3 0 4.7 3.2 3.5 6-2 4.5-9 9-9 9z"/></svg><span>Library</span></button>
+        <button className="" onClick={()=>{openApp("generate");setTimeout(()=>document.getElementById("scene")?.scrollIntoView({behavior:"smooth"}),80);}}>
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/></svg><span>Scene</span></button>
       </nav>
+      {authOpen && (
+        <div className="authback" onClick={()=>setAuthOpen(false)}>
+          <div className="authcard" onClick={(e)=>e.stopPropagation()}>
+            <button className="authx" aria-label="Close" onClick={()=>setAuthOpen(false)}>×</button>
+            <p className="vlogo">vima<i>.</i></p>
+            <h2>{authMode==="in"?"Welcome back":"Create your studio"}</h2>
+            <p className="small">One prompt. Every top model. We pick, you create.</p>
+            <button className="vbtn authgoogle" onClick={signInGoogle}>Continue with Google</button>
+            <div className="authdiv">or email</div>
+            <input type="email" placeholder="Email" value={authEmail} onChange={(e)=>setAuthEmail(e.target.value)} autoComplete="email" />
+            <input type="password" placeholder="Password" value={authPass} onChange={(e)=>setAuthPass(e.target.value)} autoComplete={authMode==="in"?"current-password":"new-password"} />
+            <button className="vbtn dark" onClick={authEmailSubmit}>{authMode==="in"?"Sign in":"Create account"}</button>
+            <button className="authswitch" onClick={()=>setAuthMode(authMode==="in"?"up":"in")}>
+              {authMode==="in"?"New here? Create account":"Already have an account? Sign in"}</button>
+            {authMsg && <p className="authmsg">{authMsg}</p>}
+            <button className="authswitch" onClick={()=>{setAuthOpen(false);openApp("flow");}}>Enter studio without account</button>
+          </div>
+        </div>
+      )}
       <footer className="foot">
         vima. One studio, every model, zero searching. Describe it. Vima directs.
         Share → Add to Home Screen to run it like an app.

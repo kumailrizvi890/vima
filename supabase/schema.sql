@@ -13,3 +13,7 @@ create table if not exists public.generations (
 -- No anon/authenticated policies on purpose; the Next.js API route
 -- is the only door, so your library is not publicly readable/writable.
 alter table public.generations enable row level security;
+-- Per user library sync (run once): 
+-- alter table public.generations add column if not exists user_id uuid references auth.users(id);
+-- create policy "own rows read" on public.generations for select using (auth.uid() = user_id);
+-- create policy "own rows insert" on public.generations for insert with check (auth.uid() = user_id);
