@@ -49,3 +49,11 @@ batch toy, not a backend for the web app.
 - Paid generation requires `approvePaid` in the UI **and** is re-checked + re-priced server-side
   against an allowlisted model table. The client cannot invent a cheaper price.
 - Model/resolution/duration/aspect are allowlisted server-side.
+
+## V3 — all the free stones combined
+- **Free AI Video (default)**: prompt → free AI image (Pollinations) → Wan 2.2 Lightning
+  image-to-video on Hugging Face ZeroGPU, auto-fallback HunyuanVideo 1.5 → LTX-Video.
+  Needs a free Hugging Face token (5 GPU-min/day, no card); anonymous quota is usually rejected.
+- **AI image** from prompt, **Instant camera** on-device render (unlimited),
+  **Google Flow** 50 free credits/day prompt handoff, **WanGP** Kaggle/Windows guide,
+  **Paid AI** HappyWan/H3 via OpenRouter as zero-queue fallback.

@@ -288,13 +288,111 @@ async function libAdd(item) {
   return new Promise((res) => { const tx = db.transaction("clips", "readwrite"); tx.objectStore("clips").put(item); tx.oncomplete = res; tx.onerror = res; });
 }
 
+// ---- Free AI stones: Pollinations image + Hugging Face ZeroGPU video spaces ----
+const IMG_SIZES = { "9:16": [512, 704], "16:9": [704, 512], "1:1": [640, 640] };
+
+async function fetchAIImage(prompt, aspect, onStatus) {
+  const [w, h] = IMG_SIZES[aspect] || [512, 704];
+  const seed = Math.floor(Math.random() * 999999);
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, photorealistic, detailed")}?width=${w}&height=${h}&seed=${seed}&model=flux`;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let r;
+    try { r = await fetch(url); }
+    catch { r = await fetch(`/api/image?prompt=${encodeURIComponent(prompt)}&aspect=${aspect}&seed=${seed}`); }
+    if (r.ok && (r.headers.get("content-type") || "").includes("image")) return await r.blob();
+    let wait = 20;
+    try { const j = await r.json(); wait = Math.min(60, parseInt((j.error?.message || "").match(/Retry after (\d+)s/)?.[1]) || 20); } catch {}
+    onStatus?.(`Free image queue busy — retrying in ${wait}s (attempt ${attempt + 2}/4)…`);
+    await new Promise((res) => setTimeout(res, wait * 1000));
+  }
+  throw new Error("Free image generator is rate-limited right now. Upload a photo instead, or retry in a minute.");
+}
+
+const HF_SPACES = [
+  {
+    id: "wan", name: "Wan 2.2 Lightning", host: "saravutw-wan2-2-i2v-lightning-4-8step-custom.hf.space", ep: "generate_video",
+    needsImage: true,
+    data: (img, prompt, duration) => [img, null, prompt, 4,
+      "blurry, low quality, deformed, watermark, bad anatomy, shaky camera", Math.min(5, Math.max(3, duration)),
+      1, 1, 42, true, 5, "UniPCMultistep", 3.0, 16, false, true],
+  },
+  {
+    id: "hunyuan", name: "HunyuanVideo 1.5", host: "multimodalart-hunyuan-video-1-5.hf.space", ep: "generate",
+    needsImage: true,
+    data: (img, prompt) => [img, prompt, 61, 6, 5.0, -1, 1.0, true],
+  },
+  {
+    id: "ltx", name: "LTX-Video Distilled", host: "lightricks-ltx-video-distilled.hf.space", ep: "text_to_video",
+    needsImage: false,
+    data: (img, prompt, duration, aspect) => {
+      const [w, h] = IMG_SIZES[aspect] || [512, 704];
+      return [prompt, "worst quality, inconsistent motion, blurry, jittery, distorted", null, null,
+        h, w, "text-to-video", Math.min(5, duration), Math.round(Math.min(5, duration) * 24) + 1,
+        42, true, 1, true];
+    },
+  },
+];
+
+async function gradioRun(space, data, imageBlob, hfToken, onStatus) {
+  const base = `https://${space.host}`;
+  const auth = hfToken ? { Authorization: `Bearer ${hfToken}` } : {};
+  let payload = data;
+  if (space.needsImage) {
+    onStatus(`Uploading frame to ${space.name}…`);
+    const fd = new FormData();
+    fd.append("files", imageBlob, "input.jpg");
+    const up = await fetch(`${base}/gradio_api/upload`, { method: "POST", headers: auth, body: fd });
+    if (!up.ok) throw new Error(`${space.name} upload failed (${up.status})`);
+    const paths = await up.json();
+    payload = space.data({ path: paths[0], meta: { _type: "gradio.FileData" } }, ...data);
+  } else {
+    payload = space.data(null, ...data);
+  }
+  const join = await fetch(`${base}/gradio_api/call/${space.ep}`, {
+    method: "POST", headers: { "Content-Type": "application/json", ...auth },
+    body: JSON.stringify({ data: payload }),
+  });
+  if (!join.ok) throw new Error(`${space.name} queue failed (${join.status})`);
+  const { event_id } = await join.json();
+  onStatus(`${space.name} is generating on free GPU — keep this tab open…`);
+  const stream = await fetch(`${base}/gradio_api/call/${space.ep}/${event_id}`, { headers: auth });
+  if (!stream.ok || !stream.body) throw new Error(`${space.name} stream failed (${stream.status})`);
+  const reader = stream.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "", event = "";
+  const deadline = Date.now() + 12 * 60 * 1000;
+  while (Date.now() < deadline) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split("\n"); buf = lines.pop();
+    for (const line of lines) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) {
+        const raw = line.slice(5).trim();
+        if (event === "complete") {
+          const out = JSON.parse(raw);
+          const first = Array.isArray(out) ? out[0] : out;
+          const file = first?.video || first;
+          const url = file?.url || (file?.path ? `${base}/gradio_api/file=${file.path}` : null);
+          if (!url) throw new Error(`${space.name} finished but returned no video`);
+          return url;
+        }
+        if (event === "error") throw new Error(`${space.name}: ${raw === "null" ? "GPU quota/queue rejected the job" : raw.slice(0, 200)}`);
+        if (event === "generating" || event === "heartbeat") onStatus(`${space.name} generating… (free GPU queue, can take 1–5 min)`);
+      }
+    }
+  }
+  throw new Error(`${space.name} timed out after 12 minutes`);
+}
+
 export default function Home() {
   const [prompt, setPrompt] = useState("A neon Tokyo street at night in the rain");
   const [preset, setPreset] = useState("dolly-in");
   const [aspect, setAspect] = useState("9:16");
   const [duration, setDuration] = useState(5);
   const [intensity, setIntensity] = useState(1);
-  const [mode, setMode] = useState("free");
+  const [mode, setMode] = useState("freeai");
   const [sourceKind, setSourceKind] = useState("scene"); // scene | photo | idea
   const [seed, setSeed] = useState(1);
   const [fx, setFx] = useState({ vignette: true, grain: true, letterbox: false, caption: true });
@@ -308,6 +406,8 @@ export default function Home() {
   const [resolution, setResolution] = useState("480p");
   const [approvePaid, setApprovePaid] = useState(false);
   const [apiKey, setApiKey] = useState("");
+  const [hfToken, setHfToken] = useState("");
+  const [freeModel, setFreeModel] = useState("auto");
   const canvasRef = useRef(null);
   const sourceRef = useRef(null);
   const photoRef = useRef(null);
@@ -320,6 +420,7 @@ export default function Home() {
 
   useEffect(() => {
     setApiKey(localStorage.getItem("mf-or-key") || "");
+    setHfToken(localStorage.getItem("mf-hf-token") || "");
     libAll().then((items) => setLibrary(items.map((i) => ({ ...i, url: URL.createObjectURL(i.blob) }))));
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   }, []);
@@ -402,6 +503,64 @@ export default function Home() {
     return c.toDataURL("image/jpeg", 0.85);
   }
 
+
+  async function makeAIImage() {
+    setError(""); setNotice(""); setBusy("Generating AI image (free)…");
+    try {
+      const blob = await fetchAIImage(prompt, aspect, setBusy);
+      const img = new Image();
+      img.onload = () => { photoRef.current = img; setSourceKind("photo"); };
+      img.src = URL.createObjectURL(blob);
+      setNotice("AI image ready — now in your preview. Hit Generate for AI video, or Instant for a camera move.");
+    } catch (e) { setError(e.message); }
+    setBusy("");
+  }
+
+  async function generateFreeAI() {
+    setError(""); setNotice(""); setProgress(4);
+    if (hfToken.trim()) localStorage.setItem("mf-hf-token", hfToken.trim());
+    const presetName = PRESETS.find((p) => p[0] === preset)?.[2] || preset;
+    const fullPrompt = `${presetName} camera move. ${prompt}. Cinematic, smooth motion, high quality.`;
+    try {
+      let imageBlob = null;
+      if (sourceKind === "photo" && photoRef.current) {
+        const img = photoRef.current;
+        const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        imageBlob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.9));
+      } else {
+        setBusy("Step 1/2 · Generating AI starting frame (free)…");
+        imageBlob = await fetchAIImage(prompt, aspect, setBusy);
+        const img = new Image();
+        img.onload = () => { photoRef.current = img; setSourceKind("photo"); };
+        img.src = URL.createObjectURL(imageBlob);
+      }
+      setProgress(18);
+      const chain = freeModel === "auto" ? HF_SPACES : HF_SPACES.filter((s) => s.id === freeModel);
+      const errors = [];
+      for (const space of chain) {
+        try {
+          setBusy(`Step 2/2 · ${space.name} on free GPU…`);
+          const url = await gradioRun(space, [fullPrompt, duration, aspect], imageBlob, hfToken.trim(),
+            (s) => { setBusy(s); setProgress((p) => Math.min(92, p + 2)); });
+          setBusy("Downloading your AI clip…"); setProgress(97);
+          const vr = await fetch(url);
+          if (!vr.ok) throw new Error("clip download failed");
+          const blob = await vr.blob();
+          await saveClip(blob, { preset, model: space.name, mode: "freeai", ext: "mp4" });
+          setNotice(`Real AI video done with ${space.name} — $0. Saved to your library below.`);
+          setBusy(""); setProgress(0); return;
+        } catch (e) { errors.push(e.message); }
+      }
+      throw new Error(`Free GPU chain couldn't run it: ${errors.join(" · ")}. ` +
+        (hfToken.trim()
+          ? "Your daily free GPU minutes may be used up (5 min/day) — retry tomorrow, or use Instant / Flow / WanGP below."
+          : "Add a free Hugging Face token below (no card, 5 GPU-min/day) — anonymous quota gets rejected. Or use Instant mode right now."));
+    } catch (e) { setError(e.message); setBusy(""); setProgress(0); }
+  }
+
   async function generateAI() {
     setError(""); setNotice("");
     if (!apiKey.trim()) { setError("Paste your OpenRouter key below (openrouter.ai → Keys). It stays in this browser only."); return; }
@@ -448,7 +607,7 @@ export default function Home() {
   async function copyWanPrompt() {
     const presetName = PRESETS.find((p) => p[0] === preset)?.[2] || preset;
     const text = `${presetName} camera move, ${duration} seconds, ${aspect}. ${prompt}`;
-    try { await navigator.clipboard.writeText(text); setNotice("Prompt copied. Paste it into WanGP with your photo and hit generate there."); }
+    try { await navigator.clipboard.writeText(text); setNotice(mode === "flow" ? "Prompt copied — paste it into Flow (Frames to Video)." : "Prompt copied. Paste it into WanGP with your photo and hit generate there."); if (mode === "flow") window.open("https://labs.google/fx/tools/flow", "_blank"); }
     catch { setNotice(text); }
     setError("");
   }
@@ -482,6 +641,7 @@ export default function Home() {
                 📷 Upload photo
                 <input type="file" accept="image/*" hidden onChange={onPhoto} />
               </label>
+              <button className="chip" onClick={makeAIImage} disabled={!!busy}>🤖 AI image from prompt</button>
               <button className={`chip ${sourceKind === "idea" ? "on" : ""}`} onClick={() => setSourceKind("idea")}>💡 Title card</button>
             </div>
             <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -492,7 +652,7 @@ export default function Home() {
                 <button key={ex} className="chip" onClick={() => { setPrompt(ex); setSeed(Math.floor(Math.random() * 99999) + 1); setSourceKind("scene"); }}>{ex}</button>
               ))}
             </div>
-            <p className="small">Free mode generates the scene from your prompt (try beach, space, desert, forest, neon city, snow) and animates it with a real camera move. Shuffle for a new variation. With a photo, it animates your photo instead. AI mode sends this prompt (+ photo) to HappyWan for a true AI video.</p>
+            <p className="small">Prompt + camera preset is the whole recipe. Free AI Video generates an AI starting frame from your prompt, then a real AI video model animates it. Upload a photo to animate yours instead.</p>
           </section>
 
           <section className="card">
@@ -528,11 +688,34 @@ export default function Home() {
           <section className="card">
             <p className="label">4 · Engine</p>
             <div className="row">
-              <button className={`chip red ${mode === "free" ? "on" : ""}`} onClick={() => setMode("free")}>🆓 Free — on this phone</button>
-              <button className={`chip red ${mode === "ai" ? "on" : ""}`} onClick={() => setMode("ai")}>✨ AI — HappyWan</button>
-              <button className={`chip red ${mode === "wangp" ? "on" : ""}`} onClick={() => setMode("wangp")}>🆓 Free AI — WanGP</button>
+              <button className={`chip red ${mode === "freeai" ? "on" : ""}`} onClick={() => setMode("freeai")}>💎 Free AI Video</button>
+              <button className={`chip red ${mode === "free" ? "on" : ""}`} onClick={() => setMode("free")}>⚡ Instant camera</button>
+              <button className={`chip red ${mode === "flow" ? "on" : ""}`} onClick={() => setMode("flow")}>🌊 Google Flow free</button>
+              <button className={`chip red ${mode === "wangp" ? "on" : ""}`} onClick={() => setMode("wangp")}>🖥️ WanGP free GPU</button>
+              <button className={`chip red ${mode === "ai" ? "on" : ""}`} onClick={() => setMode("ai")}>✨ Paid AI</button>
             </div>
-            {mode === "wangp" ? (
+            {mode === "freeai" ? (
+              <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
+                <div className="cost">Real AI video, $0: AI image → <b>Wan 2.2</b> → HunyuanVideo 1.5 → LTX-Video fallback chain on Hugging Face free GPUs. Takes 1–5 min in queue.</div>
+                <div className="row">
+                  {[["auto", "Auto chain"], ["wan", "Wan 2.2"], ["hunyuan", "Hunyuan 1.5"], ["ltx", "LTX text→video"]].map(([id, nm]) => (
+                    <button key={id} className={`chip ${freeModel === id ? "on" : ""}`} onClick={() => setFreeModel(id)}>{nm}</button>
+                  ))}
+                </div>
+                <input type="password" placeholder="Hugging Face token (hf_…) — free account, no card"
+                  value={hfToken} onChange={(e) => setHfToken(e.target.value)} autoComplete="off" />
+                <p className="small">One-time: free account at <a href="https://huggingface.co/join" target="_blank" rel="noreferrer">huggingface.co/join</a>,
+                  then token at <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer">settings/tokens</a> (Read is enough).
+                  Free accounts get 5 GPU-min/day — a few clips daily. Token stays in this browser, sent only to Hugging Face.
+                  No token? It tries anonymous first, but that quota usually gets rejected.</p>
+              </div>
+            ) : mode === "flow" ? (
+              <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
+                <div className="cost">Google Flow gives every Google account 50 free credits/day (Veo Lite / Gemini Omni) — the strongest free model here, in Google's own app.</div>
+                <p className="small">Tap Generate: your shot prompt copies, Flow opens. Paste it in Frames to Video, add your photo if you want, generate, download.</p>
+                <div className="row"><a className="chip" href="https://labs.google/fx/tools/flow" target="_blank" rel="noreferrer">Open Google Flow</a></div>
+              </div>
+            ) : mode === "wangp" ? (
               <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
                 <div className="cost">Real free AI video (Wan 2.2 / MiniMax H3) via WanGP, the open-source \u201cGPU Poor\u201d app. It needs an NVIDIA GPU, so it runs on Kaggle\u2019s free T4 or a Windows NVIDIA laptop \u2014 not on this phone, and not on a MacBook Air.</div>
                 <p className="small">1. Copy your shot prompt below (camera preset baked in).<br/>2. Open WanGP on Kaggle/Windows using the guide in the repo.<br/>3. Paste prompt + your photo, pick Wan 2.2 or MiniMax H3, generate. $0, no credits.</p>
@@ -543,7 +726,7 @@ export default function Home() {
               </div>
             ) : mode === "free" ? (
               <div className="cost" style={{ marginTop: 12 }}>
-                $0.00 · renders a real downloadable video right here. No key, no account, works offline after load.
+                $0.00 · instant camera-move video rendered on this phone from your photo / AI image / scene. No key, no queue — the always-works stone.
               </div>
             ) : (
               <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
@@ -595,7 +778,7 @@ export default function Home() {
                 {library.map((i) => (
                   <div className="libItem" key={i.id}>
                     <video src={i.url} controls playsInline muted loop />
-                    <p>{i.mode === "ai" ? "✨ AI" : "🆓 Free"} · {i.preset} · {new Date(i.at).toLocaleDateString()}</p>
+                    <p>{i.mode === "ai" ? "✨ Paid AI" : i.mode === "freeai" ? `💎 ${i.model || "Free AI"}` : "⚡ Instant"} · {i.preset} · {new Date(i.at).toLocaleDateString()}</p>
                     <a href={i.url} download={`motionfield-${i.preset}.${i.ext || "webm"}`}>Download</a>
                   </div>
                 ))}
@@ -606,11 +789,11 @@ export default function Home() {
           <section className="card">
             <p className="label">Honest version</p>
             <p className="small">
-              The reel's trick is real but not free: HappyWan on OpenRouter is pay-per-second
-              (from $0.05/s at 480p), so a 5s clip is ~25¢ — still ~116 clips for one month of Higgsfield.
-              This app's Free mode is the genuinely $0 part: Higgsfield-style camera presets rendered
-              on your phone. Add it to your home screen (Share → Add to Home Screen) and it runs like an app.
-              Library syncs to Supabase when the server env vars are set; otherwise it lives on-device.
+              Every stone in one place: <b>Free AI Video</b> (Wan 2.2 / Hunyuan / LTX on Hugging Face free GPUs,
+              5 GPU-min/day with a free token) · <b>AI image</b> from your prompt · <b>Instant camera</b> rendered on
+              this phone, unlimited · <b>Google Flow</b> 50 free credits/day · <b>WanGP</b> unlimited on Kaggle/Windows
+              NVIDIA · <b>Paid AI</b> HappyWan/H3 at ~25¢/clip when you want zero queue. Add to home screen
+              (Share → Add to Home Screen) and it runs like an app.
             </p>
           </section>
         </div>
@@ -618,8 +801,8 @@ export default function Home() {
 
       <div className="genbar"><div className="inner">
         {busy && <div className="progress"><i style={{ width: `${progress}%` }} /></div>}
-        <button className="gen" disabled={!!busy} onClick={mode === "free" ? generateFree : mode === "wangp" ? copyWanPrompt : generateAI}>
-          {busy || (mode === "free" ? `Generate free video · ${duration}s` : mode === "wangp" ? "Copy prompt for free WanGP" : `Generate with AI · ${cost > 0 ? "$" + cost.toFixed(2) : "free try"}`)}
+        <button className="gen" disabled={!!busy} onClick={mode === "freeai" ? generateFreeAI : mode === "free" ? generateFree : mode === "wangp" || mode === "flow" ? copyWanPrompt : generateAI}>
+          {busy || (mode === "freeai" ? "Generate free AI video · $0" : mode === "free" ? `Generate instant video · ${duration}s` : mode === "wangp" ? "Copy prompt for WanGP" : mode === "flow" ? "Copy prompt + open Flow" : `Generate with AI · ${cost > 0 ? "$" + cost.toFixed(2) : "free try"}`)}
         </button>
       </div></div>
     </main>
