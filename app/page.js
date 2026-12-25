@@ -1072,156 +1072,192 @@ User idea: ${text}`;
     ["wangp", "🖥️ WanGP", "Wan / MiniMax H3", "Unlimited · NVIDIA/Kaggle"],
 
   ];
+  const HERO = [
+    ["Wan 2.2 Lightning", "/hero/desert.jpg", "Rainy Seattle, red robot kid, fireworks"],
+    ["FramePack F1", "/hero/tokyo.jpg", "Long motion from a single frame"],
+    ["LTX Distilled", "/hero/astronaut.jpg", "Image or text to video, fast"],
+    ["HunyuanVideo 1.5", "/hero/surfer.jpg", "Cinematic scenes on free GPU"],
+    ["Vima-1", "/hero/seattle.jpg", "Your own model, in training"],
+  ];
+  const MODELSTRIP = ["Wan 2.2 Lightning","FramePack F1","LTX Distilled","HunyuanVideo 1.5","FLUX image","FLUX Kontext","Qwen Image Edit","Gemini brain","Groq brain","Vima-1"];
+  const TRENDS = [
+    { img: "/hero/concert.jpg", cat: "Concert", model: "Wan 2.2" },
+    { img: "/hero/chef.jpg", cat: "Food", model: "FramePack" },
+    { img: "/hero/skate.jpg", cat: "Sport", model: "LTX" },
+    { img: "/hero/mountain.jpg", cat: "Travel", model: "Hunyuan" },
+    { img: "/hero/forest.jpg", cat: "Nature", model: "Wan 2.2" },
+    { img: "/hero/tokyo.jpg", cat: "City", model: "LTX" },
+  ];
   const routerSuggestion = routeShot(prompt);
 
   return (
     <main className="app">
       {/* ===== Vima landing — competitor structure, truthful free models ===== */}
-      <header className="topnav">
-        <a className="wordmark" href="#top">vima<em>.</em></a>
-        <nav className="topnavlinks">
-          <a href="#create">Studio</a><a href="#models">Models</a><a href="#trends">Trends</a><a href="#pricing">Pricing</a>
+      <header className="vnav">
+        <a className="vlogo" href="#top"><span className="vmark">///</span>vima<i>.</i></a>
+        <nav className="vlinks">
+          <a href="#create">Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#gallery">Assets</a>
         </nav>
-        <a className="navsearch" href="#create">Search</a>
-        <a className="navpill" href="#create">Start creating</a>
+        <div className="vnavright">
+          <a className="vcircle" href="#create" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg></a>
+          <a className="vsignin" href="#create">Sign in</a>
+          <a className="vcircle" href="#gallery" aria-label="Account"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-5.5 8-5.5s6.5 1.5 8 5.5"/></svg></a>
+        </div>
       </header>
 
-      <section className="hero2" id="top">
-        {[
-          ["Wan 2.2 Lightning","s1","Rainy Seattle, red robot kid, fireworks"],
-          ["FramePack F1","s2","Long motion from a single frame"],
-          ["LTX Distilled","s3","Image or text to video, fast"],
-          ["HunyuanVideo 1.5","s4","Cinematic scenes, free GPU"],
-          ["Vima-1","s5","Your own model, in training"],
-        ].map(([nm, cls, cap], i) => (
-          <div key={nm} className={`heroslide ${cls} ${heroIdx === i ? "on" : ""}`} aria-hidden={heroIdx !== i}>
-            <div className="herosun" /><div className="heroridge" /><div className="herofig" />
-            <div className="herocopy">
-              <p className="heroindex">0{i + 1} / 05</p>
-              <h1>{nm}</h1>
-              <p className="herotag">From idea to final piece, in minutes.</p>
-              <p className="herocap">{cap} · Free</p>
-              <a className="whitepill" href="#create">Start creating</a>
-            </div>
+      <section className="vhero" id="top">
+        <div className="vheroband">
+          {HERO.map(([nm, img], i) => (
+            <img key={nm} src={img} alt="" className={heroIdx === i ? "on" : ""} />
+          ))}
+          <div className="vherofade" />
+        </div>
+        <div className="vherocopy">
+          <p className="vcounter">0{heroIdx + 1} / 05</p>
+          <h1>{HERO[heroIdx][0]}</h1>
+          <p className="vherosub">From idea to final piece, in minutes. {HERO[heroIdx][2]} — free.</p>
+          <div className="vctarow">
+            <a className="vbtn" href="#create">Start creating →</a>
+            <button className="vpause" aria-label="Next model" onClick={() => setHeroIdx((heroIdx + 1) % 5)}>❚❚</button>
+          </div>
+        </div>
+        <div className="vrail">
+          {HERO.map(([nm, img], i) => (
+            <button key={nm} className={`vrailcard ${heroIdx === i ? "on" : ""}`} onClick={() => setHeroIdx(i)}>
+              <img src={img} alt="" /><span>{nm}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="vsec" id="models">
+        <p className="vstrip-label">The best models, in one studio</p>
+        <div className="vmarquee"><div className="vmarquee-track">
+          {[...MODELSTRIP, ...MODELSTRIP].map((m, i) => <span key={i} className="vmpill">{m}</span>)}
+        </div></div>
+        <h2 className="vstate">A complete studio.<br /><span>No cameras, no shoot, no waiting.</span></h2>
+        <div className="vstats">
+          <div><b>$0</b><span>hard cap, no card ever</span></div>
+          <div><b>5</b><span>real AI video models</span></div>
+          <div><b>18</b><span>camera presets + judge</span></div>
+        </div>
+      </section>
+
+      <section className="vsec">
+        <p className="veyebrow">Create</p>
+        <h2 className="vh2">What do you want<br />to create?</h2>
+        <div className="vcreate">
+          {[["Video","Cinema, anime, ads — real motion","/hero/surfer.jpg","#create"],
+            ["Image","Create & edit from a phrase","/hero/tokyo.jpg","#create"],
+            ["Voice","Voices & dubbing — coming","/hero/concert.jpg","#studio-feature"],
+            ["Canvas","Scenebuilder workflows","/hero/forest.jpg","#scene"]].map(([t, d, img, href]) => (
+            <a key={t} className="vcreatecard" href={href}>
+              <img src={img} alt="" /><span className="varrow">↗</span><div><h3>{t}</h3><p>{d}</p></div>
+            </a>
+          ))}
+        </div>
+      </section>
+
+      <section className="vsec" id="studio-feature">
+        <p className="veyebrow">Vima Studio</p>
+        <h2 className="vh2">From an idea to a<br />complete piece</h2>
+        <p className="vbody">The director brain reads your whole prompt — subject, action, setting, light, mood, beats — writes the shot spec, picks the camera, routes the best free model, and the judge scores the result.</p>
+        <a className="vbtn dark" href="#create">Open Studio ↗</a>
+        <div className="vshot">
+          <img src="/hero/seattle.jpg" alt="" />
+          <div className="vshotbar"><span>Rainy Seattle, red robot kid, fireworks…</span><a href="#create">Generate</a></div>
+        </div>
+      </section>
+
+      <section className="vsec">
+        <div className="vheadrow"><h2 className="vcond">Models of the moment</h2><span className="vmeta">05 MODELS</span></div>
+        <div className="vmodelrail">
+          {HERO.map(([nm, img, cap], gi) => (
+            <a key={nm} className="vmodelcard" href="#create">
+              <img src={img} alt="" />
+              <span className="vmodelgiant">{["WAN","FRAMEPACK","LTX","HUNYUAN","VIMA"][gi]}<i>{["2.2","F1","","1.5","-1"][gi]}</i></span>
+              <div className="vmodelbody"><h3>{nm}</h3><p>{cap} · Free</p></div>
+            </a>
+          ))}
+        </div>
+      </section>
+
+      <section className="vsec">
+        <p className="veyebrow">Tools</p>
+        <h2 className="vh2">More than generating</h2>
+        {[["Motion Swap","/hero/skate.jpg","Keep the movement, change the subject: edit a frame, animate it back.","#gallery"],
+          ["Director","/hero/chef.jpg","Phrase to shot spec: framing, rhythm, beats, model choice.","#create"],
+          ["Voice & dubbing","/hero/concert.jpg","Text-to-speech and dubbing — next into the studio.","#studio-feature"]].map(([t, img, d, href]) => (
+          <div key={t} className="vtool">
+            <img src={img} alt="" />
+            <p className="veyebrow">{t}</p>
+            <h3>{t}</h3><p className="vbody">{d}</p>
+            <a className="vbtn dark" href={href}>Try it ↗</a>
           </div>
         ))}
-        <div className="herotabs">
-          {["Wan 2.2","FramePack","LTX","Hunyuan","Vima-1"].map((nm, i) => (
-            <button key={nm} className={heroIdx === i ? "on" : ""} onClick={() => setHeroIdx(i)}>{nm}</button>
+      </section>
+
+      <section className="vsec" id="trends">
+        <div className="vheadrow"><h2 className="vcond">Trends</h2><span className="vmeta">9:16 · MADE HERE</span></div>
+        <div className="vtrendrail">
+          {(library.length ? library.slice(0, 8) : TRENDS).map((i, idx) => (
+            <div className="vtrendcard" key={i.id || idx}>
+              {i.url && i.type !== "image" ? <video src={i.url} muted loop playsInline controls />
+                : <img src={i.url || i.img} alt="" />}
+              <span className="vrank">#{idx + 1}</span>
+              <div className="vtrendmeta"><b>{i.cat || "Made"}</b><span>{(i.model || "VIMA").toUpperCase()}</span></div>
+              {i.prompt && <button className="vrecreate" onClick={() => { setPrompt(i.prompt); document.getElementById("create")?.scrollIntoView({ behavior: "smooth" }); }}>Recreate</button>}
+            </div>
           ))}
         </div>
-      </section>
-
-      <section className="land" id="models">
-        <p className="eyebrow">Models</p>
-        <h2>The best models, in one studio</h2>
-        <div className="modelstrip">
-          {["Wan 2.2 Lightning","FramePack F1","LTX Distilled","HunyuanVideo 1.5","FLUX image","FLUX Kontext edit","Qwen Image Edit","Gemini brain","Groq brain","Vima-1"].map((m) => (
-            <span key={m} className="modelname">{m}<i>Free</i></span>
+        <h2 className="vcond" style={{ marginTop: 56 }}>Made here</h2>
+        <div className="vmade">
+          {TRENDS.slice(0, 4).map((t) => (
+            <div key={t.cat} className="vmadecard"><img src={t.img} alt="" /><span>{t.model}</span></div>
           ))}
         </div>
-        <div className="stats">
-          <div><b>$0</b><span>hard cap — no card, ever</span></div>
-          <div><b>5</b><span>real AI video models routed</span></div>
-          <div><b>18</b><span>camera presets, director brain</span></div>
-          <div><b>Judge</b><span>every clip motion-scored</span></div>
-        </div>
-        <p className="landsub">A complete studio. No cameras, no shoot, no waiting — and no subscription.</p>
+        <div className="vcenter"><a className="vbtn dark" href="#gallery">See more</a></div>
       </section>
 
-      <section className="land">
-        <p className="eyebrow">Create</p>
-        <h2>What do you want to create?</h2>
-        <div className="cardgrid">
-          {[["Video","Cinema, anime, ads — real AI motion from a prompt or a frame.","#create"],
-            ["Image","Create and edit from a phrase, then animate it.","#create"],
-            ["Voice","Voices and dubbing — coming to Vima Studio.","#studio-feature"],
-            ["Canvas","Scenebuilder: stitch clips into repeatable workflows.","#scene"]].map(([t, d, href]) => (
-            <a key={t} className="landcard" href={href}><h3>{t}</h3><p>{d}</p><span>Open →</span></a>
+      <section className="vsec" id="pricing">
+        <p className="veyebrow">Pricing</p>
+        <h2 className="vh2">Free forever</h2>
+        <div className="vpricing">
+          {[["Starter","Real AI video chain, presets, library, editor.",0],
+            ["Plus","Director brain, Scenebuilder, judge scoring.",1],
+            ["Pro","Every free stone routed automatically.",0],
+            ["Max","Vima-1 — your weights, your limits.",0]].map(([t, d, hot]) => (
+            <div key={t} className={`vprice ${hot ? "hot" : ""}`}>
+              <h3>{t}</h3><b>$0<small>/forever</small></b>
+              <span>Unlimited ideas</span><p>{d}</p>
+              <a className={hot ? "vbtn" : "vbtn dark"} href="#create">Start creating →</a>
+            </div>
           ))}
         </div>
+        <p className="vbody">No card on file anywhere. When a free quota runs out, generation stops or switches model — it can never charge you.</p>
       </section>
 
-      <section className="land feature" id="studio-feature">
-        <p className="eyebrow">Vima Studio</p>
-        <h2>From an idea to a complete piece</h2>
-        <p className="landsub">The director brain reads your whole prompt — subject, action over time, setting, light, mood, beats — writes the shot spec, picks the camera, routes the best free model, and the judge scores the result. You approve each step, or just hit Generate.</p>
-        <a className="whitepill" href="#create">Start creating</a>
-      </section>
-
-      <section className="land">
-        <p className="eyebrow">Now routing</p>
-        <h2>Models of the moment</h2>
-        <div className="cardgrid">
-          {[["Wan 2.2 Lightning","Distilled 4-step image-to-video. First in the chain.","Free GPU · daily quota"],
-            ["FramePack F1","Long, stable motion from one frame.","Free GPU · daily quota"],
-            ["LTX Distilled","Image-to-video and text-to-video, fast.","Free GPU · daily quota"],
-            ["HunyuanVideo 1.5","Tencent cinematic model, prompt rewrite built in.","Free GPU · daily quota"],
-            ["FLUX + Kontext","AI image generation and instruction editing.","Free"],
-            ["Vima-1","Your own fine-tune of Wan2.2-5B. In training on Kaggle.","Yours · no limits but compute"]].map(([t, d, lim]) => (
-            <div key={t} className="landcard"><h3>{t}</h3><p>{d}</p><span>{lim}</span></div>
-          ))}
-        </div>
-      </section>
-
-      <section className="land">
-        <p className="eyebrow">Tools</p>
-        <h2>More than generating</h2>
-        <div className="cardgrid">
-          {[["Motion Swap","Keep the movement, change the subject: edit a frame, animate it back.","#gallery"],
-            ["Director","Phrase to shot spec: framing, rhythm, beats, model choice.","#create"],
-            ["Voice & dubbing","Text-to-speech and dubbing — next into the studio.","#studio-feature"]].map(([t, d, href]) => (
-            <a key={t} className="landcard" href={href}><h3>{t}</h3><p>{d}</p><span>Try it →</span></a>
-          ))}
-        </div>
-      </section>
-
-      <section className="land" id="trends">
-        <p className="eyebrow">Gallery</p>
-        <h2>Trends · Made here</h2>
-        {library.length === 0
-          ? <div className="empty">Your generations appear here in 9:16 — every prompt reusable with Recreate.</div>
-          : <div className="trendgrid">
-              {library.slice(0, 8).map((i) => (
-                <div className="trendcard" key={i.id}>
-                  {i.type === "image" ? <img src={i.url} alt="Made in Vima" /> : <video src={i.url} muted loop playsInline controls />}
-                  <p>{i.model || i.mode}</p>
-                  {i.prompt && <button className="chip" onClick={() => { setPrompt(i.prompt); document.getElementById("create")?.scrollIntoView({ behavior: "smooth" }); }}>Recreate</button>}
-                </div>
-              ))}
-            </div>}
-      </section>
-
-      <section className="land" id="pricing">
-        <p className="eyebrow">Pricing</p>
-        <h2>Free forever</h2>
-        <div className="cardgrid pricing">
-          {[["Starter","$0","Real AI video chain, camera presets, library, editor."],
-            ["Plus","$0","Director brain, Scenebuilder, judge scoring, prompt memory."],
-            ["Pro","$0","Every free stone routed: Wan, FramePack, LTX, Hunyuan, Flow, WanGP."],
-            ["Max","$0","Vima-1, your own model — your weights, your limits."]].map(([t, price, d]) => (
-            <div key={t} className="landcard price"><h3>{t}</h3><b>{price}<small>/forever</small></b><p>{d}</p>
-              <a className="whitepill small" href="#create">Start creating</a></div>
-          ))}
-        </div>
-        <p className="landsub">No card on file anywhere. When a free quota runs out, generation stops or switches model — it can never charge you.</p>
-      </section>
-
-      <section className="land faq">
-        <p className="eyebrow">FAQ</p>
-        <h2>Before you start</h2>
+      <section className="vsec vfaq">
+        <p className="veyebrow">FAQ</p>
+        <h2 className="vh2">Before you start</h2>
         {[["Do I need AI knowledge?","No. Describe the idea; the director brain writes the shot spec and picks the model."],
-          ["What does it cost?","$0. Hard cap. No paid route exists in the app, so there is nothing to approve or accidentally buy."],
-          ["Which model should I use?","None — Vima routes Wan → FramePack → LTX → Hunyuan automatically and the judge scores the clip."],
-          ["Can I keep my style consistent?","Yes: edit, variation, animate, frame-extract and Scenebuilder keep every generation editable."]].map(([q, a]) => (
-          <details key={q}><summary>{q}</summary><p>{a}</p></details>
+          ["What does it cost?","$0. Hard cap. No paid route exists in the app."],
+          ["Which model should I use?","None — Vima routes Wan → FramePack → LTX → Hunyuan automatically."],
+          ["Can I keep my style consistent?","Yes: edit, variation, animate, frame-extract and Scenebuilder."]].map(([q, a]) => (
+          <details key={q}><summary>{q}<span>+</span></summary><p>{a}</p></details>
         ))}
       </section>
 
-      <section className="land closing">
-        <h2>You already have the idea.<br />You were missing the studio.</h2>
-        <a className="whitepill" href="#create">Start creating</a>
+      <section className="vsec vfinal">
+        <h2>You already have the idea.<br /><span>You were missing the studio.</span></h2>
+        <a className="vbtn" href="#create">Start creating →</a>
       </section>
+
+      <footer className="vfoot">
+        <a className="vlogo" href="#top"><span className="vmark">///</span>vima<i>.</i></a>
+        <nav><a href="#create">Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#gallery">Assets</a><a href="#pricing">Pricing</a></nav>
+        <div className="vfootrow"><span>© 2026 vima</span><span className="vlang">EN · Free</span></div>
+      </footer>
 
       <div className="studiolabel" id="studio"><span>Studio</span></div>
 
@@ -1486,12 +1522,11 @@ User idea: ${text}`;
         </div>
       </section>
 
-      <nav className="tabbar">
-        <a href="#create" className="on">⌂<span>Home</span></a>
-        <a href="#presets">▦<span>Presets</span></a>
-        <a href="#create" className="fab">🎬</a>
-        <a href="#gallery">♥<span>Library</span></a>
-        <a href="#scene">◉<span>Scene</span></a>
+      <nav className="vbottomnav">
+        <a href="#create"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 9h16M8 5v14M16 5v14" /></svg><span>Studio</span></a>
+        <a href="#models"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5L3 17.6V21h3.4l6.3-6.3a4 4 0 0 0 5-5.4l-2.8 2.8-2.5-.7-.7-2.5z" /></svg><span>Tools</span></a>
+        <a href="#trends"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="8.5" cy="10" r="1" /><circle cx="12" cy="7.5" r="1" /><circle cx="15.5" cy="10" r="1" /></svg><span>Moodboards</span></a>
+        <a href="#gallery"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg><span>Assets</span></a>
       </nav>
       <footer className="foot">
         vima. — Studio · Models · Trends · Pricing · Free forever. Wan · FramePack · LTX · Hunyuan · Vima-1.
