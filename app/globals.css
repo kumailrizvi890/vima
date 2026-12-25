@@ -279,10 +279,10 @@ input:focus,select:focus,textarea:focus{border-color:#8a7d63!important;box-shado
 @media(max-width:640px){.herocopy{bottom:118px}.herosun{width:104px;height:104px;right:10%}}
 
 /* ===== Vima teardown match: blue #4D8DFF, #0A0A0A, rectangular buttons ===== */
-:root{--blue:#4d8dff;--bg:#0a0a0a;--tx:#f5f5f5;--mut2:#a3a3a3;--card2:#161616;--hair:#262626}
+:root{--blue:#7c5cff;--bg:#0b0a10;--tx:#f5f4fa;--mut2:#a49db8;--card2:#17141f;--hair:#262233}
 body{background:var(--bg)!important;color:var(--tx)}
 .app{max-width:1180px;padding:84px 16px 120px}
-.vnav{position:fixed;top:0;left:0;right:0;z-index:50;height:84px;background:rgba(10,10,10,.94);backdrop-filter:blur(14px);
+.vnav{position:fixed;top:0;left:0;right:0;z-index:50;height:84px;background:rgba(11,10,16,.94);backdrop-filter:blur(14px);
  display:flex;align-items:center;gap:28px;padding:0 16px;border-bottom:1px solid var(--hair)}
 .vlogo{font-size:26px;font-weight:650;letter-spacing:-.03em;color:var(--tx);text-decoration:none;display:flex;align-items:center;gap:8px}
 .vlogo i{color:var(--blue);font-style:normal}
@@ -291,9 +291,9 @@ body{background:var(--bg)!important;color:var(--tx)}
 .vlinks a{color:var(--mut2);text-decoration:none;font-size:15px;font-weight:600}
 .vlinks a:hover{color:var(--tx)}
 .vnavright{margin-left:auto;display:flex;gap:10px;align-items:center}
-.vcircle{width:52px;height:52px;border-radius:50%;background:#1c1c1c;color:var(--tx);display:grid;place-items:center;
+.vcircle{width:52px;height:52px;border-radius:50%;background:#1e1a2b;color:var(--tx);display:grid;place-items:center;
  text-decoration:none;font-size:22px;border:1px solid var(--hair)}
-.vsignin{background:var(--blue);color:#000;text-decoration:none;font-weight:750;font-size:16px;
+.vsignin{background:var(--blue);color:#fff;text-decoration:none;font-weight:750;font-size:16px;
  height:52px;padding:0 26px;border-radius:12px;display:flex;align-items:center}
 .vhero{margin:0 -16px;padding:0 0 8px;background:#000}
 .vheroband{position:relative;width:100%;aspect-ratio:1.45;max-height:72vh;overflow:hidden;background:#000}
@@ -306,13 +306,13 @@ body{background:var(--bg)!important;color:var(--tx)}
 .vherocopy h1{margin:0;font-size:clamp(44px,11vw,64px);line-height:1.02;font-weight:650;letter-spacing:-1.5px;color:#fff}
 .vherosub{font-size:20px;line-height:28px;color:var(--mut2);margin:14px 0 22px;max-width:560px}
 .vctarow{display:flex;align-items:center;gap:14px}
-.vbtn{background:var(--blue);color:#000!important;text-decoration:none;font-weight:750;font-size:16.5px;
+.vbtn{background:var(--blue);color:#fff!important;text-decoration:none;font-weight:750;font-size:16.5px;
  height:56px;padding:0 28px;border-radius:13px;display:inline-flex;align-items:center;justify-content:center;border:0;cursor:pointer}
-.vbtn.dark{background:#262626;color:#fff!important}
+.vbtn.dark{background:#262233;color:#fff!important}
 .vpause{margin-left:auto;width:52px;height:52px;border-radius:50%;background:#222;color:#fff;border:0;font-size:14px;cursor:pointer}
 .vrail{display:flex;gap:12px;overflow-x:auto;padding:26px 16px 10px;scrollbar-width:none}
 .vrail::-webkit-scrollbar,.vmodelrail::-webkit-scrollbar,.vtrendrail::-webkit-scrollbar{display:none}
-.vrailcard{flex:0 0 196px;height:112px;border-radius:14px;overflow:hidden;position:relative;border:2px solid transparent;padding:0;background:#161616;cursor:pointer}
+.vrailcard{flex:0 0 196px;height:112px;border-radius:14px;overflow:hidden;position:relative;border:2px solid transparent;padding:0;background:#17141f;cursor:pointer}
 .vrailcard.on{border-color:var(--blue)}
 .vrailcard img{width:100%;height:100%;object-fit:cover;display:block}
 .vrailcard span{position:absolute;left:12px;bottom:10px;color:#fff;font-size:15px;font-weight:650;text-shadow:0 2px 10px rgba(0,0,0,.8)}
@@ -321,7 +321,7 @@ body{background:var(--bg)!important;color:var(--tx)}
 .vmarquee{overflow:hidden;margin:0 -16px;mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
 .vmarquee-track{display:flex;gap:10px;width:max-content;animation:marq 28s linear infinite;padding:2px 0}
 @keyframes marq{to{transform:translateX(-50%)}}
-.vmpill{flex:none;height:44px;display:flex;align-items:center;padding:0 20px;background:#171717;border:1px solid var(--hair);
+.vmpill{flex:none;height:44px;display:flex;align-items:center;padding:0 20px;background:#17141f;border:1px solid var(--hair);
  border-radius:999px;font-size:15px;font-weight:600;color:var(--tx)}
 .vstate{font-size:clamp(34px,8vw,44px);line-height:1.12;font-weight:650;letter-spacing:-1px;margin:64px 0 36px;color:#fff}
 .vstate span{color:var(--mut2)}
@@ -332,22 +332,22 @@ body{background:var(--bg)!important;color:var(--tx)}
 .vh2{font-size:clamp(34px,8vw,44px);line-height:1.12;font-weight:650;letter-spacing:-1px;margin:0 0 28px;color:#fff}
 .vbody{font-size:17px;line-height:26px;color:var(--mut2);max-width:680px}
 .vcreate{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.vcreatecard{position:relative;aspect-ratio:1;border-radius:20px;overflow:hidden;display:block;text-decoration:none;background:#161616}
+.vcreatecard{position:relative;aspect-ratio:1;border-radius:20px;overflow:hidden;display:block;text-decoration:none;background:#17141f}
 .vcreatecard img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .vcreatecard div{position:absolute;left:0;right:0;bottom:0;padding:20px;background:linear-gradient(180deg,transparent,rgba(0,0,0,.88) 55%)}
 .vcreatecard h3{margin:0;font-size:24px;font-weight:650;color:#fff}
 .vcreatecard p{margin:5px 0 0;font-size:15px;color:#d4d4d4;line-height:1.4}
-.vshot{margin-top:34px;border-radius:20px;overflow:hidden;position:relative;background:#161616}
+.vshot{margin-top:34px;border-radius:20px;overflow:hidden;position:relative;background:#17141f}
 .vshot img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
 .vshotbar{position:absolute;left:14px;right:14px;bottom:14px;background:rgba(16,16,16,.92);border:1px solid var(--hair);
  border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:12px}
 .vshotbar span{color:var(--mut2);font-size:14.5px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vshotbar a{background:var(--blue);color:#000;font-weight:750;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px}
+.vshotbar a{background:var(--blue);color:#fff;font-weight:750;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:14px}
 .vheadrow{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:26px}
 .vcond{font-size:clamp(32px,7.5vw,40px);font-weight:800;font-style:italic;text-transform:uppercase;letter-spacing:-.5px;margin:0;color:#fff;line-height:1.05}
 .vmeta{font-family:ui-monospace,Menlo,monospace;font-size:12px;letter-spacing:2px;color:var(--mut2);flex:none}
 .vmodelrail{display:flex;gap:14px;overflow-x:auto;margin:0 -16px;padding:2px 16px 10px;scrollbar-width:none}
-.vmodelcard{flex:0 0 min(85%,380px);background:#141414;border:1px solid var(--hair);border-radius:20px;overflow:hidden}
+.vmodelcard{flex:0 0 min(85%,380px);background:#17141f;border:1px solid var(--hair);border-radius:20px;overflow:hidden}
 .vmodelcard img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block}
 .vmodelbody{padding:20px}
 .vmodelbody h3{margin:0 0 8px;font-size:24px;font-weight:650;color:#fff}
@@ -357,20 +357,20 @@ body{background:var(--bg)!important;color:var(--tx)}
 .vtool .veyebrow{margin:24px 0 10px}
 .vtool h3{font-size:32px;font-weight:650;letter-spacing:-.5px;margin:0 0 10px;color:#fff}
 .vtrendrail{display:flex;gap:12px;overflow-x:auto;margin:0 -16px;padding:2px 16px 10px;scrollbar-width:none}
-.vtrendcard{flex:0 0 196px;aspect-ratio:9/16;border-radius:16px;overflow:hidden;position:relative;background:#161616}
+.vtrendcard{flex:0 0 196px;aspect-ratio:9/16;border-radius:16px;overflow:hidden;position:relative;background:#17141f}
 .vtrendcard img,.vtrendcard video{width:100%;height:100%;object-fit:cover;display:block}
 .vrank{position:absolute;top:12px;left:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--blue);
  background:rgba(0,0,0,.65);padding:5px 10px;border-radius:999px;letter-spacing:1px}
 .vtrendcard b{position:absolute;left:14px;bottom:14px;font-size:30px;font-weight:800;font-style:italic;text-transform:uppercase;color:#fff;text-shadow:0 3px 16px rgba(0,0,0,.85)}
-.vrecreate{position:absolute;right:12px;bottom:14px;background:#262626;color:#fff;border:0;border-radius:10px;padding:9px 13px;font-weight:700;cursor:pointer}
+.vrecreate{position:absolute;right:12px;bottom:14px;background:#262233;color:#fff;border:0;border-radius:10px;padding:9px 13px;font-weight:700;cursor:pointer}
 .vmade{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:24px}
-.vmadecard{position:relative;border-radius:14px;overflow:hidden;aspect-ratio:16/9;background:#161616}
+.vmadecard{position:relative;border-radius:14px;overflow:hidden;aspect-ratio:16/9;background:#17141f}
 .vmadecard img{width:100%;height:100%;object-fit:cover;display:block}
 .vmadecard span{position:absolute;top:10px;left:10px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;font-weight:700;padding:5px 11px;border-radius:999px}
 .vcenter{text-align:center;margin-top:28px}
 .vpricing{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:26px}
 .vprice{background:var(--card2);border:1px solid var(--hair);border-radius:20px;padding:24px}
-.vprice.hot{background:#0a1830;border-color:var(--blue)}
+.vprice.hot{background:#1b1433;border-color:var(--blue)}
 .vprice h3{margin:0 0 12px;font-size:17px;font-weight:650;color:#fff}
 .vprice b{font-size:38px;font-weight:800;letter-spacing:-1px;color:#fff;display:block}
 .vprice b small{font-size:14px;color:var(--mut2);font-weight:600}
@@ -393,8 +393,8 @@ body{background:var(--bg)!important;color:var(--tx)}
 .vlang{border:1px solid var(--hair);border-radius:999px;padding:8px 16px}
 /* studio in same system */
 .composer,.panel,.stagewrap,.gcard,.empty{background:#121212!important;border:1px solid var(--hair)!important}
-.generate{background:var(--blue)!important;color:#000!important;border-radius:13px!important}
-.modes button.on,.seg button.on,.chip.on{background:var(--blue)!important;color:#000!important;border-color:var(--blue)!important}
+.generate{background:var(--blue)!important;color:#fff!important;border-radius:13px!important}
+.modes button.on,.seg button.on,.chip.on{background:var(--blue)!important;color:#fff!important;border-color:var(--blue)!important}
 .sectionhead h2{color:#fff}
 .studiolabel{border-top:1px solid var(--hair);margin-top:64px;padding-top:26px}
 .studiolabel span{font-family:ui-monospace,Menlo,monospace;letter-spacing:3px;font-size:12px;color:var(--blue);text-transform:uppercase}
@@ -425,7 +425,7 @@ body{background:var(--bg)!important;color:var(--tx)}
 .vtrendmeta{position:absolute;left:16px;bottom:16px}
 .vtrendmeta b{font-size:52px;line-height:.95;color:#fff;display:block;text-shadow:0 3px 18px rgba(0,0,0,.8)}
 .vtrendmeta span{font-family:ui-monospace,Menlo,monospace;letter-spacing:3px;font-size:13px;color:#e5e5e5}
-.vbottomnav{position:fixed;left:0;right:0;bottom:0;z-index:50;height:84px;background:#111;
+.vbottomnav{position:fixed;left:0;right:0;bottom:0;z-index:50;height:84px;background:#0e0c14;
  border-top:1px solid var(--hair);display:grid;grid-template-columns:repeat(4,1fr)}
 .vbottomnav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
  color:#a3a3a3;text-decoration:none;font-size:13px;font-weight:600}
@@ -438,3 +438,14 @@ body{background:var(--bg)!important;color:var(--tx)}
 @media(max-width:760px){.vsignin{padding:0 18px;font-size:15px}.vcircle{width:48px;height:48px}.vnav{gap:12px}}
 .vcreatecard h3{font-size:clamp(34px,8.4vw,52px)}
 .vmodelgiant{white-space:nowrap;font-size:clamp(46px,12vw,80px)}
+
+/* ===== Vima own theme: violet #7C5CFF on violet-black ===== */
+.vmark{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;
+ background:linear-gradient(135deg,#7c5cff,#5a3df0);color:#fff;font-style:italic;font-weight:800;
+ font-family:"Barlow Condensed",sans-serif;font-size:24px;letter-spacing:0;line-height:1;padding-right:2px}
+.vlogo{gap:10px}.vlogo i{margin-left:-8px}
+.vcreatecard h3{font-size:clamp(30px,7.6vw,52px);white-space:nowrap}
+.vbottomnav a:first-child{color:var(--blue)}
+.vbottomnav a:active,.vbottomnav a:hover{color:var(--blue)}
+.vhero{background:#0b0a10}.vheroband{background:#0b0a10}
+.vherofade{background:linear-gradient(180deg,transparent 45%,rgba(11,10,16,.75) 82%,#0b0a10)}

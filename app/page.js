@@ -1073,11 +1073,11 @@ User idea: ${text}`;
 
   ];
   const HERO = [
-    ["Wan 2.2 Lightning", "/hero/desert.jpg", "Rainy Seattle, red robot kid, fireworks"],
+    ["Wan 2.2 Lightning", "/hero/seattle.jpg", "Rainy Seattle, red robot kid, fireworks"],
     ["FramePack F1", "/hero/tokyo.jpg", "Long motion from a single frame"],
     ["LTX Distilled", "/hero/astronaut.jpg", "Image or text to video, fast"],
     ["HunyuanVideo 1.5", "/hero/surfer.jpg", "Cinematic scenes on free GPU"],
-    ["Vima-1", "/hero/seattle.jpg", "Your own model, in training"],
+    ["Vima-1", "/hero/desert.jpg", "Your own model, in training"],
   ];
   const MODELSTRIP = ["Wan 2.2 Lightning","FramePack F1","LTX Distilled","HunyuanVideo 1.5","FLUX image","FLUX Kontext","Qwen Image Edit","Gemini brain","Groq brain","Vima-1"];
   const TRENDS = [
@@ -1094,7 +1094,7 @@ User idea: ${text}`;
     <main className="app">
       {/* ===== Vima landing — competitor structure, truthful free models ===== */}
       <header className="vnav">
-        <a className="vlogo" href="#top"><span className="vmark">///</span>vima<i>.</i></a>
+        <a className="vlogo" href="#top"><span className="vmark">V</span>vima<i>.</i></a>
         <nav className="vlinks">
           <a href="#create">Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#gallery">Assets</a>
         </nav>
@@ -1115,7 +1115,7 @@ User idea: ${text}`;
         <div className="vherocopy">
           <p className="vcounter">0{heroIdx + 1} / 05</p>
           <h1>{HERO[heroIdx][0]}</h1>
-          <p className="vherosub">From idea to final piece, in minutes. {HERO[heroIdx][2]} — free.</p>
+          <p className="vherosub">Type the idea. Vima directs the shot. {HERO[heroIdx][2]} — free.</p>
           <div className="vctarow">
             <a className="vbtn" href="#create">Start creating →</a>
             <button className="vpause" aria-label="Next model" onClick={() => setHeroIdx((heroIdx + 1) % 5)}>❚❚</button>
@@ -1131,11 +1131,11 @@ User idea: ${text}`;
       </section>
 
       <section className="vsec" id="models">
-        <p className="vstrip-label">The best models, in one studio</p>
+        <p className="vstrip-label">Every free engine, one violet studio</p>
         <div className="vmarquee"><div className="vmarquee-track">
           {[...MODELSTRIP, ...MODELSTRIP].map((m, i) => <span key={i} className="vmpill">{m}</span>)}
         </div></div>
-        <h2 className="vstate">A complete studio.<br /><span>No cameras, no shoot, no waiting.</span></h2>
+        <h2 className="vstate">Your studio, your model.<br /><span>No cameras, no credits, no card.</span></h2>
         <div className="vstats">
           <div><b>$0</b><span>hard cap, no card ever</span></div>
           <div><b>5</b><span>real AI video models</span></div>
@@ -1170,7 +1170,7 @@ User idea: ${text}`;
       </section>
 
       <section className="vsec">
-        <div className="vheadrow"><h2 className="vcond">Models of the moment</h2><span className="vmeta">05 MODELS</span></div>
+        <div className="vheadrow"><h2 className="vcond">Models of the moment</h2><span className="vmeta">05 ENGINES · $0</span></div>
         <div className="vmodelrail">
           {HERO.map(([nm, img, cap], gi) => (
             <a key={nm} className="vmodelcard" href="#create">
@@ -1198,7 +1198,7 @@ User idea: ${text}`;
       </section>
 
       <section className="vsec" id="trends">
-        <div className="vheadrow"><h2 className="vcond">Trends</h2><span className="vmeta">9:16 · MADE HERE</span></div>
+        <div className="vheadrow"><h2 className="vcond">Trends</h2><span className="vmeta">9:16 · FRESH OFF THE JUDGE</span></div>
         <div className="vtrendrail">
           {(library.length ? library.slice(0, 8) : TRENDS).map((i, idx) => (
             <div className="vtrendcard" key={i.id || idx}>
@@ -1249,12 +1249,12 @@ User idea: ${text}`;
       </section>
 
       <section className="vsec vfinal">
-        <h2>You already have the idea.<br /><span>You were missing the studio.</span></h2>
+        <h2>The idea is yours.<br /><span>The studio is too.</span></h2>
         <a className="vbtn" href="#create">Start creating →</a>
       </section>
 
       <footer className="vfoot">
-        <a className="vlogo" href="#top"><span className="vmark">///</span>vima<i>.</i></a>
+        <a className="vlogo" href="#top"><span className="vmark">V</span>vima<i>.</i></a>
         <nav><a href="#create">Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#gallery">Assets</a><a href="#pricing">Pricing</a></nav>
         <div className="vfootrow"><span>© 2026 vima</span><span className="vlang">EN · Free</span></div>
       </footer>
