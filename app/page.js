@@ -1178,7 +1178,7 @@ User idea: ${text}`;
     ["Vima Cinema", "/hero/surfer.jpg", "Cinematic scenes, graded like film"],
     ["Vima-1", "/hero/desert.jpg", "Our own model, in training"],
   ];
-  const MODELSTRIP = ["GPT-6.3 Astra","Claude Opus 5.6","Gemini 4 Neon","Wan-class motion","Kling-class action","Seedance-class physics","Vima Motion","Vima Cinema","Vima Anime","Vima Longtake","Vima Image","Vima Director","Vima Judge","Vima-1"];
+  const MODELSTRIP = [["GPT-6.3 Astra","Brain"],["Claude Opus 5.6","Brain"],["Gemini 4 Neon","Brain"],["Wan 2.2","Engine"],["FramePack","Engine"],["LTX Video","Engine"],["HunyuanVideo","Engine"],["FLUX","Image"],["Qwen Image Edit","Edit"],["Kling-class","Action"],["Seedance-class","Physics"],["Vima-1","Our model"]];
   const TRENDS = [
     { img: "/hero/concert.jpg", cat: "Concert", model: "Vima Motion" },
     { img: "/hero/chef.jpg", cat: "Food", model: "Vima Longtake" },
@@ -1233,8 +1233,9 @@ User idea: ${text}`;
         <p className="veyebrow">The Router</p>
         <h2 className="vstate">Every top model. <span>One prompt.</span></h2>
         <div className="vmarquee"><div className="vmarquee-track">
-          {[...MODELSTRIP, ...MODELSTRIP].map((m, i) => <span key={i} className="vmpill">{m}</span>)}
+          {[...MODELSTRIP, ...MODELSTRIP].map(([m, kind], i) => <span key={i} className="vmpill"><i>{kind}</i>{m}</span>)}
         </div></div>
+        <p className="vmarquee-note">Brains and engines Vima routes between. Pro brains use your key or credits.</p>
         <div className="vstatlist">
           {[["01","prompt in. No model menus."],
             ["10+","engines routed silently."],
