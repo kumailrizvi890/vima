@@ -56,51 +56,180 @@ function transform(preset, rawT, intensity) {
   }
 }
 
-function makeScene(W, H, prompt, ideaMode) {
+function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return Math.abs(h); }
+function themeOf(prompt, seed) {
+  const p = prompt.toLowerCase();
+  const rules = [
+    ["beach", /\b(beach|ocean|sea|island|surf|waves?|coast|tropical)\b/],
+    ["forest", /\b(forest|jungle|trees?|nature|woods|waterfall|river|lake)\b/],
+    ["desert", /\b(desert|dunes?|sahara|cactus|sand)\b/],
+    ["space", /\b(space|galaxy|planet|astronaut|moon|stars?|nebula|rocket)\b/],
+    ["alpine", /\b(snow|snowy|winter|mountains?|alps|ski|ice|glacier)\b/],
+    ["neon", /\b(neon|cyberpunk|tokyo|future|robot|synthwave)\b/],
+    ["road", /\b(car|drive|driving|road|highway|motorcycle|race|racing)\b/],
+    ["city", /\b(city|seattle|new york|street|downtown|skyline|urban|rain|rainy)\b/],
+    ["sunset", /\b(sunset|golden|field|meadow|farm|valley)\b/],
+  ];
+  for (const [name, re] of rules) if (re.test(p)) return name;
+  const all = rules.map((r) => r[0]);
+  return all[(hashStr(p) + seed) % all.length];
+}
+
+function makeScene(W, H, prompt, ideaMode, seed = 1) {
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const x = c.getContext("2d");
-  const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, "#1b2a4a"); g.addColorStop(0.55, "#7a2e4d"); g.addColorStop(0.8, "#e8763a"); g.addColorStop(1, "#14100e");
-  x.fillStyle = g; x.fillRect(0, 0, W, H);
-  // sun + glow
-  const sx = W * 0.68, sy = H * 0.34;
-  const rg = x.createRadialGradient(sx, sy, 10, sx, sy, W * 0.55);
-  rg.addColorStop(0, "rgba(255,190,110,.95)"); rg.addColorStop(0.25, "rgba(255,130,80,.45)"); rg.addColorStop(1, "rgba(255,120,80,0)");
-  x.fillStyle = rg; x.fillRect(0, 0, W, H);
-  x.fillStyle = "#ffd9a0"; x.beginPath(); x.arc(sx, sy, W * 0.075, 0, 7); x.fill();
-  // rain / stars
-  x.fillStyle = "rgba(255,255,255,.75)";
-  let seed = 42; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 160; i++) { x.globalAlpha = rnd() * 0.8; x.fillRect(rnd() * W, rnd() * H * 0.55, 2, 2); }
-  x.globalAlpha = 1;
-  // skyline layers
-  const skyline = (base, hMax, color, s) => {
-    x.fillStyle = color; let px = -20;
-    while (px < W + 20) { const bw = 40 + rnd() * 90, bh = hMax * (0.35 + rnd() * 0.85); x.fillRect(px, base - bh, bw, bh);
-      x.fillStyle = "rgba(255,205,120,.9)";
-      for (let wy = base - bh + 14; wy < base - 16; wy += 22) for (let wx = px + 8; wx < px + bw - 10; wx += 18) if (rnd() > 0.55) x.fillRect(wx, wy, 7, 10);
-      x.fillStyle = color; px += bw + 6 + rnd() * 26; }
+  let s = (hashStr(prompt || "motion") + seed * 7919) % 2147483646 + 1;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const theme = themeOf(prompt, seed);
+  const palettes = {
+    beach: [["#0b3d66", "#1b7fa8", "#f6c177"], ["#123a6d", "#2a9d8f", "#ffd9a0"], ["#2b2d5c", "#c65d7b", "#ffb37a"]],
+    forest: [["#0d2818", "#1e5c3a", "#b7e4c7"], ["#10251c", "#2d6a4f", "#f4e285"], ["#1a2e1a", "#52796f", "#cad2c5"]],
+    desert: [["#3d2c1e", "#c97b3f", "#ffd9a0"], ["#5c2e1e", "#e08a4c", "#ffe8c2"], ["#2e1a47", "#b3546e", "#ffb37a"]],
+    space: [["#050510", "#1b1b4d", "#cdb4ff"], ["#0a0a2e", "#3a1c71", "#ff8fab"], ["#020617", "#0f3460", "#7dd3fc"]],
+    alpine: [["#1c2f4a", "#7fa8c9", "#ffffff"], ["#2b3a67", "#a8c5e0", "#ffd9a0"], ["#0f2027", "#5b8e9e", "#e8f6ff"]],
+    neon: [["#0d0221", "#3a0ca3", "#ff2e88"], ["#050510", "#7209b7", "#00f5d4"], ["#12002f", "#b5179e", "#fee440"]],
+    road: [["#1a1a2e", "#e94560", "#ffd9a0"], ["#0f2027", "#f2994a", "#ffe8c2"], ["#232526", "#414345", "#ff6b61"]],
+    city: [["#1b2a4a", "#7a2e4d", "#e8763a"], ["#0f2027", "#2c5364", "#f6c177"], ["#232526", "#5c3d5e", "#ffb37a"]],
+    sunset: [["#2b2d5c", "#c65d7b", "#ffb37a"], ["#3d2c1e", "#e8763a", "#ffd9a0"], ["#1e3a2f", "#d98a4c", "#ffe8c2"]],
   };
-  skyline(H * 0.86, H * 0.34, "#241c2e", 1);
-  // Space Needle-ish tower
-  x.strokeStyle = "#120e18"; x.lineWidth = W * 0.016;
-  x.beginPath(); x.moveTo(W * 0.3, H * 0.88); x.lineTo(W * 0.36, H * 0.42); x.moveTo(W * 0.42, H * 0.88); x.lineTo(W * 0.36, H * 0.42); x.stroke();
-  x.fillStyle = "#120e18"; x.beginPath(); x.ellipse(W * 0.36, H * 0.4, W * 0.11, H * 0.022, 0, 0, 7); x.fill();
-  x.fillRect(W * 0.355, H * 0.27, W * 0.01, H * 0.13);
-  skyline(H * 1.0, H * 0.26, "#0c0a10", 2);
-  // wet street reflection
-  const wg = x.createLinearGradient(0, H * 0.86, 0, H);
-  wg.addColorStop(0, "rgba(232,118,58,.35)"); wg.addColorStop(1, "rgba(0,0,0,.1)");
-  x.fillStyle = wg; x.fillRect(0, H * 0.86, W, H * 0.14);
+  const [deep, mid, glow] = pick(palettes[theme]);
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, deep); g.addColorStop(0.6, mid); g.addColorStop(1, "#0c0a10");
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // celestial body
+  const sx = W * (0.25 + rnd() * 0.55), sy = H * (0.16 + rnd() * 0.24), sr = W * (0.05 + rnd() * 0.05);
+  const rg = x.createRadialGradient(sx, sy, 4, sx, sy, W * 0.6);
+  rg.addColorStop(0, glow); rg.addColorStop(0.22, glow + "55"); rg.addColorStop(1, "transparent");
+  x.globalAlpha = 0.85; x.fillStyle = rg; x.fillRect(0, 0, W, H); x.globalAlpha = 1;
+  x.fillStyle = theme === "space" || theme === "neon" ? "#f5f3ff" : glow;
+  x.beginPath(); x.arc(sx, sy, sr, 0, 7); x.fill();
+  if (theme === "space") { // ringed planet + stars
+    x.strokeStyle = glow; x.lineWidth = W * 0.012;
+    x.beginPath(); x.ellipse(sx, sy, sr * 2.1, sr * 0.55, -0.35, 0, 7); x.stroke();
+    x.fillStyle = "#fff";
+    for (let i = 0; i < 320; i++) { x.globalAlpha = rnd(); x.fillRect(rnd() * W, rnd() * H, 2.2, 2.2); }
+    x.globalAlpha = 1;
+  }
+  const ridge = (base, hMax, color, jag = 0.5) => {
+    x.fillStyle = color; x.beginPath(); x.moveTo(-20, H);
+    let px = -20;
+    while (px < W + 40) { const step = W * (0.08 + rnd() * 0.14); px += step; x.lineTo(px, base - rnd() * hMax * jag - hMax * 0.2); }
+    x.lineTo(W + 20, H); x.closePath(); x.fill();
+  };
+  const buildings = (base, hMax, color, lit) => {
+    let px = -20;
+    while (px < W + 20) {
+      const bw = 36 + rnd() * 95, bh = hMax * (0.3 + rnd() * 0.9);
+      x.fillStyle = color; x.fillRect(px, base - bh, bw, bh + H * 0.2);
+      if (lit) { x.fillStyle = lit; for (let wy = base - bh + 14; wy < base - 14; wy += 22) for (let wx = px + 8; wx < px + bw - 10; wx += 18) if (rnd() > 0.5) x.fillRect(wx, wy, 7, 10); }
+      px += bw + 5 + rnd() * 24;
+    }
+  };
+  const trees = (base, hMax, color) => {
+    x.fillStyle = color;
+    for (let px = -10; px < W + 20; px += 22 + rnd() * 38) {
+      const th = hMax * (0.5 + rnd() * 0.9), tw = th * 0.34;
+      x.beginPath(); x.moveTo(px, base - th); x.lineTo(px - tw / 2, base); x.lineTo(px + tw / 2, base); x.closePath(); x.fill();
+    }
+  };
+  if (theme === "beach") {
+    ridge(H * 0.62, H * 0.1, deep + "cc");
+    const og = x.createLinearGradient(0, H * 0.58, 0, H);
+    og.addColorStop(0, mid); og.addColorStop(1, deep);
+    x.fillStyle = og; x.fillRect(0, H * 0.58, W, H * 0.42);
+    x.strokeStyle = "rgba(255,255,255,.4)"; x.lineWidth = 2.4;
+    for (let i = 0; i < 9; i++) { const wy = H * (0.62 + i * 0.04); x.beginPath();
+      for (let px = 0; px <= W; px += 16) x.lineTo(px, wy + Math.sin(px / 60 + i * 2 + seed) * 5); x.stroke(); }
+    x.fillStyle = "#e8cf9f"; x.beginPath(); x.ellipse(W * 0.5, H * 1.04, W * 0.75, H * 0.16, 0, 0, 7); x.fill();
+    // palm silhouettes
+    x.strokeStyle = "#0c1a12"; x.lineWidth = W * 0.02; x.lineCap = "round";
+    for (const fx of [0.12, 0.88]) { const bx = W * fx, by = H * 0.98, tx = bx + (fx < 0.5 ? 1 : -1) * W * 0.1, ty = H * 0.62;
+      x.beginPath(); x.moveTo(bx, by); x.quadraticCurveTo(bx, H * 0.8, tx, ty); x.stroke();
+      x.lineWidth = W * 0.012;
+      for (let a = 0; a < 6; a++) { const ang = (a / 6) * Math.PI - 0.2; x.beginPath(); x.moveTo(tx, ty);
+        x.quadraticCurveTo(tx + Math.cos(ang) * W * 0.14, ty - Math.sin(ang) * H * 0.05 - 18, tx + Math.cos(ang) * W * 0.2, ty - Math.sin(ang) * H * 0.03 + 26); x.stroke(); }
+      x.lineWidth = W * 0.02; }
+  } else if (theme === "forest") {
+    ridge(H * 0.66, H * 0.3, deep);
+    trees(H * 0.88, H * 0.34, "#0e2417"); trees(H * 1.02, H * 0.42, "#08170e");
+    x.fillStyle = "rgba(255,255,220,.14)";
+    for (let i = 0; i < 70; i++) { x.beginPath(); x.arc(rnd() * W, rnd() * H * 0.8, 2 + rnd() * 3, 0, 7); x.fill(); }
+  } else if (theme === "desert") {
+    ridge(H * 0.7, H * 0.16, mid);
+    x.fillStyle = "#d99a5b"; x.beginPath(); x.ellipse(W * 0.2, H * 1.05, W * 0.85, H * 0.34, -0.12, 0, 7); x.fill();
+    x.fillStyle = "#b97a42"; x.beginPath(); x.ellipse(W * 0.95, H * 1.08, W * 0.8, H * 0.3, 0.1, 0, 7); x.fill();
+    x.strokeStyle = "#173d24"; x.lineWidth = W * 0.035; x.lineCap = "round";
+    const cx = W * (0.2 + rnd() * 0.6);
+    x.beginPath(); x.moveTo(cx, H * 0.92); x.lineTo(cx, H * 0.66);
+    x.moveTo(cx, H * 0.76); x.lineTo(cx - W * 0.09, H * 0.76); x.lineTo(cx - W * 0.09, H * 0.68);
+    x.moveTo(cx, H * 0.72); x.lineTo(cx + W * 0.09, H * 0.72); x.lineTo(cx + W * 0.09, H * 0.64); x.stroke();
+  } else if (theme === "space") {
+    ridge(H * 0.92, H * 0.2, "#14142e"); ridge(H * 1.02, H * 0.16, "#08081a");
+    x.fillStyle = "rgba(255,255,255,.25)";
+    for (let i = 0; i < 26; i++) { x.beginPath(); x.ellipse(rnd() * W, H * (0.86 + rnd() * 0.13), 12 + rnd() * 42, 4 + rnd() * 8, 0, 0, 7); x.fill(); }
+  } else if (theme === "alpine") {
+    ridge(H * 0.78, H * 0.52, mid, 1);
+    x.fillStyle = "rgba(255,255,255,.92)";
+    for (let i = 0; i < 7; i++) { const px = rnd() * W, py = H * (0.34 + rnd() * 0.24);
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px - W * 0.07, py + H * 0.07); x.lineTo(px + W * 0.07, py + H * 0.07); x.closePath(); x.fill(); }
+    trees(H * 1.0, H * 0.3, "#10202c");
+    x.fillStyle = "#fff";
+    for (let i = 0; i < 240; i++) { x.globalAlpha = 0.35 + rnd() * 0.65; x.beginPath(); x.arc(rnd() * W, rnd() * H, 1.5 + rnd() * 2.6, 0, 7); x.fill(); }
+    x.globalAlpha = 1;
+  } else if (theme === "neon" || theme === "city") {
+    buildings(H * 0.86, H * 0.42, deep, theme === "neon" ? glow : "rgba(255,205,120,.9)");
+    if (/seattle/i.test(prompt)) {
+      x.strokeStyle = "#0a0812"; x.lineWidth = W * 0.016;
+      x.beginPath(); x.moveTo(W * 0.3, H * 0.9); x.lineTo(W * 0.36, H * 0.44); x.moveTo(W * 0.42, H * 0.9); x.lineTo(W * 0.36, H * 0.44); x.stroke();
+      x.fillStyle = "#0a0812"; x.beginPath(); x.ellipse(W * 0.36, H * 0.42, W * 0.11, H * 0.022, 0, 0, 7); x.fill();
+      x.fillRect(W * 0.355, H * 0.29, W * 0.01, H * 0.13);
+    }
+    buildings(H * 1.02, H * 0.3, "#07060c", theme === "neon" ? "#00f5d4" : "rgba(255,205,120,.85)");
+    if (theme === "neon") { // neon signs + wet street
+      for (let i = 0; i < 8; i++) { x.fillStyle = pick(["#ff2e88", "#00f5d4", "#fee440", "#7b2fff"]);
+        x.shadowColor = x.fillStyle; x.shadowBlur = 26;
+        x.fillRect(rnd() * W * 0.9, H * (0.42 + rnd() * 0.36), 14 + rnd() * 60, 8 + rnd() * 16); }
+      x.shadowBlur = 0;
+    }
+    const wg = x.createLinearGradient(0, H * 0.86, 0, H);
+    wg.addColorStop(0, glow + "44"); wg.addColorStop(1, "transparent");
+    x.fillStyle = wg; x.fillRect(0, H * 0.86, W, H * 0.14);
+    if (/rain/i.test(prompt)) { x.strokeStyle = "rgba(200,225,255,.5)"; x.lineWidth = 2;
+      for (let i = 0; i < 130; i++) { const px = rnd() * W, py = rnd() * H; x.beginPath(); x.moveTo(px, py); x.lineTo(px - 7, py + 26); x.stroke(); } }
+  } else if (theme === "road") {
+    ridge(H * 0.66, H * 0.24, deep);
+    x.fillStyle = "#101014"; x.beginPath();
+    x.moveTo(W * 0.42, H * 0.64); x.lineTo(W * 0.58, H * 0.64); x.lineTo(W * 1.05, H); x.lineTo(-W * 0.05, H); x.closePath(); x.fill();
+    x.fillStyle = "#ffd23f";
+    for (let i = 0; i < 7; i++) { const t = i / 7, wy = H * (0.66 + t * 0.32), ww = 3 + t * 15;
+      x.fillRect(W / 2 - ww / 2, wy, ww, H * 0.018 + t * H * 0.03); }
+    // car silhouette
+    const cw = W * 0.52, ch = H * 0.085, cx = W / 2 - cw / 2, cy = H * 0.8;
+    x.fillStyle = "#050507";
+    x.beginPath(); x.roundRect(cx, cy, cw, ch, 26); x.fill();
+    x.beginPath(); x.roundRect(cx + cw * 0.18, cy - ch * 0.72, cw * 0.64, ch * 0.8, 30); x.fill();
+    x.fillStyle = "#ff2e2e"; x.shadowColor = "#ff2e2e"; x.shadowBlur = 30;
+    x.fillRect(cx + 12, cy + ch * 0.32, cw * 0.2, 9); x.fillRect(cx + cw * 0.78, cy + ch * 0.32, cw * 0.2, 9);
+    x.shadowBlur = 0;
+  } else { // sunset hills
+    ridge(H * 0.72, H * 0.22, mid); ridge(H * 0.88, H * 0.18, deep); ridge(H * 1.04, H * 0.14, "#120e0a");
+    trees(H * 0.94, H * 0.16, "#0c140d");
+    x.strokeStyle = "rgba(10,10,16,.85)"; x.lineWidth = 3.4; x.lineCap = "round";
+    for (let i = 0; i < 6; i++) { const bx = W * (0.15 + rnd() * 0.7), by = H * (0.18 + rnd() * 0.2), bw = 13 + rnd() * 12;
+      x.beginPath(); x.moveTo(bx - bw, by); x.quadraticCurveTo(bx - bw / 2, by - 8, bx, by);
+      x.quadraticCurveTo(bx + bw / 2, by - 8, bx + bw, by); x.stroke(); }
+  }
   if (ideaMode && prompt.trim()) {
     x.textAlign = "center"; x.fillStyle = "#fff";
-    x.shadowColor = "rgba(0,0,0,.6)"; x.shadowBlur = 24;
+    x.shadowColor = "rgba(0,0,0,.65)"; x.shadowBlur = 24;
     const words = prompt.trim().toUpperCase().split(/\s+/).slice(0, 8);
     const lines = []; let line = "";
     for (const w of words) { if ((line + " " + w).trim().length > 14) { lines.push(line.trim()); line = w; } else line += " " + w; }
     if (line.trim()) lines.push(line.trim());
     x.font = `900 ${Math.round(W * 0.105)}px -apple-system, sans-serif`;
     lines.slice(0, 4).forEach((l, i) => x.fillText(l, W / 2, H * 0.16 + i * W * 0.12));
+    x.shadowBlur = 0;
   }
   return c;
 }
@@ -159,13 +288,14 @@ async function libAdd(item) {
 }
 
 export default function Home() {
-  const [prompt, setPrompt] = useState("Rainy Seattle at dusk, cinematic, neon reflections on wet pavement");
+  const [prompt, setPrompt] = useState("A neon Tokyo street at night in the rain");
   const [preset, setPreset] = useState("dolly-in");
   const [aspect, setAspect] = useState("9:16");
   const [duration, setDuration] = useState(5);
   const [intensity, setIntensity] = useState(1);
   const [mode, setMode] = useState("free");
-  const [sourceKind, setSourceKind] = useState("sample"); // sample | photo | idea
+  const [sourceKind, setSourceKind] = useState("scene"); // scene | photo | idea
+  const [seed, setSeed] = useState(1);
   const [fx, setFx] = useState({ vignette: true, grain: true, letterbox: false, caption: true });
   const [busy, setBusy] = useState("");
   const [progress, setProgress] = useState(0);
@@ -195,8 +325,8 @@ export default function Home() {
 
   // rebuild procedural source when needed
   useEffect(() => {
-    if (sourceKind !== "photo") sourceRef.current = makeScene(W, H, prompt, sourceKind === "idea");
-  }, [sourceKind, aspect, prompt, W, H]);
+    if (sourceKind !== "photo") sourceRef.current = makeScene(W, H, prompt, sourceKind === "idea", seed);
+  }, [sourceKind, aspect, prompt, seed, W, H]);
 
   // preview loop
   useEffect(() => {
@@ -235,7 +365,7 @@ export default function Home() {
   async function generateFree() {
     setError(""); setNotice(""); setBusy("Rendering on your device…"); setProgress(0);
     const src = sourceKind === "photo" ? photoRef.current : sourceRef.current;
-    if (!src) { setError("Add a photo first, or use the sample scene."); setBusy(""); return; }
+    if (!src) { setError("Add a photo first, or use the generated scene."); setBusy(""); return; }
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const stream = cv.captureStream(30);
     const mime = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"]
@@ -338,16 +468,22 @@ export default function Home() {
           <section className="card">
             <p className="label">1 · Your scene</p>
             <div className="row" style={{ marginBottom: 10 }}>
-              <button className={`chip ${sourceKind === "sample" ? "on" : ""}`} onClick={() => setSourceKind("sample")}>Sample scene</button>
+              <button className={`chip ${sourceKind === "scene" ? "on" : ""}`} onClick={() => setSourceKind("scene")}>✨ Generated scene</button>
               <label className={`chip ${sourceKind === "photo" ? "on" : ""}`} style={{ cursor: "pointer" }}>
                 📷 Upload photo
                 <input type="file" accept="image/*" hidden onChange={onPhoto} />
               </label>
-              <button className={`chip ${sourceKind === "idea" ? "on" : ""}`} onClick={() => setSourceKind("idea")}>💡 Idea only</button>
+              <button className={`chip ${sourceKind === "idea" ? "on" : ""}`} onClick={() => setSourceKind("idea")}>💡 Title card</button>
             </div>
             <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
               placeholder="Describe the shot… e.g. slow push-in on a rainy Seattle street, neon reflections" />
-            <p className="small">Free mode animates your photo/scene with a real camera move and burns in the caption. AI mode sends this prompt (+ photo) to HappyWan.</p>
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="chip" onClick={() => { setSeed(Math.floor(Math.random() * 99999) + 1); if (sourceKind === "photo") setSourceKind("scene"); }}>🎲 Shuffle scene</button>
+              {["Tropical beach at sunset", "Astronaut planet in space", "Snowy mountain winter", "Desert dunes golden hour"].map((ex) => (
+                <button key={ex} className="chip" onClick={() => { setPrompt(ex); setSeed(Math.floor(Math.random() * 99999) + 1); setSourceKind("scene"); }}>{ex}</button>
+              ))}
+            </div>
+            <p className="small">Free mode generates the scene from your prompt (try beach, space, desert, forest, neon city, snow) and animates it with a real camera move. Shuffle for a new variation. With a photo, it animates your photo instead. AI mode sends this prompt (+ photo) to HappyWan for a true AI video.</p>
           </section>
 
           <section className="card">
