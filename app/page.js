@@ -294,12 +294,21 @@ const IMG_SIZES = { "9:16": [512, 704], "16:9": [704, 512], "1:1": [640, 640] };
 async function fetchAIImage(prompt, aspect, onStatus) {
   const [w, h] = IMG_SIZES[aspect] || [512, 704];
   const seed = Math.floor(Math.random() * 999999);
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, photorealistic, detailed")}?width=${w}&height=${h}&seed=${seed}&model=flux`;
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, photorealistic, detailed")}?width=${w}&height=${h}&seed=${seed}&model=flux&nologo=true`;
   for (let attempt = 0; attempt < 4; attempt++) {
     let r;
     try { r = await fetch(url); }
     catch { r = await fetch(`/api/image?prompt=${encodeURIComponent(prompt)}&aspect=${aspect}&seed=${seed}`); }
-    if (r.ok && (r.headers.get("content-type") || "").includes("image")) return await r.blob();
+    if (r.ok && (r.headers.get("content-type") || "").includes("image")) {
+      const raw = await r.blob();
+      try { // crop the bottom strip where the generator watermark sits
+        const bmp = await createImageBitmap(raw);
+        const c = document.createElement("canvas");
+        c.width = bmp.width; c.height = Math.round(bmp.height * 0.92);
+        c.getContext("2d").drawImage(bmp, 0, 0);
+        return await new Promise((res) => c.toBlob(res, "image/jpeg", 0.92));
+      } catch { return raw; }
+    }
     let wait = 20;
     try { const j = await r.json(); wait = Math.min(60, parseInt((j.error?.message || "").match(/Retry after (\d+)s/)?.[1]) || 20); } catch {}
     onStatus?.(`Free image queue busy — retrying in ${wait}s (attempt ${attempt + 2}/4)…`);
@@ -313,7 +322,7 @@ const HF_SPACES = [
     id: "wan", name: "Wan 2.2 Lightning", host: "saravutw-wan2-2-i2v-lightning-4-8step-custom.hf.space", ep: "generate_video",
     needsImage: true,
     data: (img, prompt, duration) => [img, null, prompt, 4,
-      "blurry, low quality, deformed, watermark, bad anatomy, shaky camera", Math.min(5, Math.max(3, duration)),
+      "blurry, low quality, deformed, watermark, text, captions, logo, bad anatomy, shaky camera", Math.min(5, Math.max(3, duration)),
       1, 1, 42, true, 5, "UniPCMultistep", 3.0, 16, false, true],
   },
   {
@@ -395,7 +404,7 @@ export default function Home() {
   const [mode, setMode] = useState("freeai");
   const [sourceKind, setSourceKind] = useState("scene"); // scene | photo | idea
   const [seed, setSeed] = useState(1);
-  const [fx, setFx] = useState({ vignette: true, grain: true, letterbox: false, caption: true });
+  const [fx, setFx] = useState({ vignette: true, grain: true, letterbox: false, caption: false });
   const [busy, setBusy] = useState("");
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState(null);
@@ -521,7 +530,7 @@ export default function Home() {
     setError(""); setNotice(""); setProgress(4);
     if (hfToken.trim()) localStorage.setItem("mf-hf-token", hfToken.trim());
     const presetName = PRESETS.find((p) => p[0] === preset)?.[2] || preset;
-    const fullPrompt = `${presetName} camera move. ${prompt}. Cinematic, smooth motion, high quality.`;
+    const fullPrompt = `${prompt}. Camera movement: ${presetName.toLowerCase()}. Cinematic, smooth motion, high quality, no text, no captions, no watermark.`;
     try {
       let imageBlob = null;
       if (sourceKind === "photo" && photoRef.current) {

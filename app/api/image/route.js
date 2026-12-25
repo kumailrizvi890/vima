@@ -8,7 +8,7 @@ export async function GET(req) {
   const seed = u.searchParams.get("seed") || "1";
   if (!prompt) return Response.json({ error: "prompt required" }, { status: 400 });
   const [w, h] = SIZES[aspect] || SIZES["9:16"];
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, photorealistic, detailed")}?width=${w}&height=${h}&seed=${seed}&model=flux`;
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, photorealistic, detailed")}?width=${w}&height=${h}&seed=${seed}&model=flux&nologo=true`;
   const r = await fetch(url);
   const ct = r.headers.get("content-type") || "";
   if (!r.ok || !ct.includes("image")) {
