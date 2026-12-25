@@ -978,18 +978,26 @@ User idea: ${text}`;
 
   return (
     <main className="app">
-      <header className="nav">
-        <div className="brand"><span className="logo">◎</span> MotionField</div>
-        <nav className="navtabs">
-          <a href="#create" className="on">Video</a><a href="#presets">Presets</a>
-          <a href="#gallery">Library</a><a href="#scene">Scene</a>
-        </nav>
-        <span className="pill">💎 Free AI</span>
+      <header className="profile">
+        <div className="avatar">◎</div>
+        <div className="pinfo"><b>MotionField</b><span>AI Video Creator · free forever</span></div>
+        <span className="pro">💎 Free Pro</span>
+        <span className="bell">🔔</span>
       </header>
 
-      <div className="hero">
-        <h1>What will you create?</h1>
-        <p>Describe it like you think it. The director brain understands, real AI models generate.</p>
+      <section className="herocard">
+        <div>
+          <h1>Make a real AI video from any idea automatically</h1>
+          <a className="startbtn" href="#create">Start Creating</a>
+        </div>
+        <div className="heroart">🎬</div>
+      </section>
+
+      <p className="seclabel">Create with</p>
+      <div className="quickrow">
+        {[["🎬", "Text"], ["🖼", "Frames"], ["🧩", "Ingredients"], ["🤖", "AI Image"], ["🎞", "Scene"]].map(([ic, nm]) => (
+          <a key={nm} className="quick" href="#create"><span>{ic}</span>{nm}</a>
+        ))}
       </div>
 
       {/* Composer — Flow prompt box × Higgsfield control bar */}
@@ -1172,7 +1180,7 @@ User idea: ${text}`;
       )}
 
       <section id="gallery">
-        <div className="sectionhead"><h2>Library</h2><span>{library.length ? `${library.length} · everything editable` : "Your generations land here"}</span></div>
+        <div className="sectionhead"><h2>Last Made</h2><span>{library.length ? `${library.length} · everything editable` : "Your generations land here"}</span></div>
         {library.length === 0
           ? <div className="empty">No generations yet — write a prompt above and hit Generate.</div>
           : <div className="gallery">
@@ -1232,6 +1240,13 @@ User idea: ${text}`;
         </div>
       </section>
 
+      <nav className="tabbar">
+        <a href="#create" className="on">⌂<span>Home</span></a>
+        <a href="#presets">▦<span>Presets</span></a>
+        <a href="#create" className="fab">🎬</a>
+        <a href="#gallery">♥<span>Library</span></a>
+        <a href="#scene">◉<span>Scene</span></a>
+      </nav>
       <footer className="foot">
         Free only. Real AI motion only. Wan · FramePack · LTX · Hunyuan · Flow · WanGP.
         Share → Add to Home Screen to run it like an app.
