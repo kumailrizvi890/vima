@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
+import { SEED_PACKS } from "./agent-packs";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://hokefesiifihlrzhhkbp.supabase.co";
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 const supabase = SB_ANON ? createClient(SB_URL, SB_ANON) : null;
@@ -509,7 +510,7 @@ export default function Home() {
   const [waitPlan, setWaitPlan] = useState("");
   const [owner, setOwner] = useState(() => typeof window !== "undefined" && localStorage.getItem("mf-owner") === "1");
   const [view, setView] = useState("landing"); // landing | app
-  const [tab, setTab] = useState("flow"); // home | generate | flow | library
+  const [tab, setTab] = useState("generate"); // generate | library (Agent lives inside Generate)
   const [user, setUser] = useState(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState("in");
@@ -519,14 +520,14 @@ export default function Home() {
   const [voice, setVoice] = useState("Warm narrator");
   const [charLock, setCharLock] = useState(true);
   const [assetQ, setAssetQ] = useState("");
-  function openApp(t = "flow") { setView("app"); setTab(t); window.scrollTo({ top: 0 }); }
+  function openApp(t = "generate") { setView("app"); setTab(t); window.scrollTo({ top: 0 }); }
   function goLanding() { setView("landing"); window.scrollTo({ top: 0 }); }
   useEffect(() => {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => setUser(data.session?.user || null));
     const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
       setUser(session?.user || null);
-      if (session?.user) { setAuthOpen(false); openApp("flow"); }
+      if (session?.user) { setAuthOpen(false); openApp("generate"); }
     });
     return () => sub.subscription.unsubscribe();
   }, []);
@@ -543,7 +544,7 @@ export default function Home() {
     const { data, error } = await supabase.auth[fn]({ email: authEmail.trim(), password: authPass });
     if (error) setAuthMsg(error.message);
     else if (!data.session) setAuthMsg("Check your email to confirm, then sign in.");
-    else { setAuthOpen(false); openApp("flow"); }
+    else { setAuthOpen(false); openApp("generate"); }
   }
   async function signOut() { if (supabase) await supabase.auth.signOut(); setUser(null); goLanding(); }
   async function joinWaitlist(plan) {
@@ -614,6 +615,7 @@ export default function Home() {
     setLibrary((l) => [{ ...item, url }, ...l]);
     fetch("/api/library", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt, preset, model: meta.model, mode: meta.mode, aspectRatio: aspect, duration }) }).catch(() => {});
+    return { ...item, url };
   }
 
   async function generateFree() {
@@ -849,7 +851,7 @@ export default function Home() {
   async function useAsSource(item) {
     setError("");
     const blob = item.type === "image" ? item.blob : await frameBlob(item);
-    setRefUrl(URL.createObjectURL(blob)); await setSourceFromBlob(blob, "Loaded as your reference frame on the canvas."); setTab("flow");
+    setRefUrl(URL.createObjectURL(blob)); await setSourceFromBlob(blob, "Loaded as your reference frame on the canvas."); setTab("generate");
   }
   async function extractFrame(item) {
     setError(""); setBusy("Extracting frame…");
@@ -898,7 +900,7 @@ export default function Home() {
   async function animateItem(item) {
     await useAsSource(item);
     setMode("freeai");
-    setTab("flow"); setNotice("Source loaded on the canvas. Hit Generate on the Live preview node.");
+    setTab("generate"); setNotice("Source loaded on the canvas. Hit Generate on the Live preview node.");
   }
   async function remixVideo(item, speed) {
     setError(""); setBusy(`Remixing at ${speed}×…`); setProgress(0);
@@ -1248,7 +1250,7 @@ User idea: ${text}`;
   }
   function resetView() { setCview({ x: 10, y: 10, k: window.innerWidth < 820 ? 0.52 : 0.72 }); }
   function focusNode(id) {
-    setSelNode(id); setTab(tab === "library" ? "flow" : tab);
+    setSelNode(id); setAgentOpen(false); setTab("generate");
     const box = canvasBoxRef.current; if (!box) return;
     const [nx, ny] = nodePos[id] || [0, 0];
     setCview((v) => ({ ...v, x: box.clientWidth / 2 - (nx + NODE_W[id] / 2) * v.k,
@@ -1317,6 +1319,293 @@ User idea: ${text}`;
     return `M ${x1} ${y1} C ${x1 + 90} ${y1}, ${x2 - 90} ${y2}, ${x2} ${y2}`;
   };
 
+
+  // ---- Vima Agent: creative operator. Plain outcome in, finished pack out.
+  // Playbooks transfer how Pulse works: reference study, shot plan, prompt
+  // craft, camera language, judge gates, reroll weak takes, assemble, caption.
+  const OPERATOR_PLAYBOOK = [
+    "OPERATOR PLAYBOOK (always apply): Study the brief like a reference: subject, mood, platform, length, must-keep details. Never drop a user detail.",
+    "Plan 3 to 5 shots with a hook in shot 1. One clear subject per shot. Real motion in every shot, never a still with zoom.",
+    "Prompt craft: image_prompt is one detailed still first frame, no text. video_prompt is beat by beat physical motion, environment reacting, camera move named, ending state, no text, no watermark.",
+    "Camera language: dolly-in for intimacy, orbit for hero reveals, fpv for energy, aerial for scale, arc for product, handheld for UGC, static for loops.",
+    "Judge gates: motion score under 18 is near-static, reroll once with stronger motion words. Weak hook gets rerolled first.",
+    "Edit and remix: keep originals, variations and frame extracts go to library, stitch shots in plan order.",
+    "Caption and hooks: first line is the hook, second line the invite or call to action, hashtags last. No em dashes.",
+    "Export specs: Reels/TikTok/Shorts 9:16, YouTube 16:9, feed 1:1 or 4:5. Original aspect, AI label on, cover frame is the hook shot, verify full screen.",
+    "Free first: free brains and engines by default. Pro brains only with the user key or credits, never billed silently.",
+  ].join("\n");
+  const [packs, setPacks] = useState(() => {
+    try { const saved = JSON.parse(localStorage.getItem("mf-agent-packs") || "null");
+      return Array.isArray(saved) && saved.length ? saved : SEED_PACKS; } catch { return SEED_PACKS; }
+  });
+  const [packId, setPackId] = useState("seattle");
+  const [agentBrief, setAgentBrief] = useState("Winter Pike Place reel for the Seattle page, dreamy snow, end on a follower home with its name plate");
+  const [agentPlan, setAgentPlan] = useState(null);
+  const [agentApproved, setAgentApproved] = useState(false);
+  const [agentBusy, setAgentBusy] = useState("");
+  const [shotState, setShotState] = useState({}); // idx -> {status, judge, url, ext}
+  const [agentPack, setAgentPack] = useState(null); // finished content pack
+  const [packEditOpen, setPackEditOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [brainStatus, setBrainStatus] = useState(null);
+  const [brainTest, setBrainTest] = useState("");
+  useEffect(() => { if (agentOpen && !brainStatus) fetch("/api/agent").then((r) => r.json()).then(setBrainStatus).catch(() => setBrainStatus({ serverBrain: false, brains: [] })); }, [agentOpen]);
+  async function testBrain() {
+    setBrainTest("Testing brains with a real Seattle hook request...");
+    const got = await brainText('Reply ONLY JSON {"ok":true,"hook":"one short hook line for a winter Pike Place Seattle reel"}');
+    setBrainTest(got ? `${got.brain} answered: ${got.text.slice(0, 220)}`
+      : "No brain answered. Free brain is at its limit right now. Add a free Gemini key (recommended, no card) or Groq key in Backstage and test again.");
+  }
+  const activePack = packs.find((x) => x.id === packId) || packs[0];
+  function savePacks(next) { setPacks(next); try { localStorage.setItem("mf-agent-packs", JSON.stringify(next)); } catch {} }
+  function agentInstruction() {
+    return `You are Vima Agent, a creative operator who makes finished social video packs the way a top creative producer does. Plan the whole pack, do not ask questions.
+${OPERATOR_PLAYBOOK}
+KNOWLEDGE PACK (${activePack.name}):\n${activePack.knowledge}
+BRIEF: ${agentBrief}
+Return ONLY valid JSON, no markdown:
+{"title":"short pack title","hook":"on-screen hook line for shot 1","shots":[{"label":"short label","image_prompt":"detailed still first frame, no text","video_prompt":"beat by beat motion, camera move, ending state, no text no watermark","camera":"dolly-in|orbit|fpv|aerial|arc|crash-zoom|handheld|static","emotion":"one word","audio":"music or voice direction","duration":4}],"caption":"hook line, invite line, no em dashes","hashtags":["#tag"],"seedComment":"pinned comment that starts replies","checklist":["posting step"]}
+3 to 5 shots. Aspect ${aspect}. Every shot must be generatable as one AI video clip.`;
+  }
+  function parsePlan(text, brain) {
+    const m = (text || "").match(/\{[\s\S]*\}/); if (!m) return null;
+    try { const plan = JSON.parse(m[0]);
+      if (!Array.isArray(plan.shots) || !plan.shots.length) return null;
+      return { ...plan, brain, hashtags: plan.hashtags || activePack.hashtags,
+        checklist: plan.checklist?.length ? plan.checklist : activePack.checklist,
+        seedComment: plan.seedComment || "", caption: plan.caption || "" };
+    } catch { return null; }
+  }
+  function localPlan() {
+    const b = agentBrief.toLowerCase();
+    const sea = packId === "seattle";
+    const winter = /winter|snow|christmas|holiday/.test(b);
+    const home = /home|follower|plate|house/.test(b);
+    const under = /underground|haunted|tunnel/.test(b);
+    const season = winter ? "soft snow falling, warm market lights glowing through it, breath in cold air" : "gentle rain, neon reflections on wet pavement";
+    const shots = sea ? [
+      { label: "Hook: Pike Place sign", camera: "dolly-in", emotion: "Awe", duration: 4,
+        image_prompt: `Pike Place Market sign and clock at blue hour, ${season}, cinematic Seattle game render, stylized real, deep teal and warm amber, vertical composition, no text overlay`,
+        video_prompt: `Slow dolly-in toward the Pike Place Market sign and clock, ${season}, crowd silhouettes moving below, lights flickering on, dreamy wet Seattle mood, ending on the glowing sign, no text, no watermark`,
+        audio: "Chill lo-fi piano, soft city ambience" },
+      { label: "Rachel and the market", camera: "arc", emotion: "Joy", duration: 4,
+        image_prompt: `Rachel the bronze pig at Pike Place Market with flowers and market stalls behind, ${season}, warm light, cinematic game render, no text overlay`,
+        video_prompt: `Gentle arc around Rachel the pig as market life moves behind her, vendors and flowers in soft focus, ${season}, warm and romantic, no text, no watermark`,
+        audio: "Lo-fi beat continues, market murmur" },
+      under
+        ? { label: "Haunted Underground", camera: "fpv", emotion: "Tension", duration: 4,
+            image_prompt: "Haunted Seattle Underground brick arch tunnel, shafts of dusty light, old storefronts below street level, cinematic game render, no text overlay",
+            video_prompt: "Slow fpv glide through the haunted Seattle Underground arches, dust in light shafts, a distant figure crosses and vanishes, quiet and eerie, no text, no watermark",
+            audio: "Low ambient drone, distant dripping water" }
+        : { label: home ? "Follower home reveal" : "Waterfront dream", camera: "orbit", emotion: "Calm", duration: 4,
+            image_prompt: home
+              ? `Cozy follower home on a quiet Seattle street at dusk, warm windows, name plate by the front door, ${season}, cinematic game render, no readable text`
+              : `Seattle waterfront and Great Wheel at dusk, ferry crossing Elliott Bay, ${season}, reflections on the water, cinematic game render, no text overlay`,
+            video_prompt: home
+              ? `Orbit from the street to the front door name plate, door opens to warm interior light, ${season}, inviting and dreamy, ending inside the doorway, no readable text, no watermark`
+              : `Slow orbit over the waterfront as the Great Wheel turns and a ferry crosses, ${season}, reflections shimmering, ending wide on the skyline, no text, no watermark`,
+            audio: "Lo-fi piano resolves, ferry horn far away" },
+      { label: "Finale: city wide", camera: "aerial", emotion: "Awe", duration: 4,
+        image_prompt: `Aerial downtown Seattle at dusk, Space Needle and Pike Place in frame, ${season}, cinematic game render, no text overlay`,
+        video_prompt: `Aerial pull-back over downtown Seattle, city lights coming on through ${winter ? "falling snow" : "rain haze"}, ferry lights on the bay, quiet romantic finale that loops back to the market, no text, no watermark`,
+        audio: "Beat fades, city ambience" },
+    ] : [
+      { label: "Hook", camera: "dolly-in", emotion: "Awe", duration: 4,
+        image_prompt: `${agentBrief}, cinematic still frame, detailed, photorealistic, no text overlay`,
+        video_prompt: `${agentBrief}. Subject performs the action with real physical motion, environment reacts, slow dolly-in, ending on the strongest frame, no text, no watermark`,
+        audio: "Music matched to mood" },
+      { label: "Proof beat", camera: "arc", emotion: "Joy", duration: 4,
+        image_prompt: `${agentBrief}, close detail shot, cinematic, no text overlay`,
+        video_prompt: `${agentBrief}. Closer angle, the key detail in motion, gentle arc, satisfying payoff, no text, no watermark`,
+        audio: "Beat continues" },
+      { label: "Finale", camera: "orbit", emotion: "Calm", duration: 4,
+        image_prompt: `${agentBrief}, wide hero frame, cinematic, no text overlay`,
+        video_prompt: `${agentBrief}. Wide orbit reveal, everything resolves, final frame echoes the hook for a clean loop, no text, no watermark`,
+        audio: "Music resolves" },
+    ];
+    return {
+      title: sea ? (winter ? "Winter Pike Place reel" : "Dreamy Seattle reel") : "Vima content pack",
+      hook: sea ? (home ? "POV: your home is inside this Seattle game" : "Seattle, but make it a dream") : "Watch this",
+      shots, brain: "local playbook",
+      caption: sea
+        ? `${winter ? "winter pike place" : "rainy seattle"} in our seattle game.\nyour home is next, follow and comment your name`
+        : `${agentBrief}\nmade with vima, one prompt and every top model`,
+      hashtags: activePack.hashtags,
+      seedComment: sea ? "comment your name and i will build your home in the city" : "what should vima make next?",
+      checklist: activePack.checklist,
+    };
+  }
+  async function brainText(instruction) {
+    // 1) Server brain (env keys, never exposed) 2) user browser keys 3) free brain
+    try {
+      const r = await fetch("/api/agent", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instruction }) });
+      if (r.ok) { const d = await r.json(); if (d.text) return { text: d.text, brain: d.brain }; }
+    } catch {}
+    const keyed = [
+      ["opus", anthropicKey, async () => {
+        const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST",
+          headers: { "Content-Type": "application/json", "x-api-key": anthropicKey.trim(),
+            "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+          body: JSON.stringify({ model: "claude-opus-5-6", max_tokens: 2500, messages: [{ role: "user", content: instruction }] }) });
+        const d = await r.json(); return (d.content || []).map((c) => c.text || "").join(""); }],
+      ["astra", openaiKey, async () => {
+        const r = await fetch("https://api.openai.com/v1/chat/completions", { method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey.trim()}` },
+          body: JSON.stringify({ model: "gpt-6.3-astra", messages: [{ role: "user", content: instruction }] }) });
+        const d = await r.json(); return d.choices?.[0]?.message?.content || ""; }],
+      ["gemini", geminiKey, async () => {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey.trim()}`,
+          { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ contents: [{ parts: [{ text: instruction }] }] }) });
+        const d = await r.json(); return d.candidates?.[0]?.content?.parts?.[0]?.text || ""; }],
+      ["groq", groqKey, async () => {
+        const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${groqKey.trim()}` },
+          body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: [{ role: "user", content: instruction }] }) });
+        const d = await r.json(); return d.choices?.[0]?.message?.content || ""; }],
+    ];
+    for (const [name, key, fn] of keyed) {
+      if (!key.trim()) continue;
+      try { const text = await fn(); if (text) return { text, brain: name }; } catch {}
+    }
+    try {
+      const r = await fetch("/api/brain", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instruction }) });
+      const text = await r.text();
+      if (r.ok && text.includes("{")) return { text, brain: r.headers.get("x-vima-brain") || "free" };
+    } catch {}
+    return null;
+  }
+  async function planAgent() {
+    setError(""); setNotice(""); setAgentApproved(false); setAgentPack(null); setShotState({});
+    setAgentBusy("Vima Agent is studying the brief and planning shots...");
+    const got = await brainText(agentInstruction());
+    const plan = (got && parsePlan(got.text, got.brain)) || localPlan();
+    setAgentPlan(plan); setAgentBusy("");
+    setNotice(`Plan ready (${plan.brain}): ${plan.shots.length} shots. Edit anything, approve, then Run agent.`);
+  }
+  async function generateShot(shot, idx, reroll = false) {
+    const label = `Shot ${idx + 1}${reroll ? " reroll" : ""}`;
+    setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: reroll ? "rerolling" : "casting" } }));
+    const imageBlob = await fetchAIImage(shot.image_prompt || shot.video_prompt, aspect,
+      (s) => setAgentBusy(`${label}: ${s}`));
+    const poster = await saveClip(imageBlob, { preset: shot.camera || preset, model: "Vima Agent poster",
+      mode: "image", type: "image", ext: "jpg", prompt: shot.image_prompt });
+    setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: "filming", posterUrl: poster.url } }));
+    const fullPrompt = `${shot.video_prompt} Emotion: ${shot.emotion || "natural"}. Audio direction: ${shot.audio || "ambient"}.`;
+    const route = classifyRoute(shot.video_prompt, null, { duration: shot.duration || 4, hasImage: true });
+    if (pollKey.trim()) {
+      try {
+        const r = await fetch(`https://gen.pollinations.ai/video/${encodeURIComponent(fullPrompt)}?model=alibaba/wan-2.2-fast&duration=${shot.duration || 4}`,
+          { headers: { Authorization: `Bearer ${pollKey.trim()}` } });
+        if (!r.ok) throw new Error(`Pollinations ${r.status}`);
+        const blob = await r.blob();
+        const judge = await judgeClip(blob);
+        const item = await saveClip(blob, { preset: shot.camera || preset, model: route.capability, mode: "freeai",
+          type: "video", ext: "mp4", prompt: shot.video_prompt, route: { ...route, engine: "pollinations", agent: true } });
+        return { item, judge, poster };
+      } catch {}
+    }
+    const ordered = route.order.map((id) => HF_SPACES.find((x) => x.id === id)).filter(Boolean)
+      .filter((sp) => !circuitOpen(sp.id));
+    const errors = [];
+    for (const space of ordered) {
+      try {
+        setAgentBusy(`${label}: filming (${route.capability})...`);
+        const url = await gradioRun(space, [fullPrompt, shot.duration || 4, aspect], imageBlob, hfToken.trim(),
+          (s) => setAgentBusy(`${label}: ${s}`));
+        const vr = await fetch(url); if (!vr.ok) throw new Error("clip download failed");
+        const blob = await vr.blob();
+        gatewayRecord(space.id, true);
+        setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: "judging" } }));
+        const judge = await judgeClip(blob);
+        const item = await saveClip(blob, { preset: shot.camera || preset, model: route.capability, mode: "freeai",
+          type: "video", ext: "mp4", prompt: shot.video_prompt, route: { ...route, engine: space.id, agent: true } });
+        return { item, judge, poster };
+      } catch (e) {
+        gatewayRecord(space.id, false); errors.push(e.message);
+        if (/quota|rejected/i.test(e.message)) break; // never cascade-burn quota
+      }
+    }
+    throw new Error(errors.join(" ") || "studio busy");
+  }
+  async function runAgent() {
+    if (!agentPlan || !agentApproved) { setError("Approve the plan first, then Run agent."); return; }
+    setError(""); setNotice(""); setAgentPack(null);
+    const done = [];
+    for (let i = 0; i < agentPlan.shots.length; i++) {
+      const shot = agentPlan.shots[i];
+      try {
+        let { item, judge, poster } = await generateShot(shot, i);
+        if (judge && judge.motion < 18) { // judge gate: near-static, reroll once
+          setNotice(`Shot ${i + 1} judged near-static (${judge.motion}/100). Rerolling once with stronger motion.`);
+          const stronger = { ...shot, video_prompt: shot.video_prompt + " Strong continuous physical motion throughout, subject clearly moving in every second, environment reacting." };
+          ({ item, judge, poster } = await generateShot(stronger, i, true));
+        }
+        done.push({ shot, item, judge, poster });
+        setShotState((st) => ({ ...st, [i]: { status: "done", judge: judge?.motion, url: item.url, posterUrl: poster.url } }));
+      } catch (e) {
+        setShotState((st) => ({ ...st, [i]: { ...st[idx0(i)], status: "failed" } }));
+        setError(/quota|rejected|used up/i.test(e.message)
+          ? `Studio at capacity on shot ${i + 1}. Finished shots are in your library, run again later to complete the pack.`
+          : `Shot ${i + 1} hit a snag. Finished shots are saved, try Run agent again.`);
+        break;
+      }
+    }
+    setAgentBusy("");
+    if (done.length) {
+      setSceneIds(done.map((d) => d.item.id));
+      setAgentPack({ plan: agentPlan, done, at: Date.now() });
+      setNotice(`Content pack ready: ${done.length} clips with posters, caption, hashtags, seed comment and checklist. Stitch them in Library or download the pack.`);
+    }
+  }
+  const idx0 = (i) => i;
+  function crc32Bytes(bytes) {
+    let table = crc32Bytes.table;
+    if (!table) { table = crc32Bytes.table = Array.from({ length: 256 }, (_, n) => {
+      let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }); }
+    let c = 0xffffffff;
+    for (const b of bytes) c = table[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  async function downloadAgentPack() {
+    if (!agentPack) return;
+    const enc = new TextEncoder();
+    const files = [];
+    const plan = agentPack.plan;
+    files.push(["caption.txt", enc.encode(`${plan.caption}\n\n${(plan.hashtags || []).join(" ")}\n`)]);
+    files.push(["seed-comment.txt", enc.encode(plan.seedComment || "")]);
+    files.push(["posting-checklist.txt", enc.encode((plan.checklist || []).map((c) => `[ ] ${c}`).join("\n"))]);
+    files.push(["plan.json", enc.encode(JSON.stringify(plan, null, 2))]);
+    for (let i = 0; i < agentPack.done.length; i++) {
+      const d = agentPack.done[i];
+      files.push([`shot-${i + 1}.mp4`, new Uint8Array(await d.item.blob.arrayBuffer())]);
+      if (d.poster?.blob) files.push([`shot-${i + 1}-poster.jpg`, new Uint8Array(await d.poster.blob.arrayBuffer())]);
+    }
+    // Store-only ZIP (no compression), built in browser.
+    const chunks = []; const central = []; let offset = 0;
+    const u16 = (n) => new Uint8Array([n & 255, (n >> 8) & 255]);
+    const u32 = (n) => new Uint8Array([n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255]);
+    for (const [name, data] of files) {
+      const nameB = enc.encode(name); const crc = crc32Bytes(data);
+      const local = [u32(0x04034b50), u16(20), u16(0x0800), u16(0), u16(0), u16(0), u32(crc),
+        u32(data.length), u32(data.length), u16(nameB.length), u16(0), nameB, data];
+      const localLen = local.reduce((a, c) => a + c.length, 0);
+      chunks.push(...local);
+      central.push(u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(0), u16(0), u16(0), u32(crc),
+        u32(data.length), u32(data.length), u16(nameB.length), u16(0), u16(0), u16(0), u16(0),
+        u32(0), u32(offset), nameB);
+      offset += localLen;
+    }
+    const centralLen = central.reduce((a, c) => a + c.length, 0);
+    chunks.push(...central, u32(0x06054b50), u16(0), u16(0), u16(files.length), u16(files.length),
+      u32(centralLen), u32(offset), u16(0));
+    const blob = new Blob(chunks, { type: "application/zip" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "vima-content-pack.zip"; a.click();
+  }
+
   const genAction = mode === "freeai" ? generateFreeAI : copyWanPrompt;
   const genLabel = busy || (mode === "freeai" ? "Generate: Vima directs"
     : mode === "wangp" ? "Copy for local GPU" : "Copy + open overflow");
@@ -1348,12 +1637,12 @@ User idea: ${text}`;
       {view === "landing" && (<>
       {/* ===== Vima landing ===== */}
       <header className="vnav">
-        <a className="vlogo" href="#top">vima<i>.</i></a>
+        <a className="vlogo" href="#top">v<span className="vi">ı</span>ma</a>
         <nav className="vlinks">
-          <a href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}}>Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();openApp("library");}}>Assets</a>
+          <a href="#" onClick={(e)=>{e.preventDefault();openApp("generate");}}>Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();openApp("library");}}>Assets</a>
         </nav>
         <div className="vnavright">
-          {user ? <button className="vsignin" onClick={() => openApp("flow")}>{(user.email||"Studio").split("@")[0]}</button> : <button className="vsignin" onClick={() => setAuthOpen(true)}>Sign in</button>}
+          {user ? <button className="vsignin" onClick={() => openApp("generate")}>{(user.email||"Studio").split("@")[0]}</button> : <button className="vsignin" onClick={() => setAuthOpen(true)}>Sign in</button>}
           <a className="vcircle" href="#" onClick={(e)=>{e.preventDefault();openApp("library");}} aria-label="Your library"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-5.5 8-5.5s6.5 1.5 8 5.5"/></svg></a>
         </div>
       </header>
@@ -1371,9 +1660,8 @@ User idea: ${text}`;
           <p className="vherosub">Seedance class physics. Astra and Opus brains. We pick the top model for your shot, so you don't have to.</p>
           <p className="vtrust">Free to start · No card · No model menus · Judged takes</p>
           <div className="vctarow">
-            <button className="vbtn" onClick={() => openApp("flow")}>Direct my shot →</button>
+            <button className="vbtn" onClick={() => openApp("generate")}>Direct my shot →</button>
             <a className="vbtn dark" href="#pricing">See plans</a>
-            <button className="vpause" aria-label="Next take" onClick={() => setHeroIdx((heroIdx + 1) % 5)}>❚❚</button>
           </div>
         </div>
         <div className="vrail">
@@ -1426,7 +1714,7 @@ User idea: ${text}`;
           {[["GPT-6.3 Astra","/hero/astronaut.jpg","ASTRA","6.3","Hears and sees your reference."],
             ["Claude Opus 5.6","/hero/tokyo.jpg","OPUS","5.6","Plans the hardest shots."],
             ["Gemini 4 Neon","/hero/concert.jpg","NEON","4","Fast everyday directing."]].map(([nm, img, giant, num, cap]) => (
-            <a key={nm} className="vmodelcard vbraincard" href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}}>
+            <a key={nm} className="vmodelcard vbraincard" href="#" onClick={(e)=>{e.preventDefault();openApp("generate");}}>
               <img src={img} alt="" />
               <span className="vmodelgiant">{giant}<i>{num}</i></span>
               <div className="vmodelbody"><h3>{nm}</h3><p>{cap}</p><span className="vbrainchip">Pro: your key or credits</span></div>
@@ -1446,7 +1734,7 @@ User idea: ${text}`;
             ["Longtake","/hero/chef.jpg","One frame, unfolding."],
             ["Recast","/hero/forest.jpg","Swap subject, keep motion."],
             ["Vima-1","/hero/desert.jpg","Our model, in training."]].map(([nm, img, cap]) => (
-            <a key={nm} className="vshotcard" href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}}>
+            <a key={nm} className="vshotcard" href="#" onClick={(e)=>{e.preventDefault();openApp("generate");}}>
               <img src={img} alt="" />
               <div className="vshotmeta"><h3>{nm}</h3><p>{cap}</p><span>Routed for you</span></div>
             </a>
@@ -1464,11 +1752,11 @@ User idea: ${text}`;
                 : <img src={i.url || i.img} alt="" />}
               <span className="vrank">#{idx + 1}</span>
               <div className="vtrendmeta"><b>{i.cat || "Made"}</b><span>{(i.model || "Showcase").toUpperCase()}{i.judge ? ` · JUDGE ${i.judge}` : ""}</span></div>
-              {i.prompt && <button className="vrecreate" onClick={() => { setPrompt(i.prompt); openApp("flow"); }}>Recreate</button>}
+              {i.prompt && <button className="vrecreate" onClick={() => { setPrompt(i.prompt); openApp("generate"); }}>Recreate</button>}
             </div>
           ))}
         </div>
-        <div className="vcenter"><button className="vbtn dark" onClick={() => openApp("library")}>Your library</button><button className="vbtn" onClick={() => openApp("flow")}>Make yours free →</button></div>
+        <div className="vcenter"><button className="vbtn dark" onClick={() => openApp("library")}>Your library</button><button className="vbtn" onClick={() => openApp("generate")}>Make yours free →</button></div>
       </section>
 
       <section className="vsec" id="pricing">
@@ -1485,7 +1773,7 @@ User idea: ${text}`;
               <h3>{t}</h3><b>{price}<small>{price === "$0" ? "/forever" : "/mo"}</small></b>
               <span>{credits}</span><p>{d}</p>
               {t === "Free"
-                ? <button className="vbtn dark" onClick={() => openApp("flow")}>Start free →</button>
+                ? <button className="vbtn dark" onClick={() => openApp("generate")}>Start free →</button>
                 : <button className={hot ? "vbtn" : "vbtn dark"} onClick={() => joinWaitlist(t)}>{waitPlan === t ? "On the waitlist ✓" : "Join waitlist"}</button>}
             </div>
           ))}
@@ -1509,12 +1797,12 @@ User idea: ${text}`;
 
       <section className="vsec vfinal">
         <h2>One prompt in. <span>A finished take out.</span></h2>
-        <button className="vbtn" onClick={() => openApp("flow")}>Direct my shot →</button>
+        <button className="vbtn" onClick={() => openApp("generate")}>Direct my shot →</button>
       </section>
 
       <footer className="vfoot">
-        <a className="vlogo" href="#top">vima<i>.</i></a>
-        <nav><a href="#" onClick={(e)=>{e.preventDefault();openApp("flow");}}>Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();openApp("library");}}>Assets</a><a href="#pricing">Pricing</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+        <a className="vlogo" href="#top">v<span className="vi">ı</span>ma</a>
+        <nav><a href="#" onClick={(e)=>{e.preventDefault();openApp("generate");}}>Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();openApp("library");}}>Assets</a><a href="#pricing">Pricing</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
         <div className="vfootrow"><span>© 2026 vima</span><span className="vlang">EN · Free</span></div>
       </footer>
 
@@ -1523,9 +1811,9 @@ User idea: ${text}`;
       {view === "app" && (<>
       {/* ===== Vima dashboard, reference layout in purple ===== */}
       <header className="vnav">
-        <a className="vlogo" href="#top" onClick={(e)=>{e.preventDefault();goLanding();}}>vima<i>.</i></a>
+        <a className="vlogo" href="#top" onClick={(e)=>{e.preventDefault();goLanding();}}>v<span className="vi">ı</span>ma</a>
         <nav className="vlinks">
-          <a href="#" onClick={(e)=>{e.preventDefault();setTab("flow");}}>Studio</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("generate");}}>Tools</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("home");}}>Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("library");}}>Assets</a>
+          <a href="#" onClick={(e)=>{e.preventDefault();setTab("generate");}}>Studio</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("generate");}}>Tools</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("generate");}}>Moodboards</a><a href="#" onClick={(e)=>{e.preventDefault();setTab("library");}}>Assets</a>
         </nav>
         <div className="vnavright">
           {user ? <button className="vsignin" onClick={signOut}>{(user.email||"Studio").split("@")[0]}</button> : <button className="vsignin" onClick={() => setAuthOpen(true)}>Sign in</button>}
@@ -1535,10 +1823,10 @@ User idea: ${text}`;
       <div className="dash">
         <div className="dashtop">
           <nav className="dashtabs">
-            {[["home","Home"],["generate","Generate"],["flow","Flow"],["library","Library"]].map(([id,nm])=>(
+            {[["generate","Canvas"],["library","Library"]].map(([id,nm])=>(
               <button key={id} className={tab===id?"on":""} onClick={()=>setTab(id)}>{nm}</button>))}
           </nav>
-          <span className="dashtopbtns"><button className="dchip" onClick={() => setBackstageOpen(true)}>Backstage</button><button className="vbtn small" disabled={!!busy} onClick={genAction}>{busy ? stage || "Working" : "Generate"} →</button></span>
+          <span className="dashtopbtns"><button className={`dchip ${agentOpen?"on":""}`} onClick={() => { setTab("generate"); setAgentOpen(!agentOpen); }}>Vima Agent</button><button className="dchip" onClick={() => setBackstageOpen(true)}>Backstage</button><button className="vbtn small" disabled={!!busy} onClick={genAction}>{busy ? stage || "Working" : "Generate"} →</button></span>
         </div>
         <div className="dashgrid">
           <aside className="dashrail">
@@ -1547,6 +1835,7 @@ User idea: ${text}`;
             {[["prompt","Prompt"],["reference","Reference image"],["character","Character"],["emotion","Emotion"],["audio","Audio / Voice"],["camera","Camera"],["director","Director"],["format","Format"],["preview","Live preview"]].map(([id,nm])=>(
               <button key={id} className={`dashasset ${selNode===id?"on":""}`} onClick={()=>focusNode(id)}>▸ {nm}<span>{selNode===id?"Selected":"Go"}</span></button>))}
             <p className="dashlabel">Assets</p>
+            <button className={`dashasset ${agentOpen?"on":""}`} onClick={()=>{setTab("generate");setAgentOpen(true);}}>▸ Vima Agent<span>{activePack.name}</span></button>
             <button className="dashasset" onClick={()=>setTab("library")}>▸ My takes <span>{library.length}</span></button>
             <button className="dashasset" onClick={()=>{setTab("library");}}>▸ Scenebuilder <span>{sceneIds.length}</span></button>
             <p className="dashlabel">Characters</p>
@@ -1564,11 +1853,114 @@ User idea: ${text}`;
             <button className="dashasset" onClick={() => setBackstageOpen(true)}>Backstage keys<span>Open</span></button>
           </aside>
 
-          {tab === "library" ? (
+          {tab === "generate" && agentOpen ? (
+          <section className="vlibwrap vagent">
+            <div className="dpanel" style={{marginTop:0}}>
+              <div className="dhead"><h2>Vima Agent</h2><span>Describe the outcome. Vima plans, films, judges, captions.</span></div>
+              <p className="dsmall">Same operator playbook Pulse uses: reference study, shot plan, prompt craft, judge gates, reroll weak takes, assemble, caption, export pack. Free brains and engines by default. Pro brains only with your key or credits. Posting stays yours: you get the finished pack plus checklist.</p>
+              <div className="vnode" style={{position:"relative",left:0,top:0,width:"100%"}}>
+                {nodeHead("director", "Brain status", brainStatus ? (brainStatus.serverBrain ? "server connected" : "free route") : "checking")}
+                <p className="dsmall">Server brains: {brainStatus ? (brainStatus.brains?.length ? brainStatus.brains.join(", ") : "none configured, free brain route active") : "checking..."}</p>
+                <p className="dsmall">Your browser keys: {[anthropicKey && "Claude", openaiKey && "Astra", geminiKey && "Gemini", groqKey && "Groq"].filter(Boolean).join(", ") || "none yet"}</p>
+                <p className="dsmall">Recommended free brain: Gemini AI Studio key, no card, 2 minutes at aistudio.google.com/apikey, paste in Backstage. Groq free key also works at console.groq.com/keys. Claude and Astra are pro, your key or credits.</p>
+                <div className="drow">
+                  <button className="dchip on" onClick={testBrain}>Test brain live</button>
+                  <a className="dchip" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Get free Gemini key</a>
+                  <a className="dchip" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">Get free Groq key</a>
+                  <button className="dchip" onClick={() => setBackstageOpen(true)}>Paste key in Backstage</button>
+                </div>
+                {brainTest && <p className="dsmall">{brainTest}</p>}
+              </div>
+              <div className="drow" style={{flexWrap:"wrap"}}>
+                {packs.map((pk) => (
+                  <button key={pk.id} className={`dchip ${packId===pk.id?"on":""}`}
+                    onClick={() => { setPackId(pk.id); setAgentBrief(pk.briefHint); setAgentPlan(null); setAgentApproved(false); }}>
+                    {pk.name}</button>))}
+                <button className="dchip" onClick={() => setPackEditOpen(!packEditOpen)}>{packEditOpen ? "Close knowledge" : "Edit knowledge"}</button>
+              </div>
+              <p className="dsmall">{activePack.tag}</p>
+              {packEditOpen && <>
+                <textarea className="vtext" rows={10} value={activePack.knowledge}
+                  onChange={(e) => savePacks(packs.map((x) => x.id === packId ? { ...x, knowledge: e.target.value } : x))} />
+                <div className="drow">
+                  <button className="dchip" onClick={() => savePacks(SEED_PACKS)}>Reset all packs</button>
+                  <span className="dsmall">Saved in this browser. The agent reads this before planning.</span>
+                </div>
+              </>}
+              <label className="vspec"><span>Brief, plain words</span>
+                <textarea className="vtext" rows={3} value={agentBrief} onChange={(e) => setAgentBrief(e.target.value)}
+                  placeholder="e.g. Winter Pike Place reel, dreamy snow, end on a follower home" /></label>
+              <div className="drow">
+                <div className="dseg">{Object.keys(SIZES).map((a) => (
+                  <button key={a} className={aspect === a ? "on" : ""} onClick={() => setAspect(a)}>{a}</button>))}</div>
+                <button className="dgenerate" style={{flex:1}} disabled={!!agentBusy} onClick={planAgent}>
+                  {agentBusy && !agentPlan ? agentBusy : "Plan with Vima Agent"} →</button>
+              </div>
+              {agentBusy && agentPlan && <p className="dsmall">{agentBusy}</p>}
+              {agentPlan && <>
+                <div className="vnode vagentplan" style={{position:"relative",left:0,top:0,width:"100%"}}>
+                  {nodeHead("preview", "Plan node", agentPlan.brain)}
+                  <input className="dinput" type="text" value={agentPlan.title}
+                    onChange={(e) => setAgentPlan({ ...agentPlan, title: e.target.value })} />
+                  <label className="vspec"><span>Hook</span>
+                    <input className="dinput" type="text" value={agentPlan.hook || ""}
+                      onChange={(e) => setAgentPlan({ ...agentPlan, hook: e.target.value })} /></label>
+                </div>
+                <div className="vagent shots">
+                  {agentPlan.shots.map((shot, i) => (
+                    <div key={i} className="vnode vagentshot" style={{position:"relative",left:0,top:0,width:"100%"}}>
+                      {nodeHead("preview", `Shot ${i + 1}: ${shot.label || ""}`, shotState[i]?.status || "planned")}
+                      {shotState[i]?.url
+                        ? <video className="vprevmedia" src={shotState[i].url} controls playsInline muted loop />
+                        : shotState[i]?.posterUrl ? <img className="vprevmedia" src={shotState[i].posterUrl} alt="Shot poster" /> : null}
+                      <textarea className="vtext" rows={3} value={shot.video_prompt}
+                        onChange={(e) => setAgentPlan({ ...agentPlan, shots: agentPlan.shots.map((x, j) => j === i ? { ...x, video_prompt: e.target.value } : x) })} />
+                      <div className="drow">
+                        <span className="dchip">{shot.camera}</span><span className="dchip">{shot.emotion}</span>
+                        <span className="dchip">{shot.duration || 4}s</span>
+                        {shotState[i]?.judge != null && <span className="dchip on">Judge {shotState[i].judge}/100</span>}
+                      </div>
+                      <p className="dsmall">Audio: {shot.audio}</p>
+                    </div>))}
+                </div>
+                <label className="vspec"><span>Caption</span>
+                  <textarea className="vtext" rows={3} value={agentPlan.caption}
+                    onChange={(e) => setAgentPlan({ ...agentPlan, caption: e.target.value })} /></label>
+                <label className="vspec"><span>Hashtags</span>
+                  <input className="dinput" type="text" value={(agentPlan.hashtags || []).join(" ")}
+                    onChange={(e) => setAgentPlan({ ...agentPlan, hashtags: e.target.value.split(/\s+/).filter(Boolean) })} /></label>
+                <label className="vspec"><span>Seed comment</span>
+                  <input className="dinput" type="text" value={agentPlan.seedComment || ""}
+                    onChange={(e) => setAgentPlan({ ...agentPlan, seedComment: e.target.value })} /></label>
+                <div className="drow">
+                  <button className={`dchip ${agentApproved?"on":""}`} onClick={() => setAgentApproved(!agentApproved)}>
+                    {agentApproved ? "Plan approved" : "Approve plan"}</button>
+                  <button className="dgenerate" style={{flex:1}} disabled={!agentApproved || !!agentBusy} onClick={runAgent}>
+                    {agentBusy ? agentBusy : "Run agent: film every shot"} →</button>
+                </div>
+                <p className="dsmall">Approve gate: nothing generates until you approve. Judge rerolls a near-static shot once. Quality depends on the engines routed that day.</p>
+              </>}
+              {agentPack && <div className="vnode vagentplan" style={{position:"relative",left:0,top:0,width:"100%"}}>
+                {nodeHead("preview", "Content pack", `${agentPack.done.length} clips`)}
+                <p className="dsmall">{agentPack.plan.caption}</p>
+                <p className="dsmall">{(agentPack.plan.hashtags || []).join(" ")}</p>
+                <p className="dsmall">Seed comment: {agentPack.plan.seedComment}</p>
+                {(agentPack.plan.checklist || []).map((c) => <p key={c} className="dsmall">[ ] {c}</p>)}
+                <div className="drow">
+                  <button className="dchip on" onClick={downloadAgentPack}>Download pack (.zip)</button>
+                  <button className="dchip" disabled={!!busy || sceneIds.length < 2} onClick={stitchScene}>Stitch reel ({sceneIds.length})</button>
+                  <button className="dchip" onClick={() => setTab("library")}>Open library</button>
+                  <button className="dchip" onClick={() => navigator.clipboard?.writeText(`${agentPack.plan.caption}\n\n${(agentPack.plan.hashtags||[]).join(" ")}`)}>Copy caption</button>
+                </div>
+                <p className="dsmall">Instagram posting is not automated. Export pack plus checklist is the handoff, same as Pulse gives you.</p>
+              </div>}
+            </div>
+          </section>
+          ) : tab === "library" ? (
           <section className="vlibwrap">
             <div className="dpanel" style={{marginTop:0}}>
               <div className="dhead"><h2>Library</h2><span>{library.length ? `${library.length} takes, everything editable` : "Your generations land here"}</span>
-                <button className="dchip on" onClick={() => setTab("flow")}>New take</button></div>
+                <button className="dchip on" onClick={() => setTab("generate")}>New take</button></div>
               {library.length === 0
                 ? <div className="dempty">No generations yet. Describe a shot on the canvas and hit Generate.</div>
                 : <div className="dlib">
@@ -1869,23 +2261,23 @@ User idea: ${text}`;
 
       </>)}
 
-      <nav className="vdock" aria-label="Main">
+      {view === "landing" && <nav className="vdock" aria-label="Main">
         <button className={view==="landing"?"on":""} onClick={goLanding}>
           <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-6v-6h-4v6H4z"/></svg><span>Home</span></button>
         <button className={view==="app"&&tab==="generate"?"on":""} onClick={()=>openApp("generate")}>
           <svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg><span>Presets</span></button>
-        <button className="vdockcenter" aria-label="Create" onClick={()=>openApp("flow")}>
+        <button className="vdockcenter" aria-label="Create" onClick={()=>openApp("generate")}>
           <svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM3 10l2-5 16 3-1 4M7 6l3 4M12 7l3 3.6M17 8l3 3"/></svg></button>
         <button className={view==="app"&&tab==="library"?"on":""} onClick={()=>openApp("library")}>
           <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-9-9c-1.2-2.8.5-6 3.5-6C9 5 12 8 12 8s3-3 5.5-3c3 0 4.7 3.2 3.5 6-2 4.5-9 9-9 9z"/></svg><span>Library</span></button>
-        <button className={view==="app"&&tab==="flow"?"on":""} onClick={()=>openApp("flow")}>
+        <button className={view==="app"&&tab==="generate"?"on":""} onClick={()=>openApp("generate")}>
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/></svg><span>Scene</span></button>
-      </nav>
+      </nav>}
       {authOpen && (
         <div className="authback" onClick={()=>setAuthOpen(false)}>
           <div className="authcard" onClick={(e)=>e.stopPropagation()}>
             <button className="authx" aria-label="Close" onClick={()=>setAuthOpen(false)}>×</button>
-            <p className="vlogo">vima<i>.</i></p>
+            <p className="vlogo">v<span className="vi">ı</span>ma</p>
             <h2>{authMode==="in"?"Welcome back":"Create your studio"}</h2>
             <p className="small">One prompt. Every top model. We pick, you create.</p>
             <button className="vbtn authgoogle" onClick={signInGoogle}>Continue with Google</button>
@@ -1896,12 +2288,12 @@ User idea: ${text}`;
             <button className="authswitch" onClick={()=>setAuthMode(authMode==="in"?"up":"in")}>
               {authMode==="in"?"New here? Create account":"Already have an account? Sign in"}</button>
             {authMsg && <p className="authmsg">{authMsg}</p>}
-            <button className="authswitch" onClick={()=>{setAuthOpen(false);openApp("flow");}}>Enter studio without account</button>
+            <button className="authswitch" onClick={()=>{setAuthOpen(false);openApp("generate");}}>Enter studio without account</button>
           </div>
         </div>
       )}
       {view === "landing" && <footer className="foot">
-        vima. One studio, every model, zero searching. Describe it. Vima directs.
+        vima: one studio, every model, zero searching. Describe it. Vima directs.
         Share → Add to Home Screen to run it like an app. <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
       </footer>}
     </main>

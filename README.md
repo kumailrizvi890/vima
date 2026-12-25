@@ -60,3 +60,27 @@ batch toy, not a backend for the web app.
 
 ## Generated work pipeline
 Gallery reads public/work/work.json first. Each judge approved generation: save clip or poster to public/work/, add item {id, kind: "video"|"image", src: "/work/file.mp4", poster: "/work/file.jpg", prompt, judge, cat}. It appears first labeled Made with Vima and pushes one Showcase stock slot out. Stock posters in public/hero/ are Pexels free license, sources in public/hero/SOURCES.md.
+
+## Vima Agent: creative operator
+Canvas tab, Vima Agent button. Plain outcome in, finished content pack out:
+plan (hook, shots, camera, emotion, audio, caption, hashtags, seed comment,
+checklist), approve gate, generate each shot through the router, judge score,
+reroll near-static shots once, stitch in Library, download pack as zip.
+Knowledge packs (app/agent-packs.js, editable in app, localStorage):
+Creative Operator (any user), Seattle Page (primary example, @sea_ai_ playbook),
+Product Launch, UGC Ad, Music Visual. Instagram posting is not automated:
+export pack plus checklist is the handoff.
+
+### Brains, connected honestly
+Brain status node in Agent shows server brains, your browser keys, and a live
+test button with the real response. No fake connected claims.
+Order: server env keys, your browser keys, free Pollinations brain, local
+playbook planner.
+- Server (Vercel env, never exposed): ANTHROPIC_API_KEY, OPENAI_API_KEY,
+  GEMINI_API_KEY, GROQ_API_KEY. Routes: /api/agent (plan), /api/brain (director).
+- Recommended free brain: Gemini AI Studio key, no card, aistudio.google.com/apikey,
+  paste in Backstage. Groq free key: console.groq.com/keys.
+- Pro brains: Claude (console.anthropic.com) and GPT-6.3 Astra
+  (platform.openai.com/api-keys), your key or credits, never billed silently.
+- Free Pollinations brain is rate limited per network and can be exhausted;
+  when it is, Agent says so and plans from the local playbook instead.

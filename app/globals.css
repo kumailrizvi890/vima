@@ -807,3 +807,12 @@ html,body{overflow-x:hidden}
 }
 @media(max-width:820px){.vcanvas{height:calc(100dvh - 235px);min-height:500px}}
 @media(max-width:820px){.dashtop{flex-wrap:wrap}.dashtabs{order:2;width:100%}.dashtopbtns{margin-left:auto}}
+
+/* Vima Agent */
+.vagent .dpanel{display:flex;flex-direction:column;gap:12px}
+.vagentplan,.vagentshot{margin:4px 0}
+.vagent.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.vagentshot .vprevmedia{width:100%;border-radius:12px;aspect-ratio:9/12;object-fit:cover}
+@media(max-width:820px){.vagent.shots{grid-template-columns:1fr}}
+.vlogo .vi{position:relative;display:inline-block}
+.vlogo .vi::after{content:"";position:absolute;left:50%;top:.08em;transform:translateX(-50%);width:.16em;height:.16em;border-radius:50%;background:#7c5cff;box-shadow:0 0 8px rgba(124,92,255,.8)}
