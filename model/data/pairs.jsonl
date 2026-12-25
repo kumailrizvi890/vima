@@ -1,0 +1,24 @@
+{"id": 0, "prompt": "kid eating food dramatically, big reactions, cinematic close-up", "category": "action", "video": "clips/00.mp4", "judge_min": 45}
+{"id": 1, "prompt": "red robot kid runs through rainy Seattle Pike Place at night, slips, gets up laughing", "category": "seattle", "video": "clips/01.mp4", "judge_min": 45}
+{"id": 2, "prompt": "neon Tokyo street in rain, camera dolly in, reflections", "category": "city", "video": "clips/02.mp4", "judge_min": 45}
+{"id": 3, "prompt": "surfer rides a huge wave at sunset, aerial pullback", "category": "sport", "video": "clips/03.mp4", "judge_min": 45}
+{"id": 4, "prompt": "astronaut walks on a planet, dust rising, slow orbit", "category": "space", "video": "clips/04.mp4", "judge_min": 45}
+{"id": 5, "prompt": "skateboarder lands a trick in a park, handheld follow", "category": "sport", "video": "clips/05.mp4", "judge_min": 45}
+{"id": 6, "prompt": "coffee shop window, steam rising, people passing, static shot", "category": "life", "video": "clips/06.mp4", "judge_min": 45}
+{"id": 7, "prompt": "sports car drifts around a corner, FPV dive", "category": "action", "video": "clips/07.mp4", "judge_min": 45}
+{"id": 8, "prompt": "snowy mountain village, smoke from chimneys, crane up", "category": "nature", "video": "clips/08.mp4", "judge_min": 45}
+{"id": 9, "prompt": "forest waterfall morning mist, slow push in", "category": "nature", "video": "clips/09.mp4", "judge_min": 45}
+{"id": 10, "prompt": "concert stage lights, crowd hands up, crash zoom", "category": "life", "video": "clips/10.mp4", "judge_min": 45}
+{"id": 11, "prompt": "market street crowd, handheld walking through", "category": "life", "video": "clips/11.mp4", "judge_min": 45}
+{"id": 12, "prompt": "Seattle skyline dusk, fireworks over Space Needle, orbit", "category": "seattle", "video": "clips/12.mp4", "judge_min": 45}
+{"id": 13, "prompt": "tropical beach sunset waves, aerial pullback", "category": "nature", "video": "clips/13.mp4", "judge_min": 45}
+{"id": 14, "prompt": "desert dunes golden hour, wind patterns, arc shot", "category": "nature", "video": "clips/14.mp4", "judge_min": 45}
+{"id": 15, "prompt": "old town alley lanterns, dolly in", "category": "city", "video": "clips/15.mp4", "judge_min": 45}
+{"id": 16, "prompt": "lake cabin sunrise, fog, locked off", "category": "nature", "video": "clips/16.mp4", "judge_min": 45}
+{"id": 17, "prompt": "chef tosses pan flames, dramatic close-up", "category": "food", "video": "clips/17.mp4", "judge_min": 45}
+{"id": 18, "prompt": "kid blows birthday candles, family cheering", "category": "life", "video": "clips/18.mp4", "judge_min": 45}
+{"id": 19, "prompt": "dog runs through autumn leaves slow motion", "category": "life", "video": "clips/19.mp4", "judge_min": 45}
+{"id": 20, "prompt": "train crosses bridge over river, aerial", "category": "city", "video": "clips/20.mp4", "judge_min": 45}
+{"id": 21, "prompt": "dancer spins in studio light beams, orbit", "category": "life", "video": "clips/21.mp4", "judge_min": 45}
+{"id": 22, "prompt": "rain drops on window city bokeh, static", "category": "city", "video": "clips/22.mp4", "judge_min": 45}
+{"id": 23, "prompt": "hero character turns to camera, wind, dramatic dolly zoom", "category": "action", "video": "clips/23.mp4", "judge_min": 45}
