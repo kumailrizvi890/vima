@@ -143,3 +143,28 @@ input:focus,select:focus,textarea:focus{border-color:rgba(225,29,72,.6)!importan
 .tabbar a.on{color:#fff}
 .tabbar .fab{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;font-size:24px;margin-top:-26px;
  background:linear-gradient(145deg,#fb7185,#991b1b);box-shadow:0 16px 36px rgba(225,29,72,.55),inset 0 1px 0 rgba(255,255,255,.5)}
+
+/* Reference button system: flat solid pills, no glass gradients */
+.generate,.startbtn,.chip.red.on,.tabbar .fab{
+ background:#7c3aed!important;box-shadow:none!important;color:#fff!important;border:0!important}
+.generate:active,.startbtn:active{background:#6d28d9!important}
+.modes button,.attach,.chip,.brainchip,.modelchip,.limit,.quick span,.presetcard{
+ background:#17171c!important;border:1px solid #232329!important;box-shadow:none!important;backdrop-filter:none!important}
+.modes button.on,.seg button.on,.chip.on{
+ background:#fff!important;color:#111!important;border-color:#fff!important;box-shadow:none!important}
+.seg{background:#17171c!important;border:1px solid #232329!important}
+.seg button{color:#9c9ca6}
+.brainchip.on{background:#2a1b4d!important;border-color:#7c3aed!important;color:#c4b5fd!important}
+.attach.suggest{border-color:#7c3aed!important;color:#c4b5fd!important}
+.pro{border-color:#7c3aed;color:#a78bfa}
+.presetcard.on{border-color:#7c3aed!important;background:#1d1433!important;box-shadow:none!important}
+.limit.on{border-color:#7c3aed!important;background:#1d1433!important}
+.dl{background:#7c3aed;color:#fff}
+.avatar{background:#7c3aed;box-shadow:none}
+.logo{background:#7c3aed;box-shadow:none}
+.herocard{background:#141419;border:1px solid #232329;box-shadow:none;backdrop-filter:none}
+.composer,.panel,.stagewrap,.gcard,.empty{background:#101014;border:1px solid #1f1f26;box-shadow:none;backdrop-filter:none}
+body{background:#08080a}
+input:focus,select:focus,textarea:focus{border-color:#7c3aed!important;box-shadow:0 0 0 3px rgba(124,58,237,.22)}
+.progress i{background:#7c3aed}
+.tabbar{background:rgba(14,14,18,.92);box-shadow:0 18px 44px rgba(0,0,0,.6)}
