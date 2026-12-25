@@ -914,295 +914,273 @@ User idea: ${text}`;
     if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: "MotionField clip" }).catch(() => {});
   }
 
+  const genAction = mode === "freeai" ? generateFreeAI : mode === "free" ? generateFree
+    : mode === "wangp" || mode === "flow" ? copyWanPrompt : generateAI;
+  const genLabel = busy || (mode === "freeai" ? "Generate · $0" : mode === "free" ? `Generate · ${duration}s`
+    : mode === "wangp" ? "Copy for WanGP" : mode === "flow" ? "Copy + open Flow"
+    : `Generate · ${cost > 0 ? "$" + cost.toFixed(2) : "free try"}`);
+  const ENGINES = [
+    ["freeai", "💎 Free AI Video", "Wan 2.2 → Hunyuan → LTX", "5 GPU-min/day"],
+    ["free", "⚡ Instant", "On this phone", "Unlimited"],
+    ["flow", "🌊 Google Flow", "Veo Lite", "50 credits/day"],
+    ["wangp", "🖥️ WanGP", "Wan / MiniMax H3", "Unlimited · NVIDIA"],
+    ["ai", "✨ Paid AI", "HappyWan / H3", "~25¢/clip"],
+  ];
+  const routerSuggestion = routeShot(prompt);
+
   return (
-    <main className="wrap">
-      <div className="top">
-        <div className="logo">◎</div>
-        <div><h1>MotionField</h1><p>Prompt → AI image → AI video. Every free model, one studio.</p></div>
-        <span className="pill">💎 Free AI on</span>
+    <main className="app">
+      <header className="nav">
+        <div className="brand"><span className="logo">◎</span> MotionField</div>
+        <nav className="navtabs">
+          <a href="#create" className="on">Video</a><a href="#presets">Presets</a>
+          <a href="#gallery">Library</a><a href="#scene">Scene</a>
+        </nav>
+        <span className="pill">💎 Free AI</span>
+      </header>
+
+      <div className="hero">
+        <h1>What will you create?</h1>
+        <p>Describe it like you think it. The director brain understands, real AI models generate.</p>
       </div>
 
-      <div className="cols">
-        <div className="stage">
-          <canvas ref={canvasRef} width={W} height={H} />
-          <span className="stageTag">● LIVE PREVIEW · <b>{PRESETS.find((p) => p[0] === preset)?.[2]}</b></span>
+      {/* Composer — Flow prompt box × Higgsfield control bar */}
+      <section className="composer" id="create">
+        <div className="modes">
+          {[["text", "Text to Video"], ["frames", "Frames to Video"], ["ingredients", "Ingredients to Video"]].map(([id, nm]) => (
+            <button key={id} className={flowMode === id ? "on" : ""}
+              onClick={() => { setFlowMode(id); if (id === "text") setSourceKind("scene"); }}>{nm}</button>
+          ))}
         </div>
-
-        <div>
-          <section className="card">
-            <p className="label">1 · Create — like Flow, powered like Higgsfield</p>
-            <div className="row" style={{ marginBottom: 10 }}>
-              {[["text", "🎬 Text to Video"], ["frames", "🖼 Frames to Video"], ["ingredients", "🧩 Ingredients"]].map(([id, nm]) => (
-                <button key={id} className={`chip ${flowMode === id ? "on" : ""}`}
-                  onClick={() => { setFlowMode(id); if (id === "text") setSourceKind("scene"); }}>{nm}</button>
-              ))}
-              <button className={`chip ${enhance ? "red on" : ""}`} onClick={() => setEnhance(!enhance)}>🧠 Director brain {enhance ? "on" : "off"}</button>
-            </div>
-            <div className="row" style={{ marginBottom: 10 }}>
-              <button className={`chip ${sourceKind === "scene" ? "on" : ""}`} onClick={() => setSourceKind("scene")}>✨ Generated scene</button>
-              <label className={`chip ${sourceKind === "photo" ? "on" : ""}`} style={{ cursor: "pointer" }}>
-                📷 Upload photo
-                <input type="file" accept="image/*" hidden onChange={onPhoto} />
-              </label>
-              <button className="chip" onClick={makeAIImage} disabled={!!busy}>🤖 AI image from prompt</button>
-              <button className={`chip ${sourceKind === "idea" ? "on" : ""}`} onClick={() => setSourceKind("idea")}>💡 Title card</button>
-            </div>
-            <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Describe the shot… e.g. slow push-in on a rainy Seattle street, neon reflections" />
-            <div className="row" style={{ marginTop: 10 }}>
-              <button className="chip" onClick={() => { setSeed(Math.floor(Math.random() * 99999) + 1); if (sourceKind === "photo") setSourceKind("scene"); }}>🎲 Shuffle scene</button>
-              {["Tropical beach at sunset", "Astronaut planet in space", "Snowy mountain winter", "Desert dunes golden hour"].map((ex) => (
-                <button key={ex} className="chip" onClick={() => { setPrompt(ex); setSeed(Math.floor(Math.random() * 99999) + 1); setSourceKind("scene"); }}>{ex}</button>
-              ))}
-            </div>
-            {(() => { const r = routeShot(prompt); return r && r.preset !== preset ? (
-              <div className="row" style={{ marginTop: 10 }}>
-                <button className="chip" onClick={() => setPreset(r.preset)}>
-                  🧠 Distilled router suggests {PRESETS.find((p) => p[0] === r.preset)?.[2]} · {Math.round(r.confidence * 100)}% — tap to apply
-                </button>
-              </div>) : null; })()}
-            <div className="row" style={{ marginTop: 10 }}>
-              <button className="chip red on" disabled={!!busy} onClick={enhancePrompt}>🧠 Understand my prompt</button>
-            </div>
-            <p className="small">Write it like you think it — complex, specific, sequenced. The director brain breaks it into subject, action, setting, camera and beats, then each model gets the dialect it understands best.</p>
-            <p className="small" style={{ display: "none" }}>Prompt + camera preset is the whole recipe. Free AI Video generates an AI starting frame from your prompt, then a real AI video model animates it. Upload a photo to animate yours instead.</p>
-          </section>
-
-          {spec && (
-            <section className="card editor">
-              <p className="label">🧠 Shot spec — what the brain understood ({spec.source})</p>
-              {[["subject", "Subject"], ["action", "Action over time"], ["setting", "Setting"], ["lighting", "Lighting"], ["mood", "Mood"]].map(([k, nm]) => (
-                <div key={k} style={{ marginBottom: 8 }}>
-                  <p className="small" style={{ margin: "0 0 3px", fontWeight: 750 }}>{nm}</p>
-                  <input type="text" value={spec[k] || ""} onChange={(e) => setSpec({ ...spec, [k]: e.target.value })} />
-                </div>
-              ))}
-              <p className="small" style={{ margin: "4px 0 3px", fontWeight: 750 }}>Video prompt sent to the model</p>
-              <textarea value={spec.video_prompt || ""} onChange={(e) => setSpec({ ...spec, video_prompt: e.target.value })} />
-              {spec.shots?.length > 1 && (
-                <div style={{ marginTop: 10 }}>
-                  <p className="small" style={{ fontWeight: 750 }}>Beats ({spec.shots.length}) — generate each, then stitch in Scenebuilder</p>
-                  {spec.shots.map((s, i) => (
-                    <div className="row" key={i} style={{ marginTop: 6, alignItems: "center" }}>
-                      <span className="chip">{i + 1}. {s.beat}</span>
-                      <button className="chip" onClick={() => setSpec({ ...spec, video_prompt: s.video_prompt })}>Use this beat</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="row" style={{ marginTop: 10 }}>
-                <button className="chip" disabled={!!busy} onClick={enhancePrompt}>↻ Re-read my prompt</button>
-                <button className="chip" onClick={() => setSpec(null)}>Clear spec</button>
-              </div>
-            </section>
+        <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
+          placeholder="A red robot kid with a glowing heart runs through rainy Seattle at night, slips, gets up laughing, then fireworks explode over the Space Needle as the camera orbits…" />
+        <div className="attachrow">
+          <label className="attach">＋ Start frame
+            <input type="file" accept="image/*" hidden onChange={onPhoto} /></label>
+          <button className="attach" disabled={!!busy} onClick={makeAIImage}>🤖 AI image</button>
+          <button className="attach" disabled={!!busy} onClick={enhancePrompt}>🧠 Understand prompt</button>
+          {routerSuggestion && routerSuggestion.preset !== preset && (
+            <button className="attach suggest" onClick={() => setPreset(routerSuggestion.preset)}>
+              Router: {PRESETS.find((p) => p[0] === routerSuggestion.preset)?.[2]} {Math.round(routerSuggestion.confidence * 100)}%
+            </button>
           )}
-
-          <section className="card">
-            <p className="label">2 · Camera presets — Basic & Epic control</p>
-            <div className="presets">
-              {PRESETS.map(([id, ic, nm, ds]) => (
-                <button key={id} className={`preset ${preset === id ? "on" : ""}`} onClick={() => setPreset(id)}>
-                  <span className="ic">{ic}</span><span className="nm">{nm}</span><span className="ds">{ds}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section className="card">
-            <p className="label">3 · Format</p>
-            <div className="row">
-              {Object.keys(SIZES).map((a) => (
-                <button key={a} className={`chip ${aspect === a ? "on" : ""}`} onClick={() => setAspect(a)}>{a}{a === "9:16" ? " Reels" : ""}</button>
-              ))}
-              {[3, 5, 8].map((d) => (
-                <button key={d} className={`chip ${duration === d ? "on" : ""}`} onClick={() => setDuration(d)}>{d}s</button>
-              ))}
-            </div>
-            <p className="label" style={{ marginTop: 14 }}>Move intensity · {intensity.toFixed(1)}×</p>
-            <input type="range" min="0.4" max="1.6" step="0.1" value={intensity} onChange={(e) => setIntensity(+e.target.value)} />
-            <div className="row" style={{ marginTop: 8 }}>
-              {Object.entries({ vignette: "Vignette", grain: "Film grain", letterbox: "Letterbox", caption: "Caption" }).map(([k, nm]) => (
-                <button key={k} className={`chip ${fx[k] ? "on" : ""}`} onClick={() => setFx({ ...fx, [k]: !fx[k] })}>{nm}</button>
-              ))}
-            </div>
-          </section>
-
-          <section className="card">
-            <p className="label">4 · Engine — pick your stone</p>
-            <div className="engines">
-              {[
-                ["freeai", "💎", "Free AI Video", "Wan 2.2 → Hunyuan → LTX", "5 GPU-min/day · free token"],
-                ["free", "⚡", "Instant Camera", "Rendered on this phone", "Unlimited · no queue"],
-                ["flow", "🌊", "Google Flow", "Veo Lite in Google's app", "50 credits/day free"],
-                ["wangp", "🖥️", "WanGP", "Wan 2.2 / MiniMax H3 local", "Unlimited · needs NVIDIA/Kaggle"],
-                ["ai", "✨", "Paid AI", "HappyWan / MiniMax H3 cloud", "~25¢/clip · zero queue"],
-              ].map(([id, ic, nm, ds, lim]) => (
-                <button key={id} className={`engine ${mode === id ? "on" : ""}`} onClick={() => setMode(id)}>
-                  <span className="eic">{ic}</span>
-                  <span className="ebody"><span className="enm">{nm}</span><span className="eds">{ds}</span></span>
-                  <span className="elim">{lim}</span>
-                </button>
-              ))}
-            </div>
-            {mode === "freeai" ? (
-              <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
-                <div className="cost">Real AI video, $0: AI image → <b>Wan 2.2 Lightning</b> (4-step distilled student) → HunyuanVideo 1.5 → <b>LTX-Video Distilled</b> on Hugging Face free GPUs. Distilled models = big teacher quality, few steps, fits free quota. Takes 1–5 min in queue.</div>
-                <div className="row">
-                  {[["auto", "Auto chain"], ["wan", "Wan 2.2"], ["hunyuan", "Hunyuan 1.5"], ["ltx", "LTX text→video"]].map(([id, nm]) => (
-                    <button key={id} className={`chip ${freeModel === id ? "on" : ""}`} onClick={() => setFreeModel(id)}>{nm}</button>
-                  ))}
-                </div>
-                <input type="password" placeholder="Hugging Face token (hf_…) — free account, no card"
-                  value={hfToken} autoComplete="off"
-                  onChange={(e) => { setHfToken(e.target.value); localStorage.setItem("mf-hf-token", e.target.value.trim()); setHfStatus(""); }}
-                  onBlur={async () => {
-                    if (!hfToken.trim()) return;
-                    setHfStatus("Checking token…");
-                    try {
-                      const r = await fetch("https://huggingface.co/api/whoami-v2", { headers: { Authorization: `Bearer ${hfToken.trim()}` } });
-                      if (!r.ok) throw new Error(r.status);
-                      const d = await r.json();
-                      setHfStatus(`✅ Token works — signed in as ${d.name}. Free GPU quota is yours. Hit Generate.`);
-                    } catch { setHfStatus("⚠️ Token check failed — re-copy it (starts with hf_), or just hit Generate and see."); }
-                  }} />
-                {hfStatus && <p className="small">{hfStatus}</p>}
-                <p className="small">One-time: free account at <a href="https://huggingface.co/join" target="_blank" rel="noreferrer">huggingface.co/join</a>,
-                  then token at <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer">settings/tokens</a> (Read is enough).
-                  Free accounts get 5 GPU-min/day — a few clips daily. Token stays in this browser, sent only to Hugging Face.
-                  No token? It tries anonymous first, but that quota usually gets rejected.</p>
-              </div>
-            ) : mode === "flow" ? (
-              <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
-                <div className="cost">Google Flow gives every Google account 50 free credits/day (Veo Lite / Gemini Omni) — the strongest free model here, in Google's own app.</div>
-                <p className="small">Tap Generate: your shot prompt copies, Flow opens. Paste it in Frames to Video, add your photo if you want, generate, download.</p>
-                <div className="row"><a className="chip" href="https://labs.google/fx/tools/flow" target="_blank" rel="noreferrer">Open Google Flow</a></div>
-              </div>
-            ) : mode === "wangp" ? (
-              <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
-                <div className="cost">Real free AI video (Wan 2.2 / MiniMax H3) via WanGP, the open-source \u201cGPU Poor\u201d app. It needs an NVIDIA GPU, so it runs on Kaggle\u2019s free T4 or a Windows NVIDIA laptop \u2014 not on this phone, and not on a MacBook Air.</div>
-                <p className="small">1. Copy your shot prompt below (camera preset baked in).<br/>2. Open WanGP on Kaggle/Windows using the guide in the repo.<br/>3. Paste prompt + your photo, pick Wan 2.2 or MiniMax H3, generate. $0, no credits.</p>
-                <div className="row">
-                  <a className="chip" href="https://github.com/deepbeepmeep/Wan2GP" target="_blank" rel="noreferrer">WanGP on GitHub</a>
-                  <a className="chip" href="https://github.com/kumailrizvi890/motionfield/blob/main/kaggle/wangp-free-ai.md" target="_blank" rel="noreferrer">Kaggle / Windows guide</a>
-                </div>
-              </div>
-            ) : mode === "free" ? (
-              <div className="cost" style={{ marginTop: 12 }}>
-                $0.00 · instant camera-move video rendered on this phone from your photo / AI image / scene. No key, no queue — the always-works stone.
-              </div>
-            ) : (
-              <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
-                <select value={model} onChange={(e) => setModel(e.target.value)}>
-                  {MODELS.map(([id, nm]) => <option key={id} value={id}>{nm}</option>)}
-                </select>
-                <div className="row">
-                  {["480p", "720p", "1080p"].map((r) => (
-                    <button key={r} className={`chip ${resolution === r ? "on" : ""}`} onClick={() => setResolution(r)}>{r}</button>
-                  ))}
-                </div>
-                <div className={`cost ${cost > 0 ? "paid" : ""}`}>
-                  {cost > 0
-                    ? `≈ $${cost.toFixed(2)} for this ${duration}s ${resolution} clip — pay-per-clip, no $29/mo. Higgsfield money = ~${Math.max(1, Math.round(29 / cost))} clips here.`
-                    : "$0 if the free endpoint accepts it — it's rate-limited and may fail. Free mode always works."}
-                </div>
-                {cost > 0 && (
-                  <label className="check">
-                    <input type="checkbox" checked={approvePaid} onChange={(e) => setApprovePaid(e.target.checked)} />
-                    <span>I approve spending about <b>${cost.toFixed(2)}</b> from my OpenRouter balance on this one clip.</span>
-                  </label>
-                )}
-                <input type="password" placeholder="OpenRouter API key (sk-or-…) — stored only in this browser"
-                  value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" />
-                <p className="small">Get a key at <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a>.
-                  Your key is forwarded once per request and never saved on the server.</p>
-              </div>
-            )}
-          </section>
-
-          {error && <div className="err">{error}</div>}
-          {notice && <div className="ok">{notice}</div>}
-
-          {result && (
-            <section className="card">
-              <p className="label">{result.type === "image" ? "Your image" : "Your clip"} · {result.model || ""}</p>
-              {result.type === "image"
-                ? <img className="result" src={result.url} alt="Generated" />
-                : <video className="result" src={result.url} controls playsInline loop />}
-              <div className="row">
-                <a className="dl" href={result.url} download={`motionfield-${result.preset}.${result.ext || "webm"}`}>⬇ Download</a>
-                <button className="dl" onClick={shareResult}>Share</button>
-              </div>
-              {itemActions(result)}
-            </section>
-          )}
-
-          {selected && (
-            <section className="card editor">
-              <p className="label">✏️ Edit {selected.type === "image" ? "image" : "video frame"} — tiny change, same shot</p>
-              {selected.type === "image"
-                ? <img className="result" src={selected.url} alt="Editing" />
-                : <video className="result" src={selected.url} controls playsInline muted loop />}
-              <input type="text" placeholder="e.g. make it daytime · add snow · remove the car · neon signs pink"
-                value={editText} onChange={(e) => setEditText(e.target.value)} style={{ marginTop: 10 }} />
-              <div className="row" style={{ marginTop: 10 }}>
-                <button className="chip red on" disabled={!!busy} onClick={() => editImage(selected)}>Apply edit · free GPU</button>
-                <button className="chip" disabled={!!busy} onClick={() => variation(selected)}>🔁 Variation</button>
-                <button className="chip" disabled={!!busy} onClick={() => animateItem(selected)}>🎬 Animate this</button>
-                <button className="chip" onClick={() => setSelected(null)}>Close</button>
-              </div>
-              <p className="small">Edits run FLUX Kontext → Qwen Image Edit on the same free GPU quota. The original stays in your library — every edit is a new version you can keep editing, animate, or convert back.</p>
-            </section>
-          )}
-
-          {library.length > 0 && (
-            <section className="card">
-              <p className="label">Library · everything editable{library.length ? ` (${library.length})` : ""}</p>
-              <div className="lib">
-                {library.map((i) => (
-                  <div className="libItem" key={i.id}>
-                    {i.type === "image"
-                      ? <img src={i.url} alt="Generated" />
-                      : <video src={i.url} controls playsInline muted loop />}
-                    <p>{i.type === "image" ? "🖼" : "🎬"} {i.model || i.mode} · {i.preset} · {new Date(i.at).toLocaleDateString()}</p>
-                    {i.prompt && <p className="libPrompt">{i.prompt}</p>}
-                    <a href={i.url} download={`motionfield-${i.preset}.${i.ext || "webm"}`}>⬇ Download</a>
-                    {itemActions(i)}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          <section className="card">
-            <p className="label">🎞 Scenebuilder</p>
-            <p className="small">{sceneIds.length
-              ? `${sceneIds.length} clip${sceneIds.length > 1 ? "s" : ""} in your scene, in tap order. Stitch renders them into one video in ${aspect}.`
-              : "Tap 🎞 Add to scene on library videos to build a sequence — Flow-style. Generate beats, stitch them here."}</p>
-            <div className="row" style={{ marginTop: 8 }}>
-              <button className="chip red on" disabled={!!busy || sceneIds.length < 2} onClick={stitchScene}>Stitch scene ({sceneIds.length})</button>
-              {sceneIds.length > 0 && <button className="chip" onClick={() => setSceneIds([])}>Clear</button>}
-            </div>
-          </section>
-
-          <section className="card">
-            <p className="label">Honest version</p>
-            <p className="small">
-              Every stone in one place: <b>Free AI Video</b> (Wan 2.2 / Hunyuan / LTX on Hugging Face free GPUs,
-              5 GPU-min/day with a free token) · <b>AI image</b> from your prompt · <b>Instant camera</b> rendered on
-              this phone, unlimited · <b>Google Flow</b> 50 free credits/day · <b>WanGP</b> unlimited on Kaggle/Windows
-              NVIDIA · <b>Paid AI</b> HappyWan/H3 at ~25¢/clip when you want zero queue. Add to home screen
-              (Share → Add to Home Screen) and it runs like an app.
-            </p>
-          </section>
         </div>
-      </div>
-
-      <div className="genbar"><div className="inner">
+        <div className="controlbar">
+          <select className="modelchip" value={mode} onChange={(e) => setMode(e.target.value)} aria-label="Model">
+            {ENGINES.map(([id, nm]) => <option key={id} value={id}>{nm}</option>)}
+          </select>
+          <div className="seg">
+            {Object.keys(SIZES).map((a) => (
+              <button key={a} className={aspect === a ? "on" : ""} onClick={() => setAspect(a)}>{a}</button>
+            ))}
+          </div>
+          <div className="seg">
+            {[3, 5, 8].map((d) => (
+              <button key={d} className={duration === d ? "on" : ""} onClick={() => setDuration(d)}>{d}s</button>
+            ))}
+          </div>
+          <button className={`brainchip ${enhance ? "on" : ""}`} onClick={() => setEnhance(!enhance)}
+            title="Director brain">🧠 {enhance ? "On" : "Off"}</button>
+          <button className="generate" disabled={!!busy} onClick={genAction}>{genLabel} →</button>
+        </div>
         {busy && <div className="progress"><i style={{ width: `${progress}%` }} /></div>}
-        <button className="gen" disabled={!!busy} onClick={mode === "freeai" ? generateFreeAI : mode === "free" ? generateFree : mode === "wangp" || mode === "flow" ? copyWanPrompt : generateAI}>
-          {busy || (mode === "freeai" ? "Generate free AI video · $0" : mode === "free" ? `Generate instant video · ${duration}s` : mode === "wangp" ? "Copy prompt for WanGP" : mode === "flow" ? "Copy prompt + open Flow" : `Generate with AI · ${cost > 0 ? "$" + cost.toFixed(2) : "free try"}`)}
-        </button>
-      </div></div>
+        <div className="limits">
+          {ENGINES.map(([id, nm, ds, lim]) => (
+            <button key={id} className={`limit ${mode === id ? "on" : ""}`} onClick={() => setMode(id)}>
+              <b>{nm}</b><span>{ds} · {lim}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {error && <div className="err">{error}</div>}
+      {notice && <div className="ok">{notice}</div>}
+
+      {/* Stage: only real source/result, never the cartoon */}
+      {(sourceKind === "photo" || result) && (
+        <section className="stagewrap">
+          {result
+            ? (result.type === "image"
+              ? <img className="result" src={result.url} alt="Generated" />
+              : <video className="result" src={result.url} controls playsInline loop />)
+            : <canvas ref={canvasRef} width={W} height={H} className="result" />}
+          {result && <>
+            <p className="small">{result.type === "image" ? "Your image" : "Your clip"} · {result.model || ""}</p>
+            <div className="row">
+              <a className="dl" href={result.url} download={`motionfield-${result.preset}.${result.ext || "webm"}`}>⬇ Download</a>
+              <button className="dl" onClick={shareResult}>Share</button>
+            </div>
+            {itemActions(result)}
+          </>}
+        </section>
+      )}
+      {!(sourceKind === "photo" || result) && <canvas ref={canvasRef} width={W} height={H} style={{ display: "none" }} />}
+
+      {spec && (
+        <section className="panel editor">
+          <p className="label">🧠 Shot spec — understood ({spec.source})</p>
+          {[["subject", "Subject"], ["action", "Action over time"], ["setting", "Setting"], ["lighting", "Lighting"], ["mood", "Mood"]].map(([k, nm]) => (
+            <div key={k} className="specrow">
+              <span>{nm}</span>
+              <input type="text" value={spec[k] || ""} onChange={(e) => setSpec({ ...spec, [k]: e.target.value })} />
+            </div>
+          ))}
+          <p className="label" style={{ marginTop: 12 }}>Video prompt sent to the model</p>
+          <textarea className="specprompt" value={spec.video_prompt || ""}
+            onChange={(e) => setSpec({ ...spec, video_prompt: e.target.value })} />
+          {spec.shots?.length > 1 && (
+            <div className="row" style={{ marginTop: 10 }}>
+              {spec.shots.map((s, i) => (
+                <button key={i} className="chip" onClick={() => setSpec({ ...spec, video_prompt: s.video_prompt })}>
+                  Beat {i + 1}: {s.beat}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="row" style={{ marginTop: 10 }}>
+            <button className="chip" disabled={!!busy} onClick={enhancePrompt}>↻ Re-read prompt</button>
+            <button className="chip" onClick={() => setSpec(null)}>Clear</button>
+          </div>
+        </section>
+      )}
+
+      {/* Higgsfield preset rail */}
+      <section id="presets">
+        <div className="sectionhead"><h2>Camera presets</h2><span>Basic & Epic control · {PRESETS.find((p) => p[0] === preset)?.[2]} selected</span></div>
+        <div className="rail">
+          {PRESETS.map(([id, ic, nm, ds]) => (
+            <button key={id} className={`presetcard ${preset === id ? "on" : ""}`} onClick={() => setPreset(id)}>
+              <span className="pic">{ic}</span><span className="pnm">{nm}</span><span className="pds">{ds}</span>
+            </button>
+          ))}
+        </div>
+        <div className="row" style={{ marginTop: 12 }}>
+          <span className="small">Intensity {intensity.toFixed(1)}×</span>
+          <input type="range" min="0.4" max="1.6" step="0.1" value={intensity}
+            onChange={(e) => setIntensity(+e.target.value)} style={{ flex: 1 }} />
+          {Object.entries({ vignette: "Vignette", grain: "Grain", letterbox: "Letterbox", caption: "Caption" }).map(([k, nm]) => (
+            <button key={k} className={`chip ${fx[k] ? "on" : ""}`} onClick={() => setFx({ ...fx, [k]: !fx[k] })}>{nm}</button>
+          ))}
+        </div>
+      </section>
+
+      {/* Engine settings */}
+      <section className="panel">
+        <p className="label">{ENGINES.find((e) => e[0] === mode)?.[1]} settings</p>
+        {mode === "freeai" ? (
+          <div className="stack">
+            <div className="cost">Real AI video, $0: AI image → <b>Wan 2.2 Lightning</b> (4-step distilled) → HunyuanVideo 1.5 → <b>LTX Distilled</b>. 1–5 min queue.</div>
+            <div className="row">
+              {[["auto", "Auto chain"], ["wan", "Wan 2.2"], ["hunyuan", "Hunyuan 1.5"], ["ltx", "LTX text→video"]].map(([id, nm]) => (
+                <button key={id} className={`chip ${freeModel === id ? "on" : ""}`} onClick={() => setFreeModel(id)}>{nm}</button>
+              ))}
+            </div>
+            <input type="password" placeholder="Hugging Face token (hf_…) — free, no card" value={hfToken} autoComplete="off"
+              onChange={(e) => { setHfToken(e.target.value); localStorage.setItem("mf-hf-token", e.target.value.trim()); setHfStatus(""); }}
+              onBlur={async () => {
+                if (!hfToken.trim()) return;
+                setHfStatus("Checking token…");
+                try {
+                  const r = await fetch("https://huggingface.co/api/whoami-v2", { headers: { Authorization: `Bearer ${hfToken.trim()}` } });
+                  if (!r.ok) throw new Error(r.status);
+                  const d = await r.json();
+                  setHfStatus(`✅ Token works — ${d.name}. Hit Generate.`);
+                } catch { setHfStatus("⚠️ Token check failed — re-copy it, or hit Generate and see."); }
+              }} />
+            {hfStatus && <p className="small">{hfStatus}</p>}
+            <p className="small">Free token: <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer">huggingface.co/settings/tokens</a> (Read). 5 GPU-min/day. Stays in this browser.</p>
+          </div>
+        ) : mode === "flow" ? (
+          <div className="stack">
+            <div className="cost">50 free credits/day in Google Flow (Veo Lite) — strongest free model, Google's app.</div>
+            <div className="row"><a className="chip" href="https://labs.google/fx/tools/flow" target="_blank" rel="noreferrer">Open Google Flow</a></div>
+          </div>
+        ) : mode === "wangp" ? (
+          <div className="stack">
+            <div className="cost">WanGP: unlimited free Wan 2.2 / MiniMax H3 on Kaggle T4 or Windows NVIDIA. Not phone/MacBook Air.</div>
+            <div className="row">
+              <a className="chip" href="https://github.com/deepbeepmeep/Wan2GP" target="_blank" rel="noreferrer">WanGP GitHub</a>
+              <a className="chip" href="https://github.com/kumailrizvi890/motionfield/blob/main/kaggle/wangp-free-ai.md" target="_blank" rel="noreferrer">Kaggle guide</a>
+            </div>
+          </div>
+        ) : mode === "free" ? (
+          <div className="cost">Instant preview stone: camera-move render on this phone, unlimited. For real AI motion use Free AI Video.</div>
+        ) : (
+          <div className="stack">
+            <select value={model} onChange={(e) => setModel(e.target.value)}>
+              {MODELS.map(([id, nm]) => <option key={id} value={id}>{nm}</option>)}
+            </select>
+            <div className="row">
+              {["480p", "720p", "1080p"].map((r) => (
+                <button key={r} className={`chip ${resolution === r ? "on" : ""}`} onClick={() => setResolution(r)}>{r}</button>
+              ))}
+            </div>
+            <div className={`cost ${cost > 0 ? "paid" : ""}`}>
+              {cost > 0 ? `≈ $${cost.toFixed(2)} for this ${duration}s ${resolution} clip.` : "$0 if the free endpoint accepts it."}
+            </div>
+            {cost > 0 && (
+              <label className="check">
+                <input type="checkbox" checked={approvePaid} onChange={(e) => setApprovePaid(e.target.checked)} />
+                <span>I approve spending about <b>${cost.toFixed(2)}</b> on this one clip.</span>
+              </label>
+            )}
+            <input type="password" placeholder="OpenRouter API key (sk-or-…) — browser only"
+              value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" />
+          </div>
+        )}
+      </section>
+
+      {selected && (
+        <section className="panel editor">
+          <p className="label">✏️ Edit {selected.type === "image" ? "image" : "video frame"}</p>
+          {selected.type === "image"
+            ? <img className="result" src={selected.url} alt="Editing" />
+            : <video className="result" src={selected.url} controls playsInline muted loop />}
+          <input type="text" placeholder="make it daytime · add snow · remove the car"
+            value={editText} onChange={(e) => setEditText(e.target.value)} style={{ marginTop: 10 }} />
+          <div className="row" style={{ marginTop: 10 }}>
+            <button className="chip red on" disabled={!!busy} onClick={() => editImage(selected)}>Apply edit</button>
+            <button className="chip" disabled={!!busy} onClick={() => variation(selected)}>🔁 Variation</button>
+            <button className="chip" disabled={!!busy} onClick={() => animateItem(selected)}>🎬 Animate</button>
+            <button className="chip" onClick={() => setSelected(null)}>Close</button>
+          </div>
+        </section>
+      )}
+
+      <section id="gallery">
+        <div className="sectionhead"><h2>Library</h2><span>{library.length ? `${library.length} · everything editable` : "Your generations land here"}</span></div>
+        {library.length === 0
+          ? <div className="empty">No generations yet — write a prompt above and hit Generate.</div>
+          : <div className="gallery">
+              {library.map((i) => (
+                <div className="gcard" key={i.id}>
+                  {i.type === "image"
+                    ? <img src={i.url} alt="Generated" />
+                    : <video src={i.url} controls playsInline muted loop />}
+                  <p className="gmeta">{i.type === "image" ? "🖼" : "🎬"} {i.model || i.mode} · {i.preset}</p>
+                  {i.prompt && <p className="gprompt">{i.prompt}</p>}
+                  <a href={i.url} download={`motionfield-${i.preset}.${i.ext || "webm"}`}>⬇ Download</a>
+                  {itemActions(i)}
+                </div>
+              ))}
+            </div>}
+      </section>
+
+      <section className="panel" id="scene">
+        <p className="label">🎞 Scenebuilder</p>
+        <p className="small">{sceneIds.length
+          ? `${sceneIds.length} clips in tap order — stitch into one ${aspect} video.`
+          : "Add library videos with 🎞 to build a sequence, Flow-style."}</p>
+        <div className="row" style={{ marginTop: 8 }}>
+          <button className="chip red on" disabled={!!busy || sceneIds.length < 2} onClick={stitchScene}>Stitch scene ({sceneIds.length})</button>
+          {sceneIds.length > 0 && <button className="chip" onClick={() => setSceneIds([])}>Clear</button>}
+        </div>
+      </section>
+
+      <footer className="foot">
+        Free AI Video · AI image · Instant preview · Google Flow 50/day · WanGP unlimited · Paid ~25¢.
+        Share → Add to Home Screen to run it like an app.
+      </footer>
     </main>
   );
 }
