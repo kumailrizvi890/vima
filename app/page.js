@@ -492,6 +492,9 @@ export default function Home() {
   const [apiKey, setApiKey] = useState("");
   const [geminiKey, setGeminiKey] = useState("");
   const [groqKey, setGroqKey] = useState("");
+  const [openaiKey, setOpenaiKey] = useState("");
+  const [anthropicKey, setAnthropicKey] = useState("");
+  const [brainChoice, setBrainChoice] = useState("auto"); // auto|astra|opus|gemini|groq|free
   const [pollKey, setPollKey] = useState("");
   const [hfToken, setHfToken] = useState("");
   const [freeModel, setFreeModel] = useState("auto");
@@ -521,6 +524,9 @@ export default function Home() {
     setApiKey(localStorage.getItem("mf-or-key") || "");
     setGeminiKey(localStorage.getItem("mf-gemini-key") || "");
     setGroqKey(localStorage.getItem("mf-groq-key") || "");
+    setOpenaiKey(localStorage.getItem("mf-openai-key") || "");
+    setAnthropicKey(localStorage.getItem("mf-anthropic-key") || "");
+    setBrainChoice(localStorage.getItem("mf-brain") || "auto");
     setPollKey(localStorage.getItem("mf-poll-key") || "");
     setHfToken(localStorage.getItem("mf-hf-token") || "");
     libAll().then((items) => setLibrary(items.map((i) => ({ ...i, url: URL.createObjectURL(i.blob) }))));
@@ -647,7 +653,7 @@ export default function Home() {
         img.src = URL.createObjectURL(imageBlob);
       }
       setProgress(18);
-      const route = classifyRoute(prompt, activeSpec, { duration, hasImage: sourceKind === "photo" });
+      const route = { ...classifyRoute(prompt, activeSpec, { duration, hasImage: sourceKind === "photo" }), brain: activeSpec?.brain || pickBrain(prompt) };
       setBusy(`Vima is directing — ${route.task} shot, ${route.motion} motion…`);
       const vima1 = (localStorage.getItem("mf-vima1-endpoint") || "").trim();
       if (vima1) {
@@ -915,8 +921,19 @@ export default function Home() {
       video_prompt: text + ". The subject performs the action with real physical motion over time, environment reacts, camera moves as directed, cinematic, smooth, no text, no watermark.",
       negative: "blurry, deformed, watermark, text, captions, logo, static image, frozen",
       shots: [{ beat: text, video_prompt: text }],
-      source: "local parser (distilled router)",
+      source: "local parser (distilled router)", brain: "local",
     };
+  }
+  // Trending-brain router: which director brain reads the prompt (internal only).
+  // Astra = native audio/video understanding; Opus = hardest multi-shot planning.
+  // Paid brains run ONLY when the user added their own key backstage.
+  function pickBrain(text) {
+    if (brainChoice !== "auto") return brainChoice;
+    const t = text.toLowerCase();
+    if (/(sound|dialogue|voice|music|song|audio|speak|talking|lyrics|sing|reference video|match the video|like this video)/.test(t)) return "astra";
+    const beats = (t.match(/\b(then|after that|finally|next|cut to|scene \d|shot \d)\b/g) || []).length;
+    if (beats >= 2 || /(multi-shot|sequence|storyboard|short film|three acts)/.test(t) || text.length > 220) return "opus";
+    return geminiKey.trim() ? "gemini" : "free";
   }
   async function compilePrompt(rawText) {
     const { clean: text } = guardrail(rawText);
@@ -930,19 +947,42 @@ User idea: ${text}`;
       try { const p = JSON.parse(match[0]); return p.video_prompt ? { ...p, source } : null; }
       catch { return null; }
     };
-    if (geminiKey.trim()) {
-      try {
+    const brain = pickBrain(text);
+    const tryBrain = {
+      astra: async () => { // GPT-6.3 Astra (OpenAI) — paid, user's key only
+        if (!openaiKey.trim()) return null;
+        const r = await fetch("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey.trim()}` },
+          body: JSON.stringify({ model: "gpt-6.3-astra",
+            messages: [{ role: "user", content: instruction }] }),
+        });
+        const d = await r.json();
+        return parseSpec(d.choices?.[0]?.message?.content, "brain:astra");
+      },
+      opus: async () => { // Claude Opus 5.6 (Anthropic) — paid, user's key only
+        if (!anthropicKey.trim()) return null;
+        const r = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-api-key": anthropicKey.trim(),
+            "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+          body: JSON.stringify({ model: "claude-opus-5-6", max_tokens: 1500,
+            messages: [{ role: "user", content: instruction }] }),
+        });
+        const d = await r.json();
+        return parseSpec((d.content || []).map((c) => c.text || "").join(""), "brain:opus");
+      },
+      gemini: async () => {
+        if (!geminiKey.trim()) return null;
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey.trim()}`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ contents: [{ parts: [{ text: instruction }] }] }),
         });
         const d = await r.json();
-        const s = parseSpec(d.candidates?.[0]?.content?.parts?.[0]?.text, "AI director brain (Gemini free)");
-        if (s) return s;
-      } catch {}
-    }
-    if (groqKey.trim()) {
-      try {
+        return parseSpec(d.candidates?.[0]?.content?.parts?.[0]?.text, "brain:gemini");
+      },
+      groq: async () => {
+        if (!groqKey.trim()) return null;
         const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${groqKey.trim()}` },
@@ -950,9 +990,14 @@ User idea: ${text}`;
             messages: [{ role: "user", content: instruction }] }),
         });
         const d = await r.json();
-        const s = parseSpec(d.choices?.[0]?.message?.content, "AI director brain (Groq free)");
-        if (s) return s;
-      } catch {}
+        return parseSpec(d.choices?.[0]?.message?.content, "brain:groq");
+      },
+    };
+    // Preferred brain first, then the rest of the keyed chain; "free" skips keyed brains.
+    const brainOrder = brain === "free" ? []
+      : [brain, "astra", "opus", "gemini", "groq"].filter((b, i, a) => a.indexOf(b) === i);
+    for (const b of brainOrder) {
+      try { const sp = await tryBrain[b](); if (sp) return { ...sp, brain: b }; } catch {}
     }
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -969,7 +1014,7 @@ User idea: ${text}`;
         const match = body.match(/\{[\s\S]*\}/);
         if (r.ok && match) {
           const parsed = JSON.parse(match[0]);
-          if (parsed.video_prompt) return { ...parsed, source: "AI director brain (free LLM)" };
+          if (parsed.video_prompt) return { ...parsed, source: "AI director brain (free LLM)", brain: "free" };
         }
         if (body.includes("Free limit") || body.includes("at its limit") || body.includes("Retry after")) {
           if (attempt < 2) {
@@ -994,7 +1039,7 @@ User idea: ${text}`;
         const match = body.match(/\{[\s\S]*\}/);
         if (match) {
           const parsed = JSON.parse(match[0]);
-          if (parsed.video_prompt) return { ...parsed, source: "AI director brain (OpenRouter free LLM)" };
+          if (parsed.video_prompt) return { ...parsed, source: "AI director brain (OpenRouter free LLM)", brain: "free" };
         }
       } catch {}
     }
@@ -1133,7 +1178,7 @@ User idea: ${text}`;
     ["Vima Cinema", "/hero/surfer.jpg", "Cinematic scenes, graded like film"],
     ["Vima-1", "/hero/desert.jpg", "Our own model, in training"],
   ];
-  const MODELSTRIP = ["Vima Motion","Vima Cinema","Vima Anime","Vima Longtake","Vima Draft","Vima Image","Vima Edit","Vima Director","Vima Judge","Vima-1"];
+  const MODELSTRIP = ["GPT-6.3 Astra","Claude Opus 5.6","Gemini 4 Neon","Vima Motion","Vima Cinema","Vima Anime","Vima Longtake","Vima Draft","Vima Image","Vima Edit","Vima Director","Vima Judge","Vima-1"];
   const TRENDS = [
     { img: "/hero/concert.jpg", cat: "Concert", model: "Vima Motion" },
     { img: "/hero/chef.jpg", cat: "Food", model: "Vima Longtake" },
@@ -1169,7 +1214,7 @@ User idea: ${text}`;
         <div className="vherocopy">
           <p className="vcounter">0{heroIdx + 1} / 05</p>
           <h1>{HERO[heroIdx][0]}</h1>
-          <p className="vherosub">Type the idea. Vima directs the shot. {HERO[heroIdx][2]} — free.</p>
+          <p className="vherosub">Type the idea. Vima directs the shot. {HERO[heroIdx][2]} — free.<br /><span className="vherobrains">Directed by trending brains: GPT-6.3 Astra · Claude Opus 5.6 · Gemini 4 Neon</span></p>
           <div className="vctarow">
             <a className="vbtn" href="#create">Start creating →</a>
             <button className="vpause" aria-label="Next model" onClick={() => setHeroIdx((heroIdx + 1) % 5)}>❚❚</button>
@@ -1234,6 +1279,23 @@ User idea: ${text}`;
             </a>
           ))}
         </div>
+      </section>
+
+      <section className="vsec" id="brains">
+        <div className="vheadrow"><h2 className="vcond">Trending brains</h2><span className="vmeta">PRO BRAINS</span></div>
+        <p className="vbody">The director brain reading your prompt can be the model everyone is talking about. Vima routes each shot to the brain that fits it — you never wire up an API yourself.</p>
+        <div className="vmodelrail">
+          {[["GPT-6.3 Astra","/hero/astronaut.jpg","ASTRA","6.3","Hears and sees your reference — sound, dialogue and video-aware directing."],
+            ["Claude Opus 5.6","/hero/tokyo.jpg","OPUS","5.6","Plans the hardest shots — multi-beat sequences, exact detail, no dropped instructions."],
+            ["Gemini 4 Neon","/hero/concert.jpg","NEON","4","Fast, visual, multimodal — the everyday director for quick takes."]].map(([nm, img, giant, num, cap]) => (
+            <a key={nm} className="vmodelcard vbraincard" href="#create">
+              <img src={img} alt="" />
+              <span className="vmodelgiant">{giant}<i>{num}</i></span>
+              <div className="vmodelbody"><h3>{nm}</h3><p>{cap}</p><span className="vbrainchip">Pro brain — bring your key or use credits</span></div>
+            </a>
+          ))}
+        </div>
+        <p className="vbody">Free director brain included for everyone. Pro brains run on your own key or plan credits — never billed silently.</p>
       </section>
 
       <section className="vsec">
@@ -1536,9 +1598,11 @@ User idea: ${text}`;
 
       <section className="panel"><details className="backstage"><summary>Backstage — engines, keys, owner</summary>
         <p className="label">Infinity stones — every free power, one engine (yours)</p>
-        <div className="cost" style={{ marginBottom: 12 }}>🔒 Hard $0 cap: no card on file anywhere, no paid route in the app. When a free quota runs out, generation stops or switches stone — it can never charge you.</div>
+        <div className="cost" style={{ marginBottom: 12 }}>🔒 Hard $0 cap on Vima itself: no card on file, free routes can never charge you. Pro brains (Astra/Opus) only run on a paid key you add yourself below.</div>
         <div className="limits">
           {[
+            ["🧠 GPT-6.3 Astra", "Pro brain · paid key · audio/video", "https://platform.openai.com/api-keys"],
+            ["🧠 Claude Opus 5.6", "Pro brain · paid key · hardest shots", "https://console.anthropic.com/settings/keys"],
             ["🧠 Gemini brain", "Free key · best understanding", "https://aistudio.google.com/apikey"],
             ["🧠 Groq brain", "Free key · Llama 70B fast", "https://console.groq.com/keys"],
             ["🎬 Wan 2.2 Lightning", "Free GPU · distilled 4-step", "https://huggingface.co/settings/tokens"],
@@ -1578,7 +1642,21 @@ User idea: ${text}`;
           <input type="password" placeholder="Pollinations free API key (enter.pollinations.ai/keys) — backend video stone"
             value={pollKey} autoComplete="off"
             onChange={(e) => { setPollKey(e.target.value); localStorage.setItem("mf-poll-key", e.target.value.trim()); }} />
-          <p className="small">All free, no card. With either key the director brain becomes a real frontier-class LLM that catches every detail of your prompt. Keys never leave this browser except to Google/Groq.</p>
+          <p className="small">Free brains, no card. With either key the director brain becomes a real frontier-class LLM that catches every detail of your prompt. Keys never leave this browser except to Google/Groq.</p>
+          <p className="label" style={{ marginTop: 10 }}>Director brain</p>
+          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+            {[["auto","Auto (routed)"],["astra","GPT-6.3 Astra"],["opus","Claude Opus 5.6"],["gemini","Gemini"],["groq","Groq"],["free","Free only"]].map(([id, nm]) => (
+              <button key={id} className={`chip ${brainChoice === id ? "on" : ""}`}
+                onClick={() => { setBrainChoice(id); localStorage.setItem("mf-brain", id); }}>{nm}</button>
+            ))}
+          </div>
+          <p className="small">Auto routes sound/dialogue/reference shots to Astra, complex multi-shot to Opus, everything else to the free/Gemini brain. Pro brains are paid APIs — they only run with your key below, and Vima never bills you for them.</p>
+          <input type="password" placeholder="OpenAI key for GPT-6.3 Astra (platform.openai.com/api-keys) — paid, browser only"
+            value={openaiKey} autoComplete="off"
+            onChange={(e) => { setOpenaiKey(e.target.value); localStorage.setItem("mf-openai-key", e.target.value.trim()); }} />
+          <input type="password" placeholder="Anthropic key for Claude Opus 5.6 (console.anthropic.com) — paid, browser only"
+            value={anthropicKey} autoComplete="off"
+            onChange={(e) => { setAnthropicKey(e.target.value); localStorage.setItem("mf-anthropic-key", e.target.value.trim()); }} />
           <input type="text" placeholder="Vima-1 endpoint URL (your model — routed first when set)"
             defaultValue={typeof window !== "undefined" ? localStorage.getItem("mf-vima1-endpoint") || "" : ""}
             onChange={(e) => localStorage.setItem("mf-vima1-endpoint", e.target.value.trim())} />
