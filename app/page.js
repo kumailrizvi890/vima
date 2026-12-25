@@ -470,6 +470,8 @@ async function gradioRun(space, data, imageBlob, hfToken, onStatus) {
 
 export default function Home() {
   const [heroIdx, setHeroIdx] = useState(0);
+  const [work, setWork] = useState([]);
+  useEffect(() => { fetch("/work/work.json").then(r=>r.json()).then(d=>setWork(Array.isArray(d.items)?d.items:[])).catch(()=>{}); }, []);
   useEffect(() => { const id = setInterval(() => setHeroIdx((i) => (i + 1) % 5), 4500); return () => clearInterval(id); }, []);
   const [prompt, setPrompt] = useState("A neon Tokyo street at night in the rain");
   const [preset, setPreset] = useState("dolly-in");
@@ -1180,12 +1182,12 @@ User idea: ${text}`;
   ];
   const MODELSTRIP = [["GPT-6.3 Astra","Brain"],["Claude Opus 5.6","Brain"],["Gemini 4 Neon","Brain"],["Wan 2.2","Engine"],["FramePack","Engine"],["LTX Video","Engine"],["HunyuanVideo","Engine"],["FLUX","Image"],["Qwen Image Edit","Edit"],["Kling-class","Action"],["Seedance-class","Physics"]];
   const TRENDS = [
-    { img: "/hero/concert.jpg", cat: "Concert", model: "Vima Motion" },
-    { img: "/hero/chef.jpg", cat: "Food", model: "Vima Longtake" },
-    { img: "/hero/skate.jpg", cat: "Sport", model: "Vima Draft" },
-    { img: "/hero/mountain.jpg", cat: "Travel", model: "Vima Cinema" },
-    { img: "/hero/forest.jpg", cat: "Nature", model: "Vima Motion" },
-    { img: "/hero/tokyo.jpg", cat: "City", model: "Vima Draft" },
+    { img: "/hero/horse.jpg", cat: "Western", model: "Showcase" },
+    { img: "/hero/face.jpg", cat: "Portrait", model: "Showcase" },
+    { img: "/hero/kitten.jpg", cat: "Creature", model: "Showcase" },
+    { img: "/hero/chef.jpg", cat: "Food", model: "Showcase" },
+    { img: "/hero/canyon.jpg", cat: "Travel", model: "Showcase" },
+    { img: "/hero/tokyo.jpg", cat: "City", model: "Showcase" },
   ];
   const routerSuggestion = routeShot(prompt);
 
@@ -1253,9 +1255,9 @@ User idea: ${text}`;
         <h2 className="vh2">What will you make?</h2>
         <div className="vmosaic">
           {[["Video","Real motion, any style.","/hero/surfer.jpg","#create","big"],
-            ["Image","Phrase in, frame out.","/hero/tokyo.jpg","#create",""],
-            ["Voice","Narration and dubbing, soon.","/hero/concert.jpg","#create",""],
-            ["Canvas","Shots chained into pieces.","/hero/forest.jpg","#scene","wide"]].map(([t, d, img, href, cls]) => (
+            ["Image","Phrase in, frame out.","/hero/face.jpg","#create",""],
+            ["Voice","Narration and dubbing, soon.","/hero/mic.jpg","#create",""],
+            ["Canvas","Shots chained into pieces.","/hero/waterfall.jpg","#scene","wide"]].map(([t, d, img, href, cls]) => (
             <a key={t} className={`vcreatecard ${cls}`} href={href}>
               <img src={img} alt="" /><span className="varrow">↗</span><div><h3>{t}</h3><p>{d}</p></div>
             </a>
@@ -1302,12 +1304,12 @@ User idea: ${text}`;
         <p className="veyebrow">The Proof</p>
         <div className="vheadrow"><h2 className="vcond">Made with Vima</h2><span className="vmeta">JUDGE-APPROVED</span></div>
         <div className="vmasonry">
-          {(library.length ? library.slice(0, 6) : TRENDS.slice(0, 6)).map((i, idx) => (
+          {([...work.map(w=>({id:w.id,url:w.src,img:w.poster,type:w.kind,cat:w.cat||"Made",model:"Made with Vima",prompt:w.prompt,judge:w.judge})), ...library.slice(0,6).map(i=>({...i,model:"Made with Vima"})), ...TRENDS].slice(0, 6)).map((i, idx) => (
             <div className={`vtrendcard m${idx % 3}`} key={i.id || idx}>
               {i.url && i.type !== "image" ? <video src={i.url} muted loop playsInline controls />
                 : <img src={i.url || i.img} alt="" />}
               <span className="vrank">#{idx + 1}</span>
-              <div className="vtrendmeta"><b>{i.cat || "Made"}</b><span>{(i.model || "VIMA").toUpperCase()}</span></div>
+              <div className="vtrendmeta"><b>{i.cat || "Made"}</b><span>{(i.model || "Showcase").toUpperCase()}{i.judge ? ` · JUDGE ${i.judge}` : ""}</span></div>
               {i.prompt && <button className="vrecreate" onClick={() => { setPrompt(i.prompt); document.getElementById("create")?.scrollIntoView({ behavior: "smooth" }); }}>Recreate</button>}
             </div>
           ))}

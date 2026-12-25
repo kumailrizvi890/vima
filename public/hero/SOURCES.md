@@ -1,0 +1,2 @@
+# Poster sources
+All posters: Pexels free license (free to use, no attribution required), downloaded Dec 25, 2026. IDs: desert 15997406, tokyo 4344758, astronaut 7169854, surfer 17685537, seattle 336512, concert 1105666, chef 7205249, skate 1996969, horse 27948125, kitten 16821500, mic 36650871, waterfall 594969, forest 13837312, mountain 29877247, canyon 18188767, face 3408350. Photo pages: pexels.com/photo/{id}. These are Showcase stock until replaced by generated work in public/work/.

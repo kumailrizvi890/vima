@@ -57,3 +57,6 @@ batch toy, not a backend for the web app.
 - **AI image** from prompt, **Instant camera** on-device render (unlimited),
   **Google Flow** 50 free credits/day prompt handoff, **WanGP** Kaggle/Windows guide,
   **Paid AI** HappyWan/H3 via OpenRouter as zero-queue fallback.
+
+## Generated work pipeline
+Gallery reads public/work/work.json first. Each judge approved generation: save clip or poster to public/work/, add item {id, kind: "video"|"image", src: "/work/file.mp4", poster: "/work/file.jpg", prompt, judge, cat}. It appears first labeled Made with Vima and pushes one Showcase stock slot out. Stock posters in public/hero/ are Pexels free license, sources in public/hero/SOURCES.md.
