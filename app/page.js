@@ -1178,7 +1178,7 @@ User idea: ${text}`;
     ["Vima Cinema", "/hero/surfer.jpg", "Cinematic scenes, graded like film"],
     ["Vima-1", "/hero/desert.jpg", "Our own model, in training"],
   ];
-  const MODELSTRIP = [["GPT-6.3 Astra","Brain"],["Claude Opus 5.6","Brain"],["Gemini 4 Neon","Brain"],["Wan 2.2","Engine"],["FramePack","Engine"],["LTX Video","Engine"],["HunyuanVideo","Engine"],["FLUX","Image"],["Qwen Image Edit","Edit"],["Kling-class","Action"],["Seedance-class","Physics"],["Vima-1","Our model"]];
+  const MODELSTRIP = [["GPT-6.3 Astra","Brain"],["Claude Opus 5.6","Brain"],["Gemini 4 Neon","Brain"],["Wan 2.2","Engine"],["FramePack","Engine"],["LTX Video","Engine"],["HunyuanVideo","Engine"],["FLUX","Image"],["Qwen Image Edit","Edit"],["Kling-class","Action"],["Seedance-class","Physics"]];
   const TRENDS = [
     { img: "/hero/concert.jpg", cat: "Concert", model: "Vima Motion" },
     { img: "/hero/chef.jpg", cat: "Food", model: "Vima Longtake" },
