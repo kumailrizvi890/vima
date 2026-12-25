@@ -464,6 +464,7 @@ export default function Home() {
   const [apiKey, setApiKey] = useState("");
   const [geminiKey, setGeminiKey] = useState("");
   const [groqKey, setGroqKey] = useState("");
+  const [pollKey, setPollKey] = useState("");
   const [hfToken, setHfToken] = useState("");
   const [freeModel, setFreeModel] = useState("auto");
   const [hfStatus, setHfStatus] = useState("");
@@ -481,6 +482,7 @@ export default function Home() {
     setApiKey(localStorage.getItem("mf-or-key") || "");
     setGeminiKey(localStorage.getItem("mf-gemini-key") || "");
     setGroqKey(localStorage.getItem("mf-groq-key") || "");
+    setPollKey(localStorage.getItem("mf-poll-key") || "");
     setHfToken(localStorage.getItem("mf-hf-token") || "");
     libAll().then((items) => setLibrary(items.map((i) => ({ ...i, url: URL.createObjectURL(i.blob) }))));
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -606,6 +608,19 @@ export default function Home() {
         img.src = URL.createObjectURL(imageBlob);
       }
       setProgress(18);
+      if (pollKey.trim()) {
+        try {
+          setBusy("Backend generating your video…");
+          const r = await fetch(`https://gen.pollinations.ai/video/${encodeURIComponent(fullPrompt)}?model=alibaba/wan-2.2-fast&duration=${duration}`,
+            { headers: { Authorization: `Bearer ${pollKey.trim()}` } });
+          if (!r.ok) throw new Error(`Pollinations ${r.status}`);
+          const blob = await r.blob();
+          const judge = await judgeClip(blob);
+          await saveClip(blob, { preset, model: "Wan 2.2 Fast (Pollinations)", mode: "freeai", type: "video", ext: "mp4", prompt });
+          setNotice(`Done — $0.${judge ? ` Judge: ${judge.motion}/100 motion (${judge.verdict}).` : ""}`);
+          setBusy(""); setProgress(0); return;
+        } catch (e) { /* fall through to HF chain */ }
+      }
       const chain = (freeModel === "auto" ? HF_SPACES : HF_SPACES.filter((s) => s.id === freeModel)).filter((s) => !circuitOpen(s.id));
       const errors = [];
       for (const space of chain) {
@@ -639,11 +654,8 @@ export default function Home() {
       setBusy(""); setProgress(0);
       if (/quota|rejected|used up/i.test(e.message)) {
         // Never dead-end: hand the understood prompt to Flow's free credits.
-        const text = spec?.video_prompt || prompt;
-        try { await navigator.clipboard.writeText(text); } catch {}
         setError("");
-        setNotice("Free GPU quota is used up for today — your understood prompt is copied. Opening Google Flow (50 free credits/day): paste, generate, download. HF quota resets 24h after first use.");
-        window.open("https://labs.google/fx/tools/flow", "_blank");
+        setNotice("Today's free GPU quota is used up — it resets 24h after first use. Your prompt and shot spec are saved here; hit Generate after reset and the backend does everything. Add a free Pollinations key below for another backend stone that works today.");
       } else setError(e.message);
     }
   }
@@ -1338,7 +1350,10 @@ User idea: ${text}`;
           <input type="password" placeholder="Groq free API key (console.groq.com/keys) — browser only"
             value={groqKey} autoComplete="off"
             onChange={(e) => { setGroqKey(e.target.value); localStorage.setItem("mf-groq-key", e.target.value.trim()); }} />
-          <p className="small">Both free, no card. With either key the director brain becomes a real frontier-class LLM that catches every detail of your prompt. Keys never leave this browser except to Google/Groq.</p>
+          <input type="password" placeholder="Pollinations free API key (enter.pollinations.ai/keys) — backend video stone"
+            value={pollKey} autoComplete="off"
+            onChange={(e) => { setPollKey(e.target.value); localStorage.setItem("mf-poll-key", e.target.value.trim()); }} />
+          <p className="small">All free, no card. With either key the director brain becomes a real frontier-class LLM that catches every detail of your prompt. Keys never leave this browser except to Google/Groq.</p>
         </div>
       </section>
 
