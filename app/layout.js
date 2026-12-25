@@ -7,7 +7,7 @@ export const metadata = {
   icons: { icon: "/icon.svg", apple: "/icon.svg" },
   appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Vima" },
 };
-export const viewport = { themeColor: "#0a0908", width: "device-width", initialScale: 1, viewportFit: "cover" };
+export const viewport = { themeColor: "#07060b", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }) {
   return (

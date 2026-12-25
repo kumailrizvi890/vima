@@ -1094,7 +1094,7 @@ User idea: ${text}`;
     <main className="app">
       {/* ===== Vima landing — competitor structure, truthful free models ===== */}
       <header className="vnav">
-        <a className="vlogo" href="#top"><span className="vmark">V</span>vima<i>.</i></a>
+        <a className="vlogo" href="#top">vima<i>.</i></a>
         <nav className="vlinks">
           <a href="#create">Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#gallery">Assets</a>
         </nav>
@@ -1254,7 +1254,7 @@ User idea: ${text}`;
       </section>
 
       <footer className="vfoot">
-        <a className="vlogo" href="#top"><span className="vmark">V</span>vima<i>.</i></a>
+        <a className="vlogo" href="#top">vima<i>.</i></a>
         <nav><a href="#create">Studio</a><a href="#models">Tools</a><a href="#trends">Moodboards</a><a href="#gallery">Assets</a><a href="#pricing">Pricing</a></nav>
         <div className="vfootrow"><span>© 2026 vima</span><span className="vlang">EN · Free</span></div>
       </footer>

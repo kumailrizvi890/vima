@@ -449,3 +449,51 @@ body{background:var(--bg)!important;color:var(--tx)}
 .vbottomnav a:active,.vbottomnav a:hover{color:var(--blue)}
 .vhero{background:#0b0a10}.vheroband{background:#0b0a10}
 .vherofade{background:linear-gradient(180deg,transparent 45%,rgba(11,10,16,.75) 82%,#0b0a10)}
+
+/* ===== Vima premium polish: deep indigo, no mark ===== */
+:root{--blue:#4c2fb3;--bg:#07060b;--tx:#f4f3f8;--mut2:#a8a3b8;--card2:#121118;--hair:rgba(255,255,255,.06)}
+body{background:var(--bg)!important}
+.vnav{background:rgba(7,6,11,.88);border-bottom:1px solid rgba(255,255,255,.05)}
+.vlogo{font-weight:600;letter-spacing:-.035em;gap:0}
+.vlogo i{color:var(--blue);margin-left:0}
+.vcircle{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07)}
+.vsignin,.vbtn,.generate{background:linear-gradient(180deg,#5438c8,#3b2496)!important;color:#fff!important;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(0,0,0,.18),0 10px 28px rgba(59,36,150,.45);
+ font-weight:650;letter-spacing:-.01em}
+.vbtn.dark{background:rgba(255,255,255,.05)!important;border:1px solid rgba(255,255,255,.08);box-shadow:none}
+.vhero,.vheroband{background:#07060b}
+.vherofade{background:linear-gradient(180deg,rgba(7,6,11,.08) 35%,rgba(7,6,11,.72) 80%,#07060b)}
+.vheroband::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;mix-blend-mode:overlay;
+ background:radial-gradient(120% 90% at 50% 35%,transparent 55%,rgba(0,0,0,.5)),
+ repeating-conic-gradient(rgba(255,255,255,.035) 0 .0001turn,transparent .0002turn .0004turn);background-size:auto,3px 3px}
+.vheroband img,.vcreatecard img,.vmodelcard img,.vtrendcard img,.vmadecard img,.vtool img,.vshot img,.vrailcard img{
+ filter:contrast(1.07) saturate(1.09) brightness(.97)}
+.vherocopy h1{font-weight:600;letter-spacing:-2px}
+.vherosub{color:#b3aec2}
+.vpause{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);backdrop-filter:blur(8px)}
+.vrailcard{border-width:1px;background:#121118}
+.vrailcard.on{border-color:rgba(139,123,216,.85);box-shadow:0 0 0 1px rgba(76,47,179,.35),0 14px 34px rgba(0,0,0,.45)}
+.vmpill,.vprice,.vmodelcard,.vtrendcard,.vmadecard,.vcreatecard{background:#121118;border:1px solid rgba(255,255,255,.06)}
+.vcreatecard,.vmodelcard,.vtrendcard,.vtool img,.vshot{box-shadow:0 22px 50px rgba(0,0,0,.42)}
+.veyebrow,.studiolabel span{color:#8b7bd8;font-weight:600}
+.vh2,.vcond,.vcreatecard h3,.vtrendmeta b,.vmodelgiant,.vfinal h2,.vtool h3{font-weight:600}
+.vmodelgiant i{color:#8b7bd8}
+.vrank{color:#a99ae0;background:rgba(7,6,11,.62);border:1px solid rgba(255,255,255,.08)}
+.vprice.hot{background:linear-gradient(165deg,#120d24,#0c0918);border-color:rgba(139,123,216,.4);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 20px 44px rgba(0,0,0,.4)}
+.vprice span{color:#8b7bd8}
+.vfaq summary span{color:#8b7bd8}
+.vshotbar{background:rgba(10,10,15,.9);border-color:rgba(255,255,255,.08)}
+.vshotbar a{background:linear-gradient(180deg,#5438c8,#3b2496);box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+.composer,.panel,.stagewrap,.gcard,.empty{background:#101017!important;border:1px solid rgba(255,255,255,.06)!important;
+ box-shadow:0 24px 60px rgba(0,0,0,.4)}
+.modes button.on,.seg button.on,.chip.on{background:linear-gradient(180deg,#5438c8,#3b2496)!important;border-color:transparent!important}
+.vbottomnav{background:rgba(10,10,15,.94);backdrop-filter:blur(16px);border-top:1px solid rgba(255,255,255,.06)}
+.vbottomnav a{position:relative;color:#8f8a9e}
+.vbottomnav a:first-child{color:#fff}
+.vbottomnav a:first-child::after{content:"";position:absolute;bottom:9px;width:4px;height:4px;border-radius:50%;background:var(--blue)}
+.vbottomnav a:active,.vbottomnav a:hover{color:#fff}
+.vmodelgiant{align-items:flex-start;padding-top:34px}
+.vmodelbody{z-index:2}
+.modes button,.attach,.modelchip,.seg,.chip,.engine,.engcard,.stone{background:rgba(255,255,255,.04)!important;border-color:rgba(255,255,255,.08)!important;color:#e8e5f2!important}
+.seg button{color:#a8a3b8}
