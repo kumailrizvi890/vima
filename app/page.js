@@ -1289,6 +1289,7 @@ User idea: ${text}`;
 
       <section className="panel">
         <p className="label">💎 Infinity stones — every free power, one engine (yours)</p>
+        <div className="cost" style={{ marginBottom: 12 }}>🔒 Hard $0 cap: no card on file anywhere, no paid route in the app. When a free quota runs out, generation stops or switches stone — it can never charge you.</div>
         <div className="limits">
           {[
             ["🧠 Gemini brain", "Free key · best understanding", "https://aistudio.google.com/apikey"],
@@ -1305,7 +1306,6 @@ User idea: ${text}`;
             ["🎬 Hailuo / MiniMax", "Free daily credits · web", "https://hailuoai.video"],
             ["🎬 Kling AI", "Free daily credits · web", "https://klingai.com"],
             ["🎬 Luma Dream Machine", "Free tier · web", "https://lumalabs.ai/dream-machine"],
-            ["🚀 Modal backend", "$30/mo free compute · ~480 clips", "https://modal.com"],
             ["🎬 Agnes Video API", "Signup credits · OpenAI-compatible", "https://apihub.agnes-ai.com"],
             ["🎬 Alibaba Wan API", "50s free quota · 90 days", "https://www.alibabacloud.com/product/modelstudio"],
             ["🎬 Kling", "66 free credits/day · web", "https://klingai.com"],
