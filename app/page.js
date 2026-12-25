@@ -408,6 +408,7 @@ export default function Home() {
   const [apiKey, setApiKey] = useState("");
   const [hfToken, setHfToken] = useState("");
   const [freeModel, setFreeModel] = useState("auto");
+  const [hfStatus, setHfStatus] = useState("");
   const canvasRef = useRef(null);
   const sourceRef = useRef(null);
   const photoRef = useRef(null);
@@ -703,7 +704,19 @@ export default function Home() {
                   ))}
                 </div>
                 <input type="password" placeholder="Hugging Face token (hf_…) — free account, no card"
-                  value={hfToken} onChange={(e) => setHfToken(e.target.value)} autoComplete="off" />
+                  value={hfToken} autoComplete="off"
+                  onChange={(e) => { setHfToken(e.target.value); localStorage.setItem("mf-hf-token", e.target.value.trim()); setHfStatus(""); }}
+                  onBlur={async () => {
+                    if (!hfToken.trim()) return;
+                    setHfStatus("Checking token…");
+                    try {
+                      const r = await fetch("https://huggingface.co/api/whoami-v2", { headers: { Authorization: `Bearer ${hfToken.trim()}` } });
+                      if (!r.ok) throw new Error(r.status);
+                      const d = await r.json();
+                      setHfStatus(`✅ Token works — signed in as ${d.name}. Free GPU quota is yours. Hit Generate.`);
+                    } catch { setHfStatus("⚠️ Token check failed — re-copy it (starts with hf_), or just hit Generate and see."); }
+                  }} />
+                {hfStatus && <p className="small">{hfStatus}</p>}
                 <p className="small">One-time: free account at <a href="https://huggingface.co/join" target="_blank" rel="noreferrer">huggingface.co/join</a>,
                   then token at <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer">settings/tokens</a> (Read is enough).
                   Free accounts get 5 GPU-min/day — a few clips daily. Token stays in this browser, sent only to Hugging Face.
