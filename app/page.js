@@ -23,11 +23,11 @@ const PRESETS = [
   ["static", "▣", "Locked Off", "still, breathing"],
 ];
 const MODELS = [
-  ["alibaba/happywan", "HappyWan — the reel's model", { "480p": 0.05, "720p": 0.1, "1080p": 0.2 }],
-  ["alibaba/happywan-prime", "HappyWan Prime — faster", { "480p": 0.068, "720p": 0.14, "1080p": 0.28 }],
+  ["alibaba/happywan", "HappyWan, the reel's model", { "480p": 0.05, "720p": 0.1, "1080p": 0.2 }],
+  ["alibaba/happywan-prime", "HappyWan Prime, faster", { "480p": 0.068, "720p": 0.14, "1080p": 0.28 }],
   ["alibaba/wan-3.0", "Wan 3.0", { "480p": 0.05, "720p": 0.1, "1080p": 0.2 }],
-  ["minimax/hailuo-3-max", "MiniMax H3 Max — the WanGP reel model", { "480p": 0.05, "720p": 0.08, "1080p": 0.08 }],
-  ["alibaba/wan-2.6:free", "Wan 2.6 :free — experimental, may fail", { "480p": 0, "720p": 0, "1080p": 0 }],
+  ["minimax/hailuo-3-max", "MiniMax H3 Max, the WanGP reel model", { "480p": 0.05, "720p": 0.08, "1080p": 0.08 }],
+  ["alibaba/wan-2.6:free", "Wan 2.6 :free, experimental, may fail", { "480p": 0, "720p": 0, "1080p": 0 }],
 ];
 const SIZES = { "9:16": [720, 1280], "16:9": [1280, 720], "1:1": [960, 960] };
 const ease = (t) => t * t * (3 - 2 * t);
@@ -340,7 +340,7 @@ async function fetchAIImage(prompt, aspect, onStatus) {
     }
     let wait = 20;
     try { const j = await r.json(); wait = Math.min(60, parseInt((j.error?.message || "").match(/Retry after (\d+)s/)?.[1]) || 20); } catch {}
-    onStatus?.(`Studio busy — rerouting in ${wait}s…`);
+    onStatus?.(`Studio busy, rerouting in ${wait}s…`);
     await new Promise((res) => setTimeout(res, wait * 1000));
   }
   throw new Error("Studio busy right now. Upload a photo instead, or retry in a minute.");
@@ -508,7 +508,7 @@ export default function Home() {
     try { const w = JSON.parse(localStorage.getItem("mf-waitlist") || "[]"); w.push(entry); localStorage.setItem("mf-waitlist", JSON.stringify(w)); } catch {}
     fetch("/api/library", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt: `waitlist:${plan}:${entry.email}`, preset: "waitlist", model: "waitlist", mode: "free" }) }).catch(() => {});
-    setWaitPlan(plan); setNotice(`You're on the ${plan} waitlist — payments aren't live yet, we'll email you at launch.`);
+    setWaitPlan(plan); setNotice(`You're on the ${plan} waitlist, payments aren't live yet, we'll email you at launch.`);
   }
   const canvasRef = useRef(null);
   const sourceRef = useRef(null);
@@ -599,7 +599,7 @@ export default function Home() {
     const blob = new Blob(chunks, { type: mime.split(";")[0] });
     await saveClip(blob, { preset, model: "local-camera", mode: "free", ext: mime.includes("mp4") ? "mp4" : "webm" });
     setBusy(""); setProgress(0);
-    setNotice(`Done — real ${duration}s video rendered free on this device. Download it below.`);
+    setNotice(`Done, real ${duration}s video rendered free on this device. Download it below.`);
   }
 
   function photoDataUrl() {
@@ -617,7 +617,7 @@ export default function Home() {
     try {
       const blob = await fetchAIImage(prompt, aspect, setBusy);
       await saveClip(blob, { preset, model: "Vima Image", mode: "image", type: "image", ext: "jpg", prompt });
-      await setSourceFromBlob(blob, "AI image ready — saved to library, in your preview. Animate it, edit it, or make a variation.");
+      await setSourceFromBlob(blob, "AI image ready, saved to library, in your preview. Animate it, edit it, or make a variation.");
     } catch (e) { setError(e.message); }
     setBusy("");
   }
@@ -654,7 +654,7 @@ export default function Home() {
       }
       setProgress(18);
       const route = { ...classifyRoute(prompt, activeSpec, { duration, hasImage: sourceKind === "photo" }), brain: activeSpec?.brain || pickBrain(prompt) };
-      setBusy(`Vima is directing — ${route.task} shot, ${route.motion} motion…`);
+      setBusy(`Vima is directing, ${route.task} shot, ${route.motion} motion…`);
       const vima1 = (localStorage.getItem("mf-vima1-endpoint") || "").trim();
       if (vima1) {
         try {
@@ -702,7 +702,7 @@ export default function Home() {
           gatewayRecord(space.id, true);
           const judge = await judgeClip(blob);
           await saveClip(blob, { preset, model: CAPABILITY[space.id] || "Vima Motion", mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: space.id } });
-          setNotice(`Done — ${route.capability}.${judge ? ` Judge: ${judge.motion}/100 motion (${judge.verdict}).` : ""}${shots.length > 1 ? ` Beat 1 of ${shots.length}: generate the rest, then stitch in Scenebuilder.` : ""} Saved to your library.`);
+          setNotice(`Done, ${route.capability}.${judge ? ` Judge: ${judge.motion}/100 motion (${judge.verdict}).` : ""}${shots.length > 1 ? ` Beat 1 of ${shots.length}: generate the rest, then stitch in Scenebuilder.` : ""} Saved to your library.`);
           setBusy(""); setProgress(0); return;
         } catch (e) {
           gatewayRecord(space.id, false);
@@ -718,15 +718,15 @@ export default function Home() {
       if (/quota|rejected|used up/i.test(e.message)) {
         // Never dead-end: hand the understood prompt to Flow's free credits.
         setError("");
-        setNotice("Studio is at capacity right now — Vima rerouted everywhere it could. Your idea and shot spec are saved here; hit Generate again later and Vima picks up exactly where it left off.");
-      } else setError("Studio hit a snag rerouting your shot. Your prompt is saved — try Generate again.");
+        setNotice("Studio is at capacity right now, Vima rerouted everywhere it could. Your idea and shot spec are saved here; hit Generate again later and Vima picks up exactly where it left off.");
+      } else setError("Studio hit a snag rerouting your shot. Your prompt is saved, try Generate again.");
     }
   }
 
   async function generateAI() {
     setError(""); setNotice("");
     if (!apiKey.trim()) { setError("Paste your OpenRouter key below (openrouter.ai → Keys). It stays in this browser only."); return; }
-    if (cost > 0 && !approvePaid) { setError(`Tick the approval box first — this run is about $${cost.toFixed(2)}.`); return; }
+    if (cost > 0 && !approvePaid) { setError(`Tick the approval box first, this run is about $${cost.toFixed(2)}.`); return; }
     localStorage.setItem("mf-or-key", apiKey.trim());
     setBusy("Submitting to OpenRouter…"); setProgress(5);
     const presetName = PRESETS.find((p) => p[0] === preset)?.[2] || preset;
@@ -740,7 +740,7 @@ export default function Home() {
       });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || `Failed (${r.status})`);
-      setBusy("AI is generating — usually 1–3 minutes. Keep this tab open.");
+      setBusy("AI is generating, usually 1–3 minutes. Keep this tab open.");
       for (let i = 0; i < 90; i++) {
         await new Promise((res) => setTimeout(res, 8000));
         setProgress(Math.min(92, 10 + i * 3));
@@ -758,7 +758,7 @@ export default function Home() {
           setBusy(""); setProgress(0); return;
         }
         if (["failed", "cancelled", "expired"].includes(pd.status))
-          throw new Error(`Generation ${pd.status}: ${pd.error || "provider error"}. Free models fail often — retry or use Free mode.`);
+          throw new Error(`Generation ${pd.status}: ${pd.error || "provider error"}. Free models fail often, retry or use Free mode.`);
       }
       throw new Error("Timed out waiting. The job may still finish in your OpenRouter activity page.");
     } catch (e) {
@@ -769,7 +769,7 @@ export default function Home() {
   async function copyWanPrompt() {
     const presetName = PRESETS.find((p) => p[0] === preset)?.[2] || preset;
     const text = `${presetName} camera move, ${duration} seconds, ${aspect}. ${prompt}`;
-    try { await navigator.clipboard.writeText(text); setNotice("Directed prompt copied — paste it into the overflow/local studio with your photo."); if (mode === "flow") window.open("https://labs.google/fx/tools/flow", "_blank"); }
+    try { await navigator.clipboard.writeText(text); setNotice("Directed prompt copied, paste it into the overflow/local studio with your photo."); if (mode === "flow") window.open("https://labs.google/fx/tools/flow", "_blank"); }
     catch { setNotice(text); }
     setError("");
   }
@@ -809,7 +809,7 @@ export default function Home() {
     try {
       const blob = await frameBlob(item, 0.4);
       await saveClip(blob, { preset, model: "frame", mode: "image", type: "image", ext: "jpg", prompt: item.prompt || prompt });
-      setNotice("Frame saved as an image — edit it or animate it below.");
+      setNotice("Frame saved as an image, edit it or animate it below.");
     } catch (e) { setError(e.message); }
     setBusy("");
   }
@@ -823,7 +823,7 @@ export default function Home() {
     setBusy("");
   }
   async function editImage(item) {
-    if (!editText.trim()) { setError("Type the tiny change first — e.g. make it daytime, add snow, remove the car."); return; }
+    if (!editText.trim()) { setError("Type the tiny change first, e.g. make it daytime, add snow, remove the car."); return; }
     setError(""); setProgress(10);
     const imageBlob = item.type === "image" ? item.blob : await frameBlob(item);
     const chain = [
@@ -841,17 +841,17 @@ export default function Home() {
         const r = await fetch(url); if (!r.ok) throw new Error("edited image download failed");
         const blob = await r.blob();
         await saveClip(blob, { preset, model: "Vima Edit", mode: "image", type: "image", ext: "jpg", prompt: item.prompt || prompt });
-        await setSourceFromBlob(blob, `Edited with ${space.name} — "${editText.trim()}". Animate it or edit again.`);
+        await setSourceFromBlob(blob, `Edited with ${space.name}, "${editText.trim()}". Animate it or edit again.`);
         setBusy(""); setProgress(0); return;
       } catch (e) { errors.push(e.message); }
     }
-    setError("Studio busy — the edit couldn't run right now. Try again in a bit.");
+    setError("Studio busy, the edit couldn't run right now. Try again in a bit.");
     setBusy(""); setProgress(0);
   }
   async function animateItem(item) {
     await useAsSource(item);
     setMode("freeai");
-    setNotice("Source loaded. Hit Generate free AI video — or switch to Instant for a camera move.");
+    setNotice("Source loaded. Hit Generate free AI video, or switch to Instant for a camera move.");
   }
   async function remixVideo(item, speed) {
     setError(""); setBusy(`Remixing at ${speed}×…`); setProgress(0);
@@ -949,7 +949,7 @@ User idea: ${text}`;
     };
     const brain = pickBrain(text);
     const tryBrain = {
-      astra: async () => { // GPT-6.3 Astra (OpenAI) — paid, user's key only
+      astra: async () => { // GPT-6.3 Astra (OpenAI), paid, user's key only
         if (!openaiKey.trim()) return null;
         const r = await fetch("https://api.openai.com/v1/chat/completions", {
           method: "POST",
@@ -960,7 +960,7 @@ User idea: ${text}`;
         const d = await r.json();
         return parseSpec(d.choices?.[0]?.message?.content, "brain:astra");
       },
-      opus: async () => { // Claude Opus 5.6 (Anthropic) — paid, user's key only
+      opus: async () => { // Claude Opus 5.6 (Anthropic), paid, user's key only
         if (!anthropicKey.trim()) return null;
         const r = await fetch("https://api.anthropic.com/v1/messages", {
           method: "POST",
@@ -1018,7 +1018,7 @@ User idea: ${text}`;
         }
         if (body.includes("Free limit") || body.includes("at its limit") || body.includes("Retry after")) {
           if (attempt < 2) {
-            setBusy("Director brain queue busy — retrying in 20s…");
+            setBusy("Director brain queue busy, retrying in 20s…");
             await new Promise((res) => setTimeout(res, 20000));
             continue;
           }
@@ -1088,7 +1088,7 @@ User idea: ${text}`;
       rec.stop(); await done;
       const blob = new Blob(chunks, { type: mime.split(";")[0] });
       await saveClip(blob, { preset, model: `scene x${clips.length}`, mode: "free", type: "video", ext: mime.includes("mp4") ? "mp4" : "webm", prompt });
-      setNotice(`Scene stitched from ${clips.length} clips — saved to library.`);
+      setNotice(`Scene stitched from ${clips.length} clips, saved to library.`);
     } catch (e) { setError(e.message); }
     setBusy(""); setProgress(0);
   }
@@ -1141,7 +1141,7 @@ User idea: ${text}`;
       const a = await grab(0.1), b = await grab(v.duration / 2), c = await grab(v.duration - 0.1);
       const diff = (x, y) => { let s = 0; for (let i = 0; i < x.length; i += 16) s += Math.abs(x[i] - y[i]); return s / (x.length / 16); };
       const motion = Math.min(100, Math.round((diff(a, b) + diff(b, c)) * 2.2));
-      return { motion, verdict: motion > 45 ? "strong real motion" : motion > 18 ? "real motion" : "near-static — judge suggests regenerate" };
+      return { motion, verdict: motion > 45 ? "strong real motion" : motion > 18 ? "real motion" : "near-static, judge suggests regenerate" };
     } catch { return null; }
   }
   // 4 RAG prompt memory: retrieve closest past prompt/spec from library
@@ -1164,10 +1164,10 @@ User idea: ${text}`;
   }
 
   const genAction = mode === "freeai" ? generateFreeAI : copyWanPrompt;
-  const genLabel = busy || (mode === "freeai" ? "Generate — Vima directs"
+  const genLabel = busy || (mode === "freeai" ? "Generate: Vima directs"
     : mode === "wangp" ? "Copy for local GPU" : "Copy + open overflow");
   const ENGINES = [
-    ["freeai", "Vima Studio", "One studio, every engine — routed for you", "You describe · Vima directs"],
+    ["freeai", "Vima Studio", "One studio, every engine, routed for you", "You describe · Vima directs"],
     ["flow", "Vima Overflow", "Extra capacity when the studio is full", "Backup route"],
     ["wangp", "Vima Local", "Your own GPU, unlimited", "Advanced"],
   ];
@@ -1191,7 +1191,7 @@ User idea: ${text}`;
 
   return (
     <main className="app">
-      {/* ===== Vima landing — competitor structure, truthful free models ===== */}
+      {/* ===== Vima landing, competitor structure, truthful free models ===== */}
       <header className="vnav">
         <a className="vlogo" href="#top">vima<i>.</i></a>
         <nav className="vlinks">
@@ -1212,9 +1212,9 @@ User idea: ${text}`;
           <div className="vherofade" />
         </div>
         <div className="vherocopy">
-          <p className="vcounter">TAKE 0{heroIdx + 1} — {HERO[heroIdx][0].toUpperCase()}</p>
+          <p className="vcounter">TAKE 0{heroIdx + 1}: {HERO[heroIdx][0].toUpperCase()}</p>
           <h1>One prompt.<br />Every engine.</h1>
-          <p className="vherosub">We use all the top models and pick the right one for your shot — so you don't have to.<br /><span className="vherobrains">Brains on call: GPT-6.3 Astra · Claude Opus 5.6 · Gemini 4 Neon</span></p>
+          <p className="vherosub">We use all the top models and pick the right one for your shot, so you don't have to.<br /><span className="vherobrains">Brains on call: GPT-6.3 Astra · Claude Opus 5.6 · Gemini 4 Neon</span></p>
           <div className="vctarow">
             <a className="vbtn" href="#create">Direct my shot →</a>
             <button className="vpause" aria-label="Next take" onClick={() => setHeroIdx((heroIdx + 1) % 5)}>❚❚</button>
@@ -1232,12 +1232,12 @@ User idea: ${text}`;
       <section className="vsec vrouter" id="models">
         <p className="veyebrow">The Router</p>
         <h2 className="vstate">Every top model.<br /><span>One prompt.</span></h2>
-        <p className="vbody">Searching, comparing and subscribing to ten platforms is over. Vima uses all the top models, picks the right one for your shot, judges the take and delivers — so you don't have to.</p>
+        <p className="vbody">Searching, comparing and subscribing to ten platforms is over. Vima uses all the top models, picks the right one for your shot, judges the take and delivers, so you don't have to.</p>
         <div className="vmarquee"><div className="vmarquee-track">
           {[...MODELSTRIP, ...MODELSTRIP].map((m, i) => <span key={i} className="vmpill">{m}</span>)}
         </div></div>
         <div className="vstatlist">
-          {[["01","prompt in — no model menus, no quota math, no new tool per task"],
+          {[["01","prompt in, no model menus, no quota math, no new tool per task"],
             ["10+","engines on call behind the scenes, rerouted silently when one is busy"],
             ["18","camera moves the director can call, every take scored by the judge"]].map(([n, d]) => (
             <div key={n}><b>{n}</b><p>{d}</p></div>
@@ -1249,7 +1249,7 @@ User idea: ${text}`;
         <p className="veyebrow">The Studio</p>
         <h2 className="vh2">What will<br />you make?</h2>
         <div className="vmosaic">
-          {[["Video","A scene with real motion — cinema, anime or an ad that moves.","/hero/surfer.jpg","#create","big"],
+          {[["Video","A scene with real motion, cinema, anime or an ad that moves.","/hero/surfer.jpg","#create","big"],
             ["Image","A frame from a phrase, then edit it in place.","/hero/tokyo.jpg","#create",""],
             ["Voice","Narration and dubbing, joining the studio next.","/hero/concert.jpg","#studio-feature",""],
             ["Canvas","Chain shots into a piece that repeats.","/hero/forest.jpg","#scene","wide"]].map(([t, d, img, href, cls]) => (
@@ -1263,7 +1263,7 @@ User idea: ${text}`;
       <section className="vsec" id="studio-feature">
         <p className="veyebrow">The Director</p>
         <h2 className="vh2">It reads the shot<br />before it films it</h2>
-        <p className="vbody">Subject, action, setting, light, mood, beats — Vima writes the spec, casts a brain, sends each beat to the engine built for it, and only shows you takes the judge approves. The machinery stays backstage.</p>
+        <p className="vbody">Subject, action, setting, light, mood, beats, Vima writes the spec, casts a brain, sends each beat to the engine built for it, and only shows you takes the judge approves. The machinery stays backstage.</p>
         <div className="vshot">
           <img src="/hero/seattle.jpg" alt="" />
           <div className="vshotbar"><span>Rainy Seattle, red robot kid, fireworks…</span><a href="#create">Direct it</a></div>
@@ -1276,19 +1276,19 @@ User idea: ${text}`;
       <section className="vsec" id="brains">
         <p className="veyebrow">The Brains</p>
         <div className="vheadrow"><h2 className="vcond">Trending<br />brains</h2><span className="vmeta">CAST PER SHOT</span></div>
-        <p className="vbody">The names everyone is testing right now, sitting in the director's chair — matched to your shot, not sold as a separate subscription.</p>
+        <p className="vbody">The names everyone is testing right now, sitting in the director's chair, matched to your shot, not sold as a separate subscription.</p>
         <div className="vmodelrail">
-          {[["GPT-6.3 Astra","/hero/astronaut.jpg","ASTRA","6.3","Hears and sees your reference — sound, dialogue and video-aware directing."],
-            ["Claude Opus 5.6","/hero/tokyo.jpg","OPUS","5.6","Plans the hardest shots — multi-beat sequences, exact detail, no dropped instructions."],
-            ["Gemini 4 Neon","/hero/concert.jpg","NEON","4","Fast, visual, multimodal — the everyday director for quick takes."]].map(([nm, img, giant, num, cap]) => (
+          {[["GPT-6.3 Astra","/hero/astronaut.jpg","ASTRA","6.3","Hears and sees your reference, sound, dialogue and video-aware directing."],
+            ["Claude Opus 5.6","/hero/tokyo.jpg","OPUS","5.6","Plans the hardest shots, multi-beat sequences, exact detail, no dropped instructions."],
+            ["Gemini 4 Neon","/hero/concert.jpg","NEON","4","Fast, visual, multimodal, the everyday director for quick takes."]].map(([nm, img, giant, num, cap]) => (
             <a key={nm} className="vmodelcard vbraincard" href="#create">
               <img src={img} alt="" />
               <span className="vmodelgiant">{giant}<i>{num}</i></span>
-              <div className="vmodelbody"><h3>{nm}</h3><p>{cap}</p><span className="vbrainchip">Pro brain — your key or credits</span></div>
+              <div className="vmodelbody"><h3>{nm}</h3><p>{cap}</p><span className="vbrainchip">Pro brain, your key or credits</span></div>
             </a>
           ))}
         </div>
-        <p className="vbody">A free director brain is included for everyone. Pro brains run on your own key or plan credits — never billed silently.</p>
+        <p className="vbody">A free director brain is included for everyone. Pro brains run on your own key or plan credits, never billed silently.</p>
       </section>
 
       <section className="vsec">
@@ -1313,7 +1313,7 @@ User idea: ${text}`;
         <h2 className="vh2">Beyond<br />generating</h2>
         <div className="vaccord">
           {[["Recast the subject","/hero/skate.jpg","Keep the movement, swap who's in it: pull a frame, edit it, animate it back into the same shot.","#gallery"],
-            ["Direct, don't prompt","/hero/chef.jpg","Framing, rhythm and beats written for you — the engine choice is already handled.","#create"],
+            ["Direct, don't prompt","/hero/chef.jpg","Framing, rhythm and beats written for you, the engine choice is already handled.","#create"],
             ["Sound, soon","/hero/concert.jpg","Voices and dubbing are next into the studio, routed the same invisible way.","#studio-feature"]].map(([t, img, d, href], i) => (
             <details key={t} open={i === 0}>
               <summary><span>{t}</span><i>+</i></summary>
@@ -1349,7 +1349,7 @@ User idea: ${text}`;
       <section className="vsec" id="pricing">
         <p className="veyebrow">Plans</p>
         <h2 className="vh2">One plan.<br />Every top model.</h2>
-        <p className="vbody">One plan instead of 5 subscriptions — every brain and engine Vima routes to, covered. As Vima-1 comes online it becomes the default: same price, better takes.</p>
+        <p className="vbody">One plan instead of 5 subscriptions, every brain and engine Vima routes to, covered. As Vima-1 comes online it becomes the default: same price, better takes.</p>
         <div className="vpricing">
           {[["Free","$0","3 shots/day","Director routing, camera moves, library and editor. No card.",0],
             ["Creator","$12","300 credits/mo","Priority routing, longer takes, Scenebuilder, judge scoring.",1],
@@ -1367,17 +1367,17 @@ User idea: ${text}`;
         </div>
         <input type="email" className="vwait" placeholder="Email for paid-tier launch (payments not live yet)"
           value={waitEmail} onChange={(e) => setWaitEmail(e.target.value)} autoComplete="email" />
-        <p className="vbody">Paid tiers launch soon — the waitlist hears first. Free is live now.</p>
+        <p className="vbody">Paid tiers launch soon, the waitlist hears first. Free is live now.</p>
       </section>
 
       <section className="vsec vfaq">
         <p className="veyebrow">Questions</p>
         <h2 className="vh2">Asked, answered</h2>
         <div className="vfaqgrid">
-        {[["Do I need to know AI models?","No — that search is exactly what Vima removes. Describe the shot; the director handles the rest."],
+        {[["Do I need to know AI models?","No, that search is exactly what Vima removes. Describe the shot; the director handles the rest."],
           ["What does it cost to start?","Nothing. Free shots daily, no card. Paid plans add credits and priority routing."],
           ["Which model will I get?","Whichever fits the shot. Brains and engines are cast per prompt and rerouted if busy."],
-          ["Can I keep a consistent style?","Yes — edit, variation, animate, frame-extract and Scenebuilder keep your world intact."]].map(([q, a]) => (
+          ["Can I keep a consistent style?","Yes, edit, variation, animate, frame-extract and Scenebuilder keep your world intact."]].map(([q, a]) => (
           <details key={q}><summary>{q}<span>+</span></summary><p>{a}</p></details>
         ))}
         </div>
@@ -1397,7 +1397,7 @@ User idea: ${text}`;
 
       <div className="studiolabel" id="studio"><span>Studio</span></div>
 
-      {/* Composer — Flow prompt box × Higgsfield control bar */}
+      {/* Composer, Flow prompt box × Higgsfield control bar */}
       <section className="composer" id="create">
         <div className="modes">
           {[["text", "Text to Video"], ["frames", "Frames to Video"], ["ingredients", "Ingredients to Video"]].map(([id, nm]) => (
@@ -1406,7 +1406,7 @@ User idea: ${text}`;
           ))}
         </div>
         <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Describe the shot — Vima picks the engine. A red robot kid with a glowing heart runs through rainy Seattle at night, slips, gets up laughing, then fireworks explode over the Space Needle as the camera orbits…" />
+          placeholder="Describe the shot. Vima picks the engine. A red robot kid with a glowing heart runs through rainy Seattle at night, slips, gets up laughing, then fireworks explode over the Space Needle as the camera orbits…" />
         <div className="attachrow">
           <label className="attach">＋ Start frame
             <input type="file" accept="image/*" hidden onChange={onPhoto} /></label>
@@ -1475,7 +1475,7 @@ User idea: ${text}`;
 
       {spec && (
         <section className="panel editor">
-          <p className="label">Vima Director — shot spec</p>
+          <p className="label">Vima Director: shot spec</p>
           {[["subject", "Subject"], ["action", "Action over time"], ["setting", "Setting"], ["lighting", "Lighting"], ["mood", "Mood"]].map(([k, nm]) => (
             <div key={k} className="specrow">
               <span>{nm}</span>
@@ -1527,13 +1527,13 @@ User idea: ${text}`;
         {mode === "freeai" ? (
           <div className="stack">
             <div className="cost">Describe the shot. Vima classifies it (action, anime, face, product, landscape…), routes the best engine, and reroutes automatically if the studio is busy. 1–5 min.</div>
-            <details className="backstage"><summary>Backstage — manual override</summary>
+            <details className="backstage"><summary>Backstage: manual override</summary>
             <div className="row">
               {[["auto", "Auto (recommended)"], ["wan", "Motion engine"], ["hunyuan", "Cinema engine"], ["ltx", "Draft engine"]].map(([id, nm]) => (
                 <button key={id} className={`chip ${freeModel === id ? "on" : ""}`} onClick={() => setFreeModel(id)}>{nm}</button>
               ))}
             </div></details>
-            <input type="password" placeholder="Studio access token (optional, free) (hf_…) — free, no card" value={hfToken} autoComplete="off"
+            <input type="password" placeholder="Studio access token (optional, free) (hf_…), free, no card" value={hfToken} autoComplete="off"
               onChange={(e) => { setHfToken(e.target.value); localStorage.setItem("mf-hf-token", e.target.value.trim()); setHfStatus(""); }}
               onBlur={async () => {
                 if (!hfToken.trim()) return;
@@ -1542,8 +1542,8 @@ User idea: ${text}`;
                   const r = await fetch("https://huggingface.co/api/whoami-v2", { headers: { Authorization: `Bearer ${hfToken.trim()}` } });
                   if (!r.ok) throw new Error(r.status);
                   const d = await r.json();
-                  setHfStatus(`✅ Token works — ${d.name}. Hit Generate.`);
-                } catch { setHfStatus("⚠️ Token check failed — re-copy it, or hit Generate and see."); }
+                  setHfStatus(`✅ Token works, ${d.name}. Hit Generate.`);
+                } catch { setHfStatus("⚠️ Token check failed, re-copy it, or hit Generate and see."); }
               }} />
             {hfStatus && <p className="small">{hfStatus}</p>}
             <p className="small">Optional free token raises your daily studio capacity. Details in Backstage below.</p>
@@ -1555,7 +1555,7 @@ User idea: ${text}`;
           </div>
         ) : mode === "wangp" ? (
           <div className="stack">
-            <div className="cost">Run Vima on your own GPU — unlimited, your hardware.</div>
+            <div className="cost">Run Vima on your own GPU, unlimited, your hardware.</div>
             <div className="row">
               <a className="chip" href="https://github.com/deepbeepmeep/Wan2GP" target="_blank" rel="noreferrer">Local engine repo</a>
               <a className="chip" href="https://github.com/kumailrizvi890/vima/blob/main/kaggle/wangp-free-ai.md" target="_blank" rel="noreferrer">Kaggle guide</a>
@@ -1584,7 +1584,7 @@ User idea: ${text}`;
       <section id="gallery">
         <div className="sectionhead"><h2>Last Made</h2><span>{library.length ? `${library.length} · everything editable` : "Your generations land here"}</span></div>
         {library.length === 0
-          ? <div className="empty">No generations yet — write a prompt above and hit Generate.</div>
+          ? <div className="empty">No generations yet, write a prompt above and hit Generate.</div>
           : <div className="gallery">
               {library.map((i) => (
                 <div className="gcard" key={i.id}>
@@ -1603,7 +1603,7 @@ User idea: ${text}`;
       <section className="panel" id="scene">
         <p className="label">🎞 Scenebuilder</p>
         <p className="small">{sceneIds.length
-          ? `${sceneIds.length} clips in tap order — stitch into one ${aspect} video.`
+          ? `${sceneIds.length} clips in tap order, stitch into one ${aspect} video.`
           : "Add library videos with 🎞 to build a sequence, Flow-style."}</p>
         <div className="row" style={{ marginTop: 8 }}>
           <button className="chip red on" disabled={!!busy || sceneIds.length < 2} onClick={stitchScene}>Stitch scene ({sceneIds.length})</button>
@@ -1611,8 +1611,8 @@ User idea: ${text}`;
         </div>
       </section>
 
-      <section className="panel"><details className="backstage"><summary>Backstage — engines, keys, owner</summary>
-        <p className="label">Infinity stones — every free power, one engine (yours)</p>
+      <section className="panel"><details className="backstage"><summary>Backstage: engines, keys, owner</summary>
+        <p className="label">Infinity stones: every free power, one engine (yours)</p>
         <div className="cost" style={{ marginBottom: 12 }}>🔒 Hard $0 cap on Vima itself: no card on file, free routes can never charge you. Pro brains (Astra/Opus) only run on a paid key you add yourself below.</div>
         <div className="limits">
           {[
@@ -1648,13 +1648,13 @@ User idea: ${text}`;
           </p>
         )}
         <div className="stack" style={{ marginTop: 14 }}>
-          <input type="password" placeholder="Gemini free API key (aistudio.google.com/apikey) — browser only"
+          <input type="password" placeholder="Gemini free API key (aistudio.google.com/apikey), browser only"
             value={geminiKey} autoComplete="off"
             onChange={(e) => { setGeminiKey(e.target.value); localStorage.setItem("mf-gemini-key", e.target.value.trim()); }} />
-          <input type="password" placeholder="Groq free API key (console.groq.com/keys) — browser only"
+          <input type="password" placeholder="Groq free API key (console.groq.com/keys), browser only"
             value={groqKey} autoComplete="off"
             onChange={(e) => { setGroqKey(e.target.value); localStorage.setItem("mf-groq-key", e.target.value.trim()); }} />
-          <input type="password" placeholder="Pollinations free API key (enter.pollinations.ai/keys) — backend video stone"
+          <input type="password" placeholder="Pollinations free API key (enter.pollinations.ai/keys), backend video stone"
             value={pollKey} autoComplete="off"
             onChange={(e) => { setPollKey(e.target.value); localStorage.setItem("mf-poll-key", e.target.value.trim()); }} />
           <p className="small">Free brains, no card. With either key the director brain becomes a real frontier-class LLM that catches every detail of your prompt. Keys never leave this browser except to Google/Groq.</p>
@@ -1665,19 +1665,19 @@ User idea: ${text}`;
                 onClick={() => { setBrainChoice(id); localStorage.setItem("mf-brain", id); }}>{nm}</button>
             ))}
           </div>
-          <p className="small">Auto routes sound/dialogue/reference shots to Astra, complex multi-shot to Opus, everything else to the free/Gemini brain. Pro brains are paid APIs — they only run with your key below, and Vima never bills you for them.</p>
-          <input type="password" placeholder="OpenAI key for GPT-6.3 Astra (platform.openai.com/api-keys) — paid, browser only"
+          <p className="small">Auto routes sound/dialogue/reference shots to Astra, complex multi-shot to Opus, everything else to the free/Gemini brain. Pro brains are paid APIs, they only run with your key below, and Vima never bills you for them.</p>
+          <input type="password" placeholder="OpenAI key for GPT-6.3 Astra (platform.openai.com/api-keys), paid, browser only"
             value={openaiKey} autoComplete="off"
             onChange={(e) => { setOpenaiKey(e.target.value); localStorage.setItem("mf-openai-key", e.target.value.trim()); }} />
-          <input type="password" placeholder="Anthropic key for Claude Opus 5.6 (console.anthropic.com) — paid, browser only"
+          <input type="password" placeholder="Anthropic key for Claude Opus 5.6 (console.anthropic.com), paid, browser only"
             value={anthropicKey} autoComplete="off"
             onChange={(e) => { setAnthropicKey(e.target.value); localStorage.setItem("mf-anthropic-key", e.target.value.trim()); }} />
-          <input type="text" placeholder="Vima-1 endpoint URL (your model — routed first when set)"
+          <input type="text" placeholder="Vima-1 endpoint URL (your model, routed first when set)"
             defaultValue={typeof window !== "undefined" ? localStorage.getItem("mf-vima1-endpoint") || "" : ""}
             onChange={(e) => localStorage.setItem("mf-vima1-endpoint", e.target.value.trim())} />
           <label className="small" style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <input type="checkbox" checked={owner} onChange={(e) => { setOwner(e.target.checked); localStorage.setItem("mf-owner", e.target.checked ? "1" : "0"); }} />
-            Owner mode — Kumail unlimited, hard $0, no credits ever
+            Owner mode, Kumail unlimited, hard $0, no credits ever
           </label>
           {owner && <p className="small">Owner mode on: every route free, no limits applied to you.</p>}
         </div>
@@ -1690,7 +1690,7 @@ User idea: ${text}`;
         <a href="#gallery"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg><span>Assets</span></a>
       </nav>
       <footer className="foot">
-        vima. — One studio, every model, zero searching. Describe it. Vima directs.
+        vima. One studio, every model, zero searching. Describe it. Vima directs.
         Share → Add to Home Screen to run it like an app.
       </footer>
     </main>

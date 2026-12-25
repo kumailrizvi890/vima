@@ -1,4 +1,4 @@
-# Vima-1 — Kumail's own video model
+# Vima-1: Kumail's own video model
 
 Not a wrapper. Open weights (Wan2.2 TI2V-5B, Apache-2.0) fine-tuned into a
 model that is yours: your data, your style, your limits, your backend.

@@ -1,8 +1,8 @@
 # Your own free backend on Modal ($30/month free compute)
 
 Modal Starter gives $30/month of free compute (card on file, billed per second,
-scale-to-zero). At L4/T4 rates that is roughly 40-55 GPU-hours a month —
-hundreds of Wan clips — resetting monthly. This is the closest thing to
+scale-to-zero). At L4/T4 rates that is roughly 40-55 GPU-hours a month, 
+hundreds of Wan clips, resetting monthly. This is the closest thing to
 "unlimited free" that actually exists, and it runs YOUR engine, not a shared demo.
 
 Setup (one time, ~10 min):

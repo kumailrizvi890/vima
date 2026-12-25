@@ -8,7 +8,7 @@ It will not run usefully on a phone or a MacBook Air.
 
 ## Your two free routes
 
-### A. Kaggle free T4 (no hardware needed) — untested, first run is a test
+### A. Kaggle free T4 (no hardware needed), untested, first run is a test
 1. kaggle.com → New Notebook → Accelerator **GPU T4 x2**, Internet **On**
    (phone verification required; ~30 GPU-hrs/week, personal/non-commercial).
 2. In a cell:
@@ -24,7 +24,7 @@ It will not run usefully on a phone or a MacBook Air.
    mode (`python wgp.py --process my_queue.zip`, queue saved from the UI).
    On Kaggle, prefer headless/queue work in the notebook over exposing a
    public tunnel. Download outputs from `/kaggle/working`.
-4. Stop the session when done — idle GPU still burns quota.
+4. Stop the session when done, idle GPU still burns quota.
 
 ### B. Windows laptop with NVIDIA GPU (best experience)
 1. `git clone https://github.com/deepbeepmeep/Wan2GP.git`
@@ -40,5 +40,5 @@ It will not run usefully on a phone or a MacBook Air.
 | **WanGP** | $0 | Kaggle T4 / NVIDIA PC | true AI video (Wan 2.2, MiniMax H3), minutes per clip |
 | Vima AI | ~25¢/clip | OpenRouter cloud | true AI video (HappyWan/H3), 1–3 min, no setup |
 
-Use only the official repo or wangp.ai — the project warns other sites using
+Use only the official repo or wangp.ai, the project warns other sites using
 the name are not affiliated.
