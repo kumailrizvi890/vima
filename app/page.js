@@ -1023,7 +1023,7 @@ User idea: ${text}`;
       },
       gemini: async () => {
         if (!geminiKey.trim()) return null;
-        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
           method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey.trim() },
           body: JSON.stringify({ contents: [{ parts: [{ text: instruction }] }] }),
         });
@@ -1472,7 +1472,7 @@ Return ONLY valid JSON, no markdown:
           body: JSON.stringify({ model: "gpt-6.3-astra", messages: [{ role: "user", content: instruction }] }) });
         const d = await r.json(); return d.choices?.[0]?.message?.content || ""; }],
       ["gemini", geminiKey, async () => {
-        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
           { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey.trim() },
             body: JSON.stringify({ contents: [{ parts: [{ text: instruction }] }] }) });
         const d = await r.json(); return d.candidates?.[0]?.content?.parts?.[0]?.text || ""; }],
