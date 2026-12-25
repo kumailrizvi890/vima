@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 
 const PRESETS = [
   ["dolly-in", "◎", "Dolly In", "slow push to subject"],
@@ -288,6 +289,34 @@ async function libAdd(item) {
   return new Promise((res) => { const tx = db.transaction("clips", "readwrite"); tx.objectStore("clips").put(item); tx.oncomplete = res; tx.onerror = res; });
 }
 
+
+// Distilled shot router (student): hashed unigrams -> softmax, same crc32
+// bucketing as the Python StudentFeaturizer in Kumail's distillation project.
+const CRC_TABLE = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(str) { let c = 0xffffffff; for (let i = 0; i < str.length; i++)
+  c = CRC_TABLE[(c ^ str.charCodeAt(i)) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function routeShot(prompt) {
+  const tokens = prompt.toLowerCase().match(/[a-z0-9]+/g) || [];
+  if (!tokens.length) return null;
+  const counts = {};
+  for (const t of tokens) { const b = crc32(t) % 96; counts[b] = (counts[b] || 0) + 1; }
+  const x = {}; let norm = 0;
+  for (const [b, n] of Object.entries(counts)) { x[b] = 1 + Math.log(n); norm += x[b] * x[b]; }
+  norm = Math.sqrt(norm) || 1;
+  const logits = ROUTER_BIAS.map((bias, c) => {
+    let s = bias;
+    for (const [b, v] of Object.entries(x)) s += ROUTER_WEIGHTS[c][b] * (v / norm);
+    return s;
+  });
+  const m = Math.max(...logits);
+  const exps = logits.map((z) => Math.exp(z - m));
+  const sum = exps.reduce((a, b) => a + b, 0);
+  const probs = exps.map((e) => e / sum);
+  const best = probs.indexOf(Math.max(...probs));
+  return { preset: ROUTER_CLASSES[best], confidence: probs[best] };
+}
+
 // ---- Free AI stones: Pollinations image + Hugging Face ZeroGPU video spaces ----
 const IMG_SIZES = { "9:16": [512, 704], "16:9": [704, 512], "1:1": [640, 640] };
 
@@ -381,8 +410,9 @@ async function gradioRun(space, data, imageBlob, hfToken, onStatus) {
         const raw = line.slice(5).trim();
         if (event === "complete") {
           const out = JSON.parse(raw);
-          const first = Array.isArray(out) ? out[0] : out;
-          const file = first?.video || first;
+          let first = Array.isArray(out) ? out[0] : out;
+          if (Array.isArray(first)) first = first[0];
+          const file = first?.video || first?.image || first;
           const url = file?.url || (file?.path ? `${base}/gradio_api/file=${file.path}` : null);
           if (!url) throw new Error(`${space.name} finished but returned no video`);
           return url;
@@ -518,10 +548,8 @@ export default function Home() {
     setError(""); setNotice(""); setBusy("Generating AI image (free)…");
     try {
       const blob = await fetchAIImage(prompt, aspect, setBusy);
-      const img = new Image();
-      img.onload = () => { photoRef.current = img; setSourceKind("photo"); };
-      img.src = URL.createObjectURL(blob);
-      setNotice("AI image ready — now in your preview. Hit Generate for AI video, or Instant for a camera move.");
+      await saveClip(blob, { preset, model: "AI image", mode: "image", type: "image", ext: "jpg", prompt });
+      await setSourceFromBlob(blob, "AI image ready — saved to library, in your preview. Animate it, edit it, or make a variation.");
     } catch (e) { setError(e.message); }
     setBusy("");
   }
@@ -622,6 +650,132 @@ export default function Home() {
     setError("");
   }
 
+
+  const [selected, setSelected] = useState(null);
+  const [editText, setEditText] = useState("");
+
+  async function blobToImage(blob) {
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = URL.createObjectURL(blob); });
+    return img;
+  }
+  async function setSourceFromBlob(blob, note) {
+    const img = await blobToImage(blob);
+    photoRef.current = img; setSourceKind("photo");
+    if (note) setNotice(note);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  async function frameBlob(item, at = 0.15) {
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.src = item.url || URL.createObjectURL(item.blob);
+    await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej; });
+    v.currentTime = Math.min(at, Math.max(0, v.duration - 0.05));
+    await new Promise((res) => (v.onseeked = res));
+    const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext("2d").drawImage(v, 0, 0);
+    return await new Promise((res) => c.toBlob(res, "image/jpeg", 0.92));
+  }
+  async function useAsSource(item) {
+    setError("");
+    const blob = item.type === "image" ? item.blob : await frameBlob(item);
+    await setSourceFromBlob(blob, "Loaded into preview as your source. Edit it, animate it, or instant-render it.");
+  }
+  async function extractFrame(item) {
+    setError(""); setBusy("Extracting frame…");
+    try {
+      const blob = await frameBlob(item, 0.4);
+      await saveClip(blob, { preset, model: "frame", mode: "image", type: "image", ext: "jpg", prompt: item.prompt || prompt });
+      setNotice("Frame saved as an image — edit it or animate it below.");
+    } catch (e) { setError(e.message); }
+    setBusy("");
+  }
+  async function variation(item) {
+    setError(""); setBusy("Generating variation (free)…");
+    try {
+      const blob = await fetchAIImage(item.prompt || prompt, aspect, setBusy);
+      await saveClip(blob, { preset, model: "AI image", mode: "image", type: "image", ext: "jpg", prompt: item.prompt || prompt });
+      await setSourceFromBlob(blob, "Variation ready in preview and library.");
+    } catch (e) { setError(e.message); }
+    setBusy("");
+  }
+  async function editImage(item) {
+    if (!editText.trim()) { setError("Type the tiny change first — e.g. make it daytime, add snow, remove the car."); return; }
+    setError(""); setProgress(10);
+    const imageBlob = item.type === "image" ? item.blob : await frameBlob(item);
+    const chain = [
+      { id: "kontext", name: "FLUX Kontext", host: "black-forest-labs-flux-1-kontext-dev.hf.space", ep: "infer", needsImage: true,
+        data: (img, p) => [img, p, 0, true, 2.5, 28] },
+      { id: "qwenedit", name: "Qwen Image Edit", host: "multimodalart-qwen-image-edit-fast.hf.space", ep: "infer", needsImage: true,
+        data: (img, p) => [img, p, 0, true, 4, 8, true] },
+    ];
+    const errors = [];
+    for (const space of chain) {
+      try {
+        setBusy(`Editing with ${space.name} on free GPU…`);
+        const url = await gradioRun(space, [editText.trim()], imageBlob, hfToken.trim(),
+          (s) => { setBusy(s); setProgress((p) => Math.min(92, p + 3)); });
+        const r = await fetch(url); if (!r.ok) throw new Error("edited image download failed");
+        const blob = await r.blob();
+        await saveClip(blob, { preset, model: space.name, mode: "image", type: "image", ext: "jpg", prompt: item.prompt || prompt });
+        await setSourceFromBlob(blob, `Edited with ${space.name} — "${editText.trim()}". Animate it or edit again.`);
+        setBusy(""); setProgress(0); return;
+      } catch (e) { errors.push(e.message); }
+    }
+    setError(`Edit chain couldn't run: ${errors.join(" · ")}. ${hfToken.trim() ? "Daily free GPU minutes may be used up." : "Add your free Hugging Face token in Free AI Video first."}`);
+    setBusy(""); setProgress(0);
+  }
+  async function animateItem(item) {
+    await useAsSource(item);
+    setMode("freeai");
+    setNotice("Source loaded. Hit Generate free AI video — or switch to Instant for a camera move.");
+  }
+  async function remixVideo(item, speed) {
+    setError(""); setBusy(`Remixing at ${speed}×…`); setProgress(0);
+    try {
+      const v = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.src = item.url || URL.createObjectURL(item.blob);
+      await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej; });
+      const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const mime = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"]
+        .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
+      if (!mime) throw new Error("This browser can't record video.");
+      const rec = new MediaRecorder(cv.captureStream(30), { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+      const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      const done = new Promise((res) => (rec.onstop = res));
+      v.playbackRate = speed;
+      rec.start(200); await v.play();
+      await new Promise((resolve) => {
+        const tick = () => {
+          const t = v.duration ? v.currentTime / v.duration : 1;
+          drawFrame(cv.getContext("2d"), W, H, v, preset, t, { intensity, ...fx, prompt: "" });
+          setProgress(Math.round(t * 100));
+          if (!v.ended && t < 1) requestAnimationFrame(tick); else resolve();
+        };
+        requestAnimationFrame(tick);
+      });
+      rec.stop(); await done;
+      const blob = new Blob(chunks, { type: mime.split(";")[0] });
+      await saveClip(blob, { preset, model: `remix ${speed}x`, mode: "free", type: "video", ext: mime.includes("mp4") ? "mp4" : "webm", prompt: item.prompt || prompt });
+      setNotice(`Remix done at ${speed}× in ${aspect} with your current camera preset + effects.`);
+    } catch (e) { setError(e.message); }
+    setBusy(""); setProgress(0);
+  }
+  function itemActions(item) {
+    return (
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="chip" disabled={!!busy} onClick={() => { setSelected(item); setEditText(""); }}>✏️ Edit</button>
+        <button className="chip" disabled={!!busy} onClick={() => animateItem(item)}>🎬 Animate</button>
+        <button className="chip" disabled={!!busy} onClick={() => useAsSource(item)}>📌 Use as source</button>
+        {item.type === "image"
+          ? <button className="chip" disabled={!!busy} onClick={() => variation(item)}>🔁 Variation</button>
+          : <button className="chip" disabled={!!busy} onClick={() => extractFrame(item)}>🖼 Extract frame</button>}
+        {item.type !== "image" && [0.5, 2].map((s) => (
+          <button key={s} className="chip" disabled={!!busy} onClick={() => remixVideo(item, s)}>{s}× remix</button>
+        ))}
+      </div>
+    );
+  }
+
   async function shareResult() {
     if (!result) return;
     const file = new File([result.blob], `motionfield-${result.preset}.${result.ext || "webm"}`, { type: result.blob.type });
@@ -632,8 +786,8 @@ export default function Home() {
     <main className="wrap">
       <div className="top">
         <div className="logo">◎</div>
-        <div><h1>MotionField</h1><p>Image &amp; idea → cinematic video. No subscription.</p></div>
-        <span className="pill">$0 mode on</span>
+        <div><h1>MotionField</h1><p>Prompt → AI image → AI video. Every free model, one studio.</p></div>
+        <span className="pill">💎 Free AI on</span>
       </div>
 
       <div className="cols">
@@ -662,6 +816,12 @@ export default function Home() {
                 <button key={ex} className="chip" onClick={() => { setPrompt(ex); setSeed(Math.floor(Math.random() * 99999) + 1); setSourceKind("scene"); }}>{ex}</button>
               ))}
             </div>
+            {(() => { const r = routeShot(prompt); return r && r.preset !== preset ? (
+              <div className="row" style={{ marginTop: 10 }}>
+                <button className="chip" onClick={() => setPreset(r.preset)}>
+                  🧠 Distilled router suggests {PRESETS.find((p) => p[0] === r.preset)?.[2]} · {Math.round(r.confidence * 100)}% — tap to apply
+                </button>
+              </div>) : null; })()}
             <p className="small">Prompt + camera preset is the whole recipe. Free AI Video generates an AI starting frame from your prompt, then a real AI video model animates it. Upload a photo to animate yours instead.</p>
           </section>
 
@@ -696,17 +856,25 @@ export default function Home() {
           </section>
 
           <section className="card">
-            <p className="label">4 · Engine</p>
-            <div className="row">
-              <button className={`chip red ${mode === "freeai" ? "on" : ""}`} onClick={() => setMode("freeai")}>💎 Free AI Video</button>
-              <button className={`chip red ${mode === "free" ? "on" : ""}`} onClick={() => setMode("free")}>⚡ Instant camera</button>
-              <button className={`chip red ${mode === "flow" ? "on" : ""}`} onClick={() => setMode("flow")}>🌊 Google Flow free</button>
-              <button className={`chip red ${mode === "wangp" ? "on" : ""}`} onClick={() => setMode("wangp")}>🖥️ WanGP free GPU</button>
-              <button className={`chip red ${mode === "ai" ? "on" : ""}`} onClick={() => setMode("ai")}>✨ Paid AI</button>
+            <p className="label">4 · Engine — pick your stone</p>
+            <div className="engines">
+              {[
+                ["freeai", "💎", "Free AI Video", "Wan 2.2 → Hunyuan → LTX", "5 GPU-min/day · free token"],
+                ["free", "⚡", "Instant Camera", "Rendered on this phone", "Unlimited · no queue"],
+                ["flow", "🌊", "Google Flow", "Veo Lite in Google's app", "50 credits/day free"],
+                ["wangp", "🖥️", "WanGP", "Wan 2.2 / MiniMax H3 local", "Unlimited · needs NVIDIA/Kaggle"],
+                ["ai", "✨", "Paid AI", "HappyWan / MiniMax H3 cloud", "~25¢/clip · zero queue"],
+              ].map(([id, ic, nm, ds, lim]) => (
+                <button key={id} className={`engine ${mode === id ? "on" : ""}`} onClick={() => setMode(id)}>
+                  <span className="eic">{ic}</span>
+                  <span className="ebody"><span className="enm">{nm}</span><span className="eds">{ds}</span></span>
+                  <span className="elim">{lim}</span>
+                </button>
+              ))}
             </div>
             {mode === "freeai" ? (
               <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
-                <div className="cost">Real AI video, $0: AI image → <b>Wan 2.2</b> → HunyuanVideo 1.5 → LTX-Video fallback chain on Hugging Face free GPUs. Takes 1–5 min in queue.</div>
+                <div className="cost">Real AI video, $0: AI image → <b>Wan 2.2 Lightning</b> (4-step distilled student) → HunyuanVideo 1.5 → <b>LTX-Video Distilled</b> on Hugging Face free GPUs. Distilled models = big teacher quality, few steps, fits free quota. Takes 1–5 min in queue.</div>
                 <div className="row">
                   {[["auto", "Auto chain"], ["wan", "Wan 2.2"], ["hunyuan", "Hunyuan 1.5"], ["ltx", "LTX text→video"]].map(([id, nm]) => (
                     <button key={id} className={`chip ${freeModel === id ? "on" : ""}`} onClick={() => setFreeModel(id)}>{nm}</button>
@@ -784,24 +952,49 @@ export default function Home() {
 
           {result && (
             <section className="card">
-              <p className="label">Your clip</p>
-              <video className="result" src={result.url} controls playsInline loop />
+              <p className="label">{result.type === "image" ? "Your image" : "Your clip"} · {result.model || ""}</p>
+              {result.type === "image"
+                ? <img className="result" src={result.url} alt="Generated" />
+                : <video className="result" src={result.url} controls playsInline loop />}
               <div className="row">
                 <a className="dl" href={result.url} download={`motionfield-${result.preset}.${result.ext || "webm"}`}>⬇ Download</a>
                 <button className="dl" onClick={shareResult}>Share</button>
               </div>
+              {itemActions(result)}
+            </section>
+          )}
+
+          {selected && (
+            <section className="card editor">
+              <p className="label">✏️ Edit {selected.type === "image" ? "image" : "video frame"} — tiny change, same shot</p>
+              {selected.type === "image"
+                ? <img className="result" src={selected.url} alt="Editing" />
+                : <video className="result" src={selected.url} controls playsInline muted loop />}
+              <input type="text" placeholder="e.g. make it daytime · add snow · remove the car · neon signs pink"
+                value={editText} onChange={(e) => setEditText(e.target.value)} style={{ marginTop: 10 }} />
+              <div className="row" style={{ marginTop: 10 }}>
+                <button className="chip red on" disabled={!!busy} onClick={() => editImage(selected)}>Apply edit · free GPU</button>
+                <button className="chip" disabled={!!busy} onClick={() => variation(selected)}>🔁 Variation</button>
+                <button className="chip" disabled={!!busy} onClick={() => animateItem(selected)}>🎬 Animate this</button>
+                <button className="chip" onClick={() => setSelected(null)}>Close</button>
+              </div>
+              <p className="small">Edits run FLUX Kontext → Qwen Image Edit on the same free GPU quota. The original stays in your library — every edit is a new version you can keep editing, animate, or convert back.</p>
             </section>
           )}
 
           {library.length > 0 && (
             <section className="card">
-              <p className="label">Library · saved on this device{library.length ? ` (${library.length})` : ""}</p>
+              <p className="label">Library · everything editable{library.length ? ` (${library.length})` : ""}</p>
               <div className="lib">
                 {library.map((i) => (
                   <div className="libItem" key={i.id}>
-                    <video src={i.url} controls playsInline muted loop />
-                    <p>{i.mode === "ai" ? "✨ Paid AI" : i.mode === "freeai" ? `💎 ${i.model || "Free AI"}` : "⚡ Instant"} · {i.preset} · {new Date(i.at).toLocaleDateString()}</p>
-                    <a href={i.url} download={`motionfield-${i.preset}.${i.ext || "webm"}`}>Download</a>
+                    {i.type === "image"
+                      ? <img src={i.url} alt="Generated" />
+                      : <video src={i.url} controls playsInline muted loop />}
+                    <p>{i.type === "image" ? "🖼" : "🎬"} {i.model || i.mode} · {i.preset} · {new Date(i.at).toLocaleDateString()}</p>
+                    {i.prompt && <p className="libPrompt">{i.prompt}</p>}
+                    <a href={i.url} download={`motionfield-${i.preset}.${i.ext || "webm"}`}>⬇ Download</a>
+                    {itemActions(i)}
                   </div>
                 ))}
               </div>
