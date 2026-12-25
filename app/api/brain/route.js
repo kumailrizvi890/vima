@@ -6,11 +6,12 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(req) {
-  const { instruction } = await req.json().catch(() => ({}));
+  const { instruction, brain } = await req.json().catch(() => ({}));
+  const only = ["gemini","groq","openrouter","pollinations"].includes(brain) ? brain : "";
   if (!instruction || instruction.length > 12000)
     return Response.json({ error: "instruction required" }, { status: 400 });
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
-  const server = await serverBrain(instruction, ip);
+  const server = await serverBrain(instruction, ip, only);
   const errHeader = server.errors?.length
     ? encodeURIComponent(JSON.stringify(server.errors)).slice(0, 900) : "";
   if (server.text)
