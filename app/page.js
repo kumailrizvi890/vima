@@ -558,7 +558,16 @@ export default function Home() {
     setError(""); setNotice(""); setProgress(4);
     if (hfToken.trim()) localStorage.setItem("mf-hf-token", hfToken.trim());
     const presetName = PRESETS.find((p) => p[0] === preset)?.[2] || preset;
-    const fullPrompt = `${prompt}. Camera movement: ${presetName.toLowerCase()}. Cinematic, smooth motion, high quality, no text, no captions, no watermark.`;
+    let activeSpec = spec;
+    if (enhance && (!activeSpec || activeSpec.forPrompt !== prompt)) {
+      setBusy("🧠 Director brain reading your prompt…");
+      activeSpec = { ...(await compilePrompt(prompt)), forPrompt: prompt };
+      setSpec(activeSpec);
+      if (activeSpec.camera && PRESETS.some((p) => p[0] === activeSpec.camera)) setPreset(activeSpec.camera);
+    }
+    const shots = activeSpec?.shots?.length ? activeSpec.shots : [{ beat: prompt, video_prompt: prompt }];
+    const fullPrompt = activeSpec?.video_prompt ||
+      `${prompt}. Camera movement: ${presetName.toLowerCase()}. Cinematic, smooth motion, high quality, no text, no captions, no watermark.`;
     try {
       let imageBlob = null;
       if (sourceKind === "photo" && photoRef.current) {
@@ -570,7 +579,7 @@ export default function Home() {
         imageBlob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.9));
       } else {
         setBusy("Step 1/2 · Generating AI starting frame (free)…");
-        imageBlob = await fetchAIImage(prompt, aspect, setBusy);
+        imageBlob = await fetchAIImage(activeSpec?.image_prompt || prompt, aspect, setBusy);
         const img = new Image();
         img.onload = () => { photoRef.current = img; setSourceKind("photo"); };
         img.src = URL.createObjectURL(imageBlob);
@@ -587,8 +596,8 @@ export default function Home() {
           const vr = await fetch(url);
           if (!vr.ok) throw new Error("clip download failed");
           const blob = await vr.blob();
-          await saveClip(blob, { preset, model: space.name, mode: "freeai", ext: "mp4" });
-          setNotice(`Real AI video done with ${space.name} — $0. Saved to your library below.`);
+          await saveClip(blob, { preset, model: space.name, mode: "freeai", type: "video", ext: "mp4", prompt });
+          setNotice(`Real AI video done with ${space.name} — $0.${shots.length > 1 ? ` Beat 1 of ${shots.length}: generate the rest from the shot spec, then stitch in Scenebuilder.` : ""} Saved to your library below.`);
           setBusy(""); setProgress(0); return;
         } catch (e) { errors.push(e.message); }
       }
@@ -769,11 +778,134 @@ export default function Home() {
         {item.type === "image"
           ? <button className="chip" disabled={!!busy} onClick={() => variation(item)}>🔁 Variation</button>
           : <button className="chip" disabled={!!busy} onClick={() => extractFrame(item)}>🖼 Extract frame</button>}
+        {item.type !== "image" && (
+          <button className={`chip ${sceneIds.includes(item.id) ? "red on" : ""}`}
+            onClick={() => setSceneIds(sceneIds.includes(item.id) ? sceneIds.filter((x) => x !== item.id) : [...sceneIds, item.id])}>
+            🎞 {sceneIds.includes(item.id) ? `Scene #${sceneIds.indexOf(item.id) + 1}` : "Add to scene"}
+          </button>
+        )}
         {item.type !== "image" && [0.5, 2].map((s) => (
           <button key={s} className="chip" disabled={!!busy} onClick={() => remixVideo(item, s)}>{s}× remix</button>
         ))}
       </div>
     );
+  }
+
+
+  const [spec, setSpec] = useState(null);
+  const [enhance, setEnhance] = useState(true);
+  const [flowMode, setFlowMode] = useState("text"); // text | frames | ingredients
+  const [sceneIds, setSceneIds] = useState([]);
+
+  function localSpec(text) {
+    const r = routeShot(text);
+    return {
+      subject: text, action: "subject moves naturally through the scene",
+      setting: "", camera: r?.preset || preset, lighting: "cinematic lighting",
+      mood: "", image_prompt: text + ", cinematic still frame, detailed, photorealistic",
+      video_prompt: text + ". The subject performs the action with real physical motion over time, environment reacts, camera moves as directed, cinematic, smooth, no text, no watermark.",
+      negative: "blurry, deformed, watermark, text, captions, logo, static image, frozen",
+      shots: [{ beat: text, video_prompt: text }],
+      source: "local parser (distilled router)",
+    };
+  }
+  async function compilePrompt(text) {
+    const instruction = `You are a film director prompt compiler for AI video. Understand the user's full intent, every specific detail, number, color, sequence and instruction. Return ONLY valid JSON, no markdown:
+{"subject":"who/what, exact appearance","action":"what happens over time, in order, with physics","setting":"where, exact details","camera":"dolly-in|orbit|fpv|aerial|arc|crash-zoom|handheld|static","lighting":"...","mood":"...","image_prompt":"one detailed still first-frame prompt capturing subject+setting+lighting, no text","video_prompt":"one detailed motion prompt: subject action beat by beat over time, environment reacting, camera movement, ending state, no text no watermark","negative":"things to avoid","shots":[{"beat":"short label","video_prompt":"motion prompt for this beat only"}]}
+Split shots into 1-3 beats ONLY if the idea has a clear sequence; otherwise 1 shot. Never drop a user detail. Never add text/captions unless asked.
+User idea: ${text}`;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        let r, body;
+        try {
+          r = await fetch(`https://text.pollinations.ai/${encodeURIComponent(instruction)}?model=openai-fast`);
+          body = await r.text();
+          if (!r.ok && !body.includes("Free limit")) throw new Error("direct failed");
+        } catch {
+          r = await fetch("/api/brain", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ instruction }) });
+          body = await r.text();
+        }
+        const match = body.match(/\{[\s\S]*\}/);
+        if (r.ok && match) {
+          const parsed = JSON.parse(match[0]);
+          if (parsed.video_prompt) return { ...parsed, source: "AI director brain (free LLM)" };
+        }
+        if (body.includes("Free limit") || body.includes("at its limit") || body.includes("Retry after")) {
+          if (attempt < 2) {
+            setBusy("Director brain queue busy — retrying in 20s…");
+            await new Promise((res) => setTimeout(res, 20000));
+            continue;
+          }
+        }
+        break;
+      } catch { break; }
+    }
+    if (apiKey.trim()) {
+      try {
+        const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey.trim()}` },
+          body: JSON.stringify({ model: "meta-llama/llama-3.3-70b-instruct:free",
+            messages: [{ role: "user", content: instruction }] }),
+        });
+        const d = await r.json();
+        const body = d.choices?.[0]?.message?.content || "";
+        const match = body.match(/\{[\s\S]*\}/);
+        if (match) {
+          const parsed = JSON.parse(match[0]);
+          if (parsed.video_prompt) return { ...parsed, source: "AI director brain (OpenRouter free LLM)" };
+        }
+      } catch {}
+    }
+    return localSpec(text);
+  }
+  async function enhancePrompt() {
+    setError(""); setBusy("🧠 Director brain reading your prompt…");
+    const s = await compilePrompt(prompt);
+    setSpec(s);
+    if (s.camera && PRESETS.some((p) => p[0] === s.camera)) setPreset(s.camera);
+    setBusy("");
+    setNotice(`Understood: ${s.subject || prompt}${s.shots?.length > 1 ? ` · ${s.shots.length} beats` : ""}. Check the shot spec below, edit anything, then Generate.`);
+    return s;
+  }
+  async function stitchScene() {
+    const clips = sceneIds.map((id) => library.find((i) => i.id === id)).filter(Boolean);
+    if (clips.length < 2) { setError("Add at least 2 clips to the scene first (🎞 Scene button on library videos)."); return; }
+    setError(""); setBusy("Stitching scene…"); setProgress(0);
+    try {
+      const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const mime = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"]
+        .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
+      if (!mime) throw new Error("This browser can't record video.");
+      const rec = new MediaRecorder(cv.captureStream(30), { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+      const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      const done = new Promise((res) => (rec.onstop = res));
+      rec.start(200);
+      for (let idx = 0; idx < clips.length; idx++) {
+        const v = document.createElement("video");
+        v.muted = true; v.playsInline = true; v.src = clips[idx].url;
+        await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej; });
+        await v.play();
+        await new Promise((resolve) => {
+          const tick = () => {
+            const ctx = cv.getContext("2d");
+            const scale = Math.max(W / v.videoWidth, H / v.videoHeight);
+            const dw = v.videoWidth * scale, dh = v.videoHeight * scale;
+            ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+            ctx.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh);
+            setProgress(Math.round(((idx + (v.duration ? v.currentTime / v.duration : 1)) / clips.length) * 100));
+            if (!v.ended) requestAnimationFrame(tick); else resolve();
+          };
+          requestAnimationFrame(tick);
+        });
+      }
+      rec.stop(); await done;
+      const blob = new Blob(chunks, { type: mime.split(";")[0] });
+      await saveClip(blob, { preset, model: `scene x${clips.length}`, mode: "free", type: "video", ext: mime.includes("mp4") ? "mp4" : "webm", prompt });
+      setNotice(`Scene stitched from ${clips.length} clips — saved to library.`);
+    } catch (e) { setError(e.message); }
+    setBusy(""); setProgress(0);
   }
 
   async function shareResult() {
@@ -798,7 +930,14 @@ export default function Home() {
 
         <div>
           <section className="card">
-            <p className="label">1 · Your scene</p>
+            <p className="label">1 · Create — like Flow, powered like Higgsfield</p>
+            <div className="row" style={{ marginBottom: 10 }}>
+              {[["text", "🎬 Text to Video"], ["frames", "🖼 Frames to Video"], ["ingredients", "🧩 Ingredients"]].map(([id, nm]) => (
+                <button key={id} className={`chip ${flowMode === id ? "on" : ""}`}
+                  onClick={() => { setFlowMode(id); if (id === "text") setSourceKind("scene"); }}>{nm}</button>
+              ))}
+              <button className={`chip ${enhance ? "red on" : ""}`} onClick={() => setEnhance(!enhance)}>🧠 Director brain {enhance ? "on" : "off"}</button>
+            </div>
             <div className="row" style={{ marginBottom: 10 }}>
               <button className={`chip ${sourceKind === "scene" ? "on" : ""}`} onClick={() => setSourceKind("scene")}>✨ Generated scene</button>
               <label className={`chip ${sourceKind === "photo" ? "on" : ""}`} style={{ cursor: "pointer" }}>
@@ -822,11 +961,44 @@ export default function Home() {
                   🧠 Distilled router suggests {PRESETS.find((p) => p[0] === r.preset)?.[2]} · {Math.round(r.confidence * 100)}% — tap to apply
                 </button>
               </div>) : null; })()}
-            <p className="small">Prompt + camera preset is the whole recipe. Free AI Video generates an AI starting frame from your prompt, then a real AI video model animates it. Upload a photo to animate yours instead.</p>
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="chip red on" disabled={!!busy} onClick={enhancePrompt}>🧠 Understand my prompt</button>
+            </div>
+            <p className="small">Write it like you think it — complex, specific, sequenced. The director brain breaks it into subject, action, setting, camera and beats, then each model gets the dialect it understands best.</p>
+            <p className="small" style={{ display: "none" }}>Prompt + camera preset is the whole recipe. Free AI Video generates an AI starting frame from your prompt, then a real AI video model animates it. Upload a photo to animate yours instead.</p>
           </section>
 
+          {spec && (
+            <section className="card editor">
+              <p className="label">🧠 Shot spec — what the brain understood ({spec.source})</p>
+              {[["subject", "Subject"], ["action", "Action over time"], ["setting", "Setting"], ["lighting", "Lighting"], ["mood", "Mood"]].map(([k, nm]) => (
+                <div key={k} style={{ marginBottom: 8 }}>
+                  <p className="small" style={{ margin: "0 0 3px", fontWeight: 750 }}>{nm}</p>
+                  <input type="text" value={spec[k] || ""} onChange={(e) => setSpec({ ...spec, [k]: e.target.value })} />
+                </div>
+              ))}
+              <p className="small" style={{ margin: "4px 0 3px", fontWeight: 750 }}>Video prompt sent to the model</p>
+              <textarea value={spec.video_prompt || ""} onChange={(e) => setSpec({ ...spec, video_prompt: e.target.value })} />
+              {spec.shots?.length > 1 && (
+                <div style={{ marginTop: 10 }}>
+                  <p className="small" style={{ fontWeight: 750 }}>Beats ({spec.shots.length}) — generate each, then stitch in Scenebuilder</p>
+                  {spec.shots.map((s, i) => (
+                    <div className="row" key={i} style={{ marginTop: 6, alignItems: "center" }}>
+                      <span className="chip">{i + 1}. {s.beat}</span>
+                      <button className="chip" onClick={() => setSpec({ ...spec, video_prompt: s.video_prompt })}>Use this beat</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="row" style={{ marginTop: 10 }}>
+                <button className="chip" disabled={!!busy} onClick={enhancePrompt}>↻ Re-read my prompt</button>
+                <button className="chip" onClick={() => setSpec(null)}>Clear spec</button>
+              </div>
+            </section>
+          )}
+
           <section className="card">
-            <p className="label">2 · Camera preset (the Higgsfield trick)</p>
+            <p className="label">2 · Camera presets — Basic & Epic control</p>
             <div className="presets">
               {PRESETS.map(([id, ic, nm, ds]) => (
                 <button key={id} className={`preset ${preset === id ? "on" : ""}`} onClick={() => setPreset(id)}>
@@ -1000,6 +1172,17 @@ export default function Home() {
               </div>
             </section>
           )}
+
+          <section className="card">
+            <p className="label">🎞 Scenebuilder</p>
+            <p className="small">{sceneIds.length
+              ? `${sceneIds.length} clip${sceneIds.length > 1 ? "s" : ""} in your scene, in tap order. Stitch renders them into one video in ${aspect}.`
+              : "Tap 🎞 Add to scene on library videos to build a sequence — Flow-style. Generate beats, stitch them here."}</p>
+            <div className="row" style={{ marginTop: 8 }}>
+              <button className="chip red on" disabled={!!busy || sceneIds.length < 2} onClick={stitchScene}>Stitch scene ({sceneIds.length})</button>
+              {sceneIds.length > 0 && <button className="chip" onClick={() => setSceneIds([])}>Clear</button>}
+            </div>
+          </section>
 
           <section className="card">
             <p className="label">Honest version</p>
