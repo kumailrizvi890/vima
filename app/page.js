@@ -620,12 +620,17 @@ export default function Home() {
           await saveClip(blob, { preset, model: space.name, mode: "freeai", type: "video", ext: "mp4", prompt });
           setNotice(`Real AI video done with ${space.name} — $0.${shots.length > 1 ? ` Beat 1 of ${shots.length}: generate the rest from the shot spec, then stitch in Scenebuilder.` : ""} Saved to your library below.`);
           setBusy(""); setProgress(0); return;
-        } catch (e) { errors.push(e.message); }
+        } catch (e) {
+          errors.push(e.message);
+          // ZeroGPU reserves ~60s per call and failed calls still burn it.
+          // Cascading through 5 spaces torches the whole day quota in one click.
+          if (/quota|rejected/i.test(e.message)) break;
+        }
       }
-      throw new Error(`Free GPU chain couldn't run it: ${errors.join(" · ")}. ` +
+      throw new Error(`Free GPU couldn't run it: ${errors.join(" · ")}. ` +
         (hfToken.trim()
-          ? "Your daily free GPU minutes may be used up (5 min/day) — retry tomorrow, or use Instant / Flow / WanGP below."
-          : "Add a free Hugging Face token below (no card, 5 GPU-min/day) — anonymous quota gets rejected. Or use Instant mode right now."));
+          ? "Daily free GPU minutes are likely used up (5 min/day, resets 24h after first use). Use Flow / Kling / PixVerse free credits in the stones below, or WanGP on Kaggle (~30 GPU-hrs/week)."
+          : "Add a free Hugging Face token below (no card, 5 GPU-min/day) — anonymous quota gets rejected."));
     } catch (e) { setError(e.message); setBusy(""); setProgress(0); }
   }
 
@@ -1227,6 +1232,10 @@ User idea: ${text}`;
             ["🎬 Hailuo / MiniMax", "Free daily credits · web", "https://hailuoai.video"],
             ["🎬 Kling AI", "Free daily credits · web", "https://klingai.com"],
             ["🎬 Luma Dream Machine", "Free tier · web", "https://lumalabs.ai/dream-machine"],
+            ["🚀 Modal backend", "$30/mo free compute · ~480 clips", "https://modal.com"],
+            ["🎬 Agnes Video API", "Signup credits · OpenAI-compatible", "https://apihub.agnes-ai.com"],
+            ["🎬 Alibaba Wan API", "50s free quota · 90 days", "https://www.alibabacloud.com/product/modelstudio"],
+            ["🎬 Kling", "66 free credits/day · web", "https://klingai.com"],
           ].map(([nm, ds, url]) => (
             <a key={nm} className="limit" href={url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
               <b>{nm}</b><span>{ds}</span>
