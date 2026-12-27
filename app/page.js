@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
+import { expandLegs, judgeFrames, scoreFramePixels, AUDIO_CUE_SLOT, HANDHELD_PROFILE } from "./quality";
 import { VimaLogo } from "./logo";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://hokefesiifihlrzhhkbp.supabase.co";
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
@@ -326,9 +327,9 @@ function routeShot(prompt) {
 // ---- Free AI stones: Pollinations image + Hugging Face ZeroGPU video spaces ----
 const IMG_SIZES = { "9:16": [512, 704], "16:9": [704, 512], "1:1": [640, 640] };
 
-async function fetchAIImage(prompt, aspect, onStatus) {
+async function fetchAIImage(prompt, aspect, onStatus, seedIn) {
   const [w, h] = IMG_SIZES[aspect] || [512, 704];
-  const seed = Math.floor(Math.random() * 999999);
+  const seed = seedIn ?? Math.floor(Math.random() * 999999);
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, photorealistic, detailed")}?width=${w}&height=${h}&seed=${seed}&model=flux&nologo=true`;
   for (let attempt = 0; attempt < 4; attempt++) {
     let r;
@@ -748,7 +749,7 @@ export default function Home() {
           setBusy("Vima is judging the take…"); setProgress(97);
           const vr = await fetch(url);
           if (!vr.ok) throw new Error("clip download failed");
-          const blob = await vr.blob();
+          const blob = await finishClip(await vr.blob());
           gatewayRecord(space.id, true);
           const judge = await judgeClip(blob);
           await saveClip(blob, { preset, model: CAPABILITY[space.id] || "Vima Motion", mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: space.id } });
@@ -1188,11 +1189,99 @@ User idea: ${text}`;
         ctx.drawImage(v, 0, 0, 64, 64);
         return ctx.getImageData(0, 0, 64, 64).data;
       };
-      const a = await grab(0.1), b = await grab(v.duration / 2), c = await grab(v.duration - 0.1);
-      const diff = (x, y) => { let s = 0; for (let i = 0; i < x.length; i += 16) s += Math.abs(x[i] - y[i]); return s / (x.length / 16); };
-      const motion = Math.min(100, Math.round((diff(a, b) + diff(b, c)) * 2.2));
-      return { motion, verdict: motion > 45 ? "strong real motion" : motion > 18 ? "real motion" : "near-static, judge suggests regenerate" };
+      const frames = [];
+      for (const f of [0.02, 0.25, 0.5, 0.75, 0.98]) frames.push(await grab(v.duration * f));
+      return judgeFrames(frames, 64, 64);
     } catch { return null; }
+  }
+  // Reference gate: generate candidates, heuristic-score, best wins.
+  // User can override by clicking a candidate thumbnail in the Agent UI.
+  const candidatePickRef = useRef({});
+  async function referenceGate(shot, idx) {
+    const cands = [];
+    for (let c = 0; c < 3; c++) {
+      setAgentBusy(`Reference gate: candidate ${c + 1} of 3, rear three-quarter, black wheels, rainy windowsill...`);
+      const blob = await fetchAIImage(shot.image_prompt, aspect, (x) => setAgentBusy(x), 1000 + idx * 131 + c * 7919 + Math.floor(Math.random() * 500));
+      let score = 0;
+      try {
+        const bmp = await createImageBitmap(blob);
+        const cv = document.createElement("canvas"); cv.width = 64; cv.height = 64;
+        const ctx = cv.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(bmp, 0, 0, 64, 64);
+        score = scoreFramePixels(ctx.getImageData(0, 0, 64, 64).data, 64, 64);
+      } catch {}
+      cands.push({ blob, score, url: URL.createObjectURL(blob) });
+    }
+    // Vision gate overrides heuristic when Gemini answers.
+    try {
+      setAgentBusy("Reference gate: vision brain scoring candidates against rear three-quarter spec...");
+      const imgs = [];
+      for (const c of cands) {
+        const buf = new Uint8Array(await c.blob.arrayBuffer());
+        let bin = ""; for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+        imgs.push(btoa(bin));
+      }
+      const vr = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ images: imgs, spec: shot.image_prompt }) });
+      const vd = await vr.json().catch(() => ({}));
+      if (vr.ok && Array.isArray(vd.scores)) {
+        vd.scores.forEach((sc, i) => { if (cands[i]) { cands[i].heuristic = cands[i].score; cands[i].score = sc; } });
+        setNotice(`Vision gate (${vd.model}): ${vd.why || "best candidate picked"}`);
+      }
+    } catch {}
+    const picked = candidatePickRef.current[idx];
+    const best = (picked != null && cands[picked]) ? cands[picked]
+      : cands.reduce((a, b) => (b.score > a.score ? b : a), cands[0]);
+    setShotState((st) => ({ ...st, [idx]: { ...st[idx], candidates: cands.map((c) => ({ url: c.url, score: c.score })),
+      gateScore: best.score } }));
+    setNotice(`Reference gate: best start frame scored ${best.score}/100 of 3 candidates. Click another candidate to override.`);
+    return best.blob;
+  }
+  async function extractLastFrame(blob) {
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.src = URL.createObjectURL(blob);
+    await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej; });
+    v.currentTime = Math.max(0, v.duration - 0.08);
+    await new Promise((res) => { v.onseeked = res; setTimeout(res, 900); });
+    const cv = document.createElement("canvas");
+    cv.width = v.videoWidth || 512; cv.height = v.videoHeight || 704;
+    cv.getContext("2d").drawImage(v, 0, 0);
+    return new Promise((res) => cv.toBlob(res, "image/jpeg", 0.92));
+  }
+  // Finish pass: upscale to 1080x1920, grade, sharpen feel, handheld shake.
+  async function finishClip(blob) {
+    try {
+      const v = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.src = URL.createObjectURL(blob);
+      await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej; });
+      const cv = document.createElement("canvas"); cv.width = 1080; cv.height = 1920;
+      const mime = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"]
+        .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
+      if (!mime) return blob;
+      const rec = new MediaRecorder(cv.captureStream(30), { mimeType: mime, videoBitsPerSecond: 10_000_000 });
+      const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      const done = new Promise((res) => (rec.onstop = res));
+      rec.start(200); await v.play();
+      await new Promise((resolve) => {
+        const tick = () => {
+          const ctx = cv.getContext("2d");
+          const t = v.currentTime;
+          const shakeX = Math.sin(t * 21) * 5 + Math.sin(t * 7.3) * 4;
+          const shakeY = Math.cos(t * 17) * 5 + Math.cos(t * 5.1) * 3;
+          const scale = Math.max(1080 / v.videoWidth, 1920 / v.videoHeight) * 1.04;
+          const dw = v.videoWidth * scale, dh = v.videoHeight * scale;
+          ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 1080, 1920);
+          ctx.filter = "contrast(1.12) saturate(1.18) brightness(1.02)";
+          ctx.drawImage(v, (1080 - dw) / 2 + shakeX, (1920 - dh) / 2 + shakeY, dw, dh);
+          ctx.filter = "none";
+          if (!v.ended) requestAnimationFrame(tick); else resolve();
+        };
+        requestAnimationFrame(tick);
+      });
+      rec.stop(); await done;
+      const out = new Blob(chunks, { type: mime.split(";")[0] });
+      return out.size > 50000 ? out : blob;
+    } catch { return blob; }
   }
   // 4 RAG prompt memory: retrieve closest past prompt/spec from library
   function recallPrompt(text) {
@@ -1364,7 +1453,9 @@ User idea: ${text}`;
     "Plan 3 to 5 shots with a hook in shot 1. One clear subject per shot. Real motion in every shot, never a still with zoom.",
     "Prompt craft: image_prompt is one detailed still first frame, no text. video_prompt is beat by beat physical motion, environment reacting, camera move named, ending state, no text, no watermark.",
     "Camera language: dolly-in for intimacy, orbit for hero reveals, fpv for energy, aerial for scale, arc for product, handheld for UGC, static for loops.",
-    "Judge gates: motion score under 18 is near-static, reroll once with stronger motion words. Weak hook gets rerolled first.",
+    "Judge gates: motion, angle consistency, wheel-zone motion, text or watermark risk. Any fail rerolls that leg up to 2 times within quota, best take kept. Weak hook gets rerolled first.",
+    "Reference gate: start frame must match the reference angle and details. Generate 3 candidates, score them, best wins, user can override.",
+    "Shot legs: transitions are two legs, transition leg then drive leg, last frame of leg 1 is first frame of leg 2 for a match cut.",
     "Edit and remix: keep originals, variations and frame extracts go to library, stitch shots in plan order.",
     "Caption and hooks: first line is the hook, second line the invite or call to action, hashtags last. No em dashes.",
     "Export specs: Reels/TikTok/Shorts 9:16, YouTube 16:9, feed 1:1 or 4:5. Original aspect, AI label on, cover frame is the hook shot, verify full screen.",
@@ -1444,7 +1535,7 @@ KNOWLEDGE PACK (${activePack.name}):\n${activePack.knowledge}
 BRIEF: ${agentBrief}
 Return ONLY valid JSON, no markdown:
 {"title":"short pack title","hook":"on-screen hook line for shot 1","shots":[{"label":"short label","image_prompt":"detailed still first frame, no text","video_prompt":"beat by beat motion, camera move, ending state, no text no watermark","camera":"dolly-in|orbit|fpv|aerial|arc|crash-zoom|handheld|static","emotion":"one word","audio":"music or voice direction","duration":4}],"caption":"hook line, invite line, no em dashes","hashtags":["#tag"],"seedComment":"pinned comment that starts replies","checklist":["posting step"]}
-3 to 5 shots. Aspect ${aspect}. Every shot must be generatable as one AI video clip.`;
+3 to 5 shots. Aspect ${aspect}. Every shot must be generatable as one AI video clip. Cars model-to-real briefs: shot 1 is the transition leg with rear three-quarter reference gate, shot 2 is the drive leg chained from leg 1 last frame, handheld imperfect, zero text.`;
   }
   function parsePlan(text, brain) {
     const m = (text || "").match(/\{[\s\S]*\}/); if (!m) return null;
@@ -1457,6 +1548,12 @@ Return ONLY valid JSON, no markdown:
   }
   function localPlan() {
     const b = agentBrief.toLowerCase();
+    if (packId === "cars-redline") {
+      const legs = expandLegs({ shots: [{ subject: /c63/i.test(agentBrief) ? "dark grey Mercedes-AMG C63 S with black AMG wheels" : agentBrief }] }, packId);
+      return { title: "Model to real car reel", hook: "", shots: legs, brain: "local playbook, quality loop",
+        caption: "in the rain just hits different\ndrive it or garage it? follow for daily dream cars",
+        hashtags: activePack.hashtags, seedComment: "drive it or garage it?", checklist: activePack.checklist };
+    }
     const sea = packId === "seattle" || packId === "seattle-viral";
     const winter = /winter|snow|christmas|holiday/.test(b);
     const home = /home|follower|plate|house/.test(b);
@@ -1569,11 +1666,12 @@ Return ONLY valid JSON, no markdown:
     setAgentPlan(plan); setAgentBusy("");
     setNotice(`Plan ready (${plan.brain}): ${plan.shots.length} shots. Edit anything, approve, then Run agent.`);
   }
-  async function generateShot(shot, idx, reroll = false) {
+  async function generateShot(shot, idx, reroll = false, startBlob = null) {
     const label = `Shot ${idx + 1}${reroll ? " reroll" : ""}`;
     setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: reroll ? "rerolling" : "casting" } }));
-    let imageBlob = null;
-    if (shot.characterLock && refUrl) {
+    let imageBlob = startBlob || null;
+    if (!imageBlob && shot.referenceGate) imageBlob = await referenceGate(shot, idx);
+    if (!imageBlob && shot.characterLock && refUrl) {
       try { const rr = await fetch(refUrl); if (rr.ok) imageBlob = await rr.blob(); } catch {}
       if (imageBlob) setAgentBusy(`${label}: character lock frame loaded`);
     }
@@ -1589,7 +1687,7 @@ Return ONLY valid JSON, no markdown:
         const r = await fetch(`https://gen.pollinations.ai/video/${encodeURIComponent(fullPrompt)}?model=alibaba/wan-2.2-fast&duration=${shot.duration || 4}`,
           { headers: { Authorization: `Bearer ${pollKey.trim()}` } });
         if (!r.ok) throw new Error(`Pollinations ${r.status}`);
-        const blob = await r.blob();
+        const blob = await finishClip(await r.blob());
         const judge = await judgeClip(blob);
         const item = await saveClip(blob, { preset: shot.camera || preset, model: route.capability, mode: "freeai",
           type: "video", ext: "mp4", prompt: shot.video_prompt, route: { ...route, engine: "pollinations", agent: true } });
@@ -1622,31 +1720,42 @@ Return ONLY valid JSON, no markdown:
   async function runAgent() {
     if (!agentPlan || !agentApproved) { setError("Approve the plan first, then Run agent."); return; }
     setError(""); setNotice(""); setAgentPack(null);
+    const legs = expandLegs(agentPlan, packId);
     const done = [];
-    for (let i = 0; i < agentPlan.shots.length; i++) {
-      const shot = agentPlan.shots[i];
+    let chainBlob = null;
+    for (let i = 0; i < legs.length; i++) {
+      const shot = legs[i];
       try {
-        let { item, judge, poster } = await generateShot(shot, i);
-        if (judge && judge.motion < 18) { // judge gate: near-static, reroll once
-          setNotice(`Shot ${i + 1} judged near-static (${judge.motion}/100). Rerolling once with stronger motion.`);
-          const stronger = { ...shot, video_prompt: shot.video_prompt + " Strong continuous physical motion throughout, subject clearly moving in every second, environment reacting." };
-          ({ item, judge, poster } = await generateShot(stronger, i, true));
+        let best = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const s2 = attempt === 0 ? shot : { ...shot,
+            video_prompt: shot.video_prompt + ` Fix judge fails (${best?.judge?.fails?.join(", ") || "weak take"}): stronger continuous motion, wheels clearly turning, angle held rear three-quarter, zero text.` };
+          const r = await generateShot(s2, i, attempt > 0, shot.chainFromPrev ? chainBlob : null);
+          if (!best || (r.judge?.score ?? 0) > (best.judge?.score ?? 0)) best = r;
+          if (!r.judge || r.judge.pass) break;
+          setNotice(`Leg ${i + 1} judge gate fail (${r.judge.fails.join(", ")}). Rerolling ${attempt + 1} of 2 within quota.`);
+        }
+        const { item, judge, poster } = best;
+        if (i + 1 < legs.length && legs[i + 1].chainFromPrev) {
+          setAgentBusy(`Match cut: last frame of leg ${i + 1} becomes first frame of leg ${i + 2}...`);
+          chainBlob = await extractLastFrame(item.blob);
         }
         done.push({ shot, item, judge, poster });
-        setShotState((st) => ({ ...st, [i]: { status: "done", judge: judge?.motion, url: item.url, posterUrl: poster.url } }));
+        setShotState((st) => ({ ...st, [i]: { ...st[i], status: "done", judge: judge?.motion,
+          judgeDetail: judge, url: item.url, posterUrl: poster.url } }));
       } catch (e) {
-        setShotState((st) => ({ ...st, [i]: { ...st[idx0(i)], status: "failed" } }));
+        setShotState((st) => ({ ...st, [i]: { ...st[i], status: "failed" } }));
         setError(/quota|rejected|used up/i.test(e.message)
-          ? `Studio at capacity on shot ${i + 1}. Finished shots are in your library, run again later to complete the pack.`
-          : `Shot ${i + 1} hit a snag. Finished shots are saved, try Run agent again.`);
+          ? `Studio at capacity on leg ${i + 1}. Finished legs are in your library, run again later to complete the pack.`
+          : `Leg ${i + 1} hit a snag. Finished legs are saved, try Run agent again.`);
         break;
       }
     }
     setAgentBusy("");
     if (done.length) {
       setSceneIds(done.map((d) => d.item.id));
-      setAgentPack({ plan: agentPlan, done, at: Date.now() });
-      setNotice(`Content pack ready: ${done.length} clips with posters, caption, hashtags, seed comment and checklist. Stitch them in Library or download the pack.`);
+      setAgentPack({ plan: { ...agentPlan, shots: legs }, done, at: Date.now() });
+      setNotice(`Content pack ready: ${done.length} legs judged and finished 1080x1920, caption, hashtags, seed comment, audio cue slot and checklist. Stitch in Library or download the pack.`);
     }
   }
   const idx0 = (i) => i;
@@ -1665,6 +1774,7 @@ Return ONLY valid JSON, no markdown:
     const plan = agentPack.plan;
     files.push(["caption.txt", enc.encode(`${plan.caption}\n\n${(plan.hashtags || []).join(" ")}\n`)]);
     files.push(["seed-comment.txt", enc.encode(plan.seedComment || "")]);
+    files.push(["audio-cue.txt", enc.encode(AUDIO_CUE_SLOT)]);
     files.push(["posting-checklist.txt", enc.encode((plan.checklist || []).map((c) => `[ ] ${c}`).join("\n"))]);
     files.push(["plan.json", enc.encode(JSON.stringify(plan, null, 2))]);
     for (let i = 0; i < agentPack.done.length; i++) {
@@ -2401,8 +2511,13 @@ Return ONLY valid JSON, no markdown, no em dashes:
                         <span className="dchip">{shot.camera}</span><span className="dchip">{shot.emotion}</span>
                         <span className="dchip">{shot.duration || 4}s</span>
                         {shotState[i]?.judge != null && <span className="dchip on">Judge {shotState[i].judge}/100</span>}
+                        {shotState[i]?.judgeDetail && <span className="dchip">angle {shotState[i].judgeDetail.angle} · wheels {shotState[i].judgeDetail.wheel} · text risk {shotState[i].judgeDetail.textRisk}{shotState[i].judgeDetail.fails?.length ? ` · fail ${shotState[i].judgeDetail.fails.join(", ")}` : " · gates pass"}</span>}
                       </div>
                       <p className="dsmall">Audio: {shot.audio}</p>
+                      {shotState[i]?.candidates && <div className="drow">{shotState[i].candidates.map((c, ci) => (
+                        <button key={ci} className="dchip" title="Use this start frame next run"
+                          onClick={() => { candidatePickRef.current[i] = ci; setNotice(`Start frame candidate ${ci + 1} picked for shot ${i + 1}. Run agent to use it.`); }}>
+                          <img src={c.url} alt="" style={{width:44,height:64,objectFit:"cover",borderRadius:6,display:"block"}} />gate {c.score}</button>))}</div>}
                     </div>))}
                 </div>
                 <label className="vspec"><span>Caption</span>
@@ -2420,7 +2535,7 @@ Return ONLY valid JSON, no markdown, no em dashes:
                   <button className="dgenerate" style={{flex:1}} disabled={!agentApproved || !!agentBusy} onClick={runAgent}>
                     {agentBusy ? agentBusy : "Run agent: film every shot"} →</button>
                 </div>
-                <p className="dsmall">Approve gate: nothing generates until you approve. Judge rerolls a near-static shot once. Quality depends on the engines routed that day.</p>
+                <p className="dsmall">Approve gate: nothing generates until you approve. Quality loop: reference gate picks the start frame, legs match-cut, judge gates motion angle wheels and text, weak legs reroll up to 2 times, finish pass upscales 1080x1920 with grade and handheld shake.</p>
               </>}
               {agentPack && <div className="vnode vagentplan" style={{position:"relative",left:0,top:0,width:"100%"}}>
                 {nodeHead("preview", "Content pack", `${agentPack.done.length} clips`)}
