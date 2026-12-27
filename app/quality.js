@@ -26,25 +26,16 @@ export function expandLegs(plan, packId) {
     {
       ...first, leg: "transition", legOf: 0, label: "Leg 1: model to real transition",
       camera: "handheld", duration: 4, referenceGate: true,
-      image_prompt:
-        `photoreal vertical 9:16 still, ${subject}, diecast scale model on a rainy Seattle ` +
-        `windowsill at night, rear three-quarter angle, black wheels clearly visible, rain ` +
-        `streaks on glass, blurred city lights outside, wet reflections, ${QUALITY_NEGATIVES}`,
-      video_prompt:
-        `${subject} diecast model on rainy windowsill, rear three-quarter angle held, wheels ` +
-        `begin turning, model grows seamlessly into the real car, same color, same black wheels, ` +
-        `same rear three-quarter angle through the scale change, wet night street appears around ` +
-        `it, taillights bloom, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+      format: "model-to-real",
+      image_prompt: carFormat("model-to-real").image(subject),
+      video_prompt: carFormat("model-to-real").video(subject),
     },
     {
       ...(shots[1] || first), leg: "drive", legOf: 0, label: "Leg 2: wet tunnel drive",
       camera: "handheld", duration: 5, chainFromPrev: true,
       image_prompt: first.image_prompt || "",
-      video_prompt:
-        `real ${subject} driving through a wet Seattle tunnel at night, rear three-quarter ` +
-        `handheld tracking from a following car, wheels turning with road speed, taillight ` +
-        `reflections streaking on wet pavement, tunnel lights passing, Seattle skyline at the ` +
-        `exit, ending framed like the opening for a clean loop, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+      format: "tunnel-drive",
+      video_prompt: carFormat("tunnel-drive").video(subject),
     },
   ];
 }
@@ -85,11 +76,16 @@ export function judgeFrames(frames, w, h) {
     const t = bins.reduce((a, b) => a + b, 0) || 1;
     return bins.map((b) => b / t);
   };
-  let motionRaw = 0, wheelRaw = 0;
+  let motionRaw = 0, wheelRaw = 0; const stepDiffs = [];
   for (let i = 1; i < frames.length; i++) {
-    motionRaw += diff(frames[i - 1], frames[i]);
+    const d = diff(frames[i - 1], frames[i]); stepDiffs.push(d);
+    motionRaw += d;
     wheelRaw += diff(frames[i - 1], frames[i], Math.floor(h * 0.55), h);
   }
+  const meanStep = stepDiffs.reduce((a, b) => a + b, 0) / Math.max(1, stepDiffs.length);
+  const flicker = meanStep > 1 ? Math.min(100, Math.round(
+    (Math.sqrt(stepDiffs.reduce((a, d) => a + (d - meanStep) ** 2, 0) / Math.max(1, stepDiffs.length)) / meanStep) * 70)) : 0;
+  const loop = transitionMatch(frames[0], frames[frames.length - 1], w, h);
   const steps = Math.max(1, frames.length - 1);
   const motion = Math.min(100, Math.round((motionRaw / steps) * 2.4));
   const wheel = Math.min(100, Math.round((wheelRaw / steps) * 2.4));
@@ -109,11 +105,106 @@ export function judgeFrames(frames, w, h) {
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
-  const score = Math.round(motion * 0.4 + angle * 0.3 + wheel * 0.2 + (100 - textRisk) * 0.1);
-  return { motion, angle, wheel, textRisk, score, fails, pass: fails.length === 0,
+  if (flicker > 78) fails.push("flicker");
+  const score = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
+  return { motion, angle, wheel, textRisk, flicker, loop, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
 export const AUDIO_CUE_SLOT =
   "Trending audio slot: add in Instagram at posting, melodic phonk or original vocal synth, " +
   "beat drop on the transition frame. Never bake copyrighted tracks.";
+
+// ---- Learned from rejected C63S v1 (Kumail: nothing like the reel) ----
+export const V1_LESSONS = [
+  "v1 failed angle: rear straight-on, not rear three-quarter. Gate start frame with vision, reject side profile and straight rear hard.",
+  "v1 failed duration: 6s assembled, reference beat is 12s. Two legs 4s transition + 5s drive minimum, extend drive leg, never pad with stills.",
+  "v1 failed wheels: turning not readable. Wheel-zone motion gate plus prompt wheels turning with road speed, black wheels visible frame 1.",
+  "v1 failed transition: legs assembled, scale change not seamless. Last frame leg 1 feeds leg 2, transition match score must pass before ship.",
+  "v1 failed realism: below Porsche snow bar. Vision judge realism dimension, reroll under threshold, finish grade never rescues a weak take.",
+];
+
+// ---- Car format templates: prompt, gate spec, judge spec per format ----
+export const CAR_FORMATS = {
+  "model-to-real": {
+    label: "Model to real transition",
+    gate: "rear three-quarter angle, black wheels visible, rainy windowsill at night, diecast scale model, no text, no watermark",
+    judge: "diecast model becomes real car seamlessly, rear three-quarter held, wheels turning, wet night reflections, handheld imperfect, zero text",
+    image: (car) => `photoreal vertical 9:16 still, ${car}, diecast scale model on rainy Seattle windowsill at night, rear three-quarter angle, black wheels clearly visible, rain streaks on glass, blurred city lights, ${QUALITY_NEGATIVES}`,
+    video: (car) => `${car} diecast model on rainy windowsill rear three-quarter, wheels begin turning, grows seamlessly into real car same color same black wheels same angle, wet night street appears, taillights bloom, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+  },
+  "snow-sighting": {
+    label: "Snow sighting walkaround",
+    gate: "rear three-quarter angle, snow on car and ground, night or blue hour, real car not model, no text",
+    judge: "real car in snow, handheld walkaround, snow detail, reflections, zero text, photoreal",
+    image: (car) => `photoreal vertical 9:16 still, ${car} parked in fresh Seattle snow at night, rear three-quarter, snow on roof and wing, streetlight glow, ${QUALITY_NEGATIVES}`,
+    video: (car) => `${car} in fresh snow at night, handheld phone walkaround starting close on taillight pulling back to rear three-quarter reveal, snow falling, breath of exhaust vapor, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+  },
+  "tunnel-drive": {
+    label: "Wet tunnel drive",
+    gate: "rear three-quarter angle, wet pavement reflections, tunnel lights, black wheels, no text",
+    judge: "car driving wet tunnel, wheels turning road speed, taillight reflections streaking, handheld tracking, zero text",
+    image: (car) => `photoreal vertical 9:16 still, ${car} in wet tunnel at night rear three-quarter, taillight reflections on wet pavement, ${QUALITY_NEGATIVES}`,
+    video: (car) => `real ${car} driving wet Seattle tunnel at night, rear three-quarter handheld tracking from following car, wheels turning with road speed, reflections streaking, skyline at exit, loop framing, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+  },
+  "garage-reveal": {
+    label: "Garage reveal",
+    gate: "front three-quarter or rear three-quarter, dark garage, single light source, no text",
+    judge: "garage door or cover reveal, headlights on, dust in light beam, handheld, zero text",
+    image: (car) => `photoreal vertical 9:16 still, ${car} in dark garage under single warm light, rear three-quarter, concrete reflections, ${QUALITY_NEGATIVES}`,
+    video: (car) => `${car} in dark garage, cover slides off, headlights switch on cutting through dust, handheld push in to rear three-quarter hero, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+  },
+  "rolling-shot": {
+    label: "Rolling shot",
+    gate: "side three-quarter rolling, road motion blur, wheels visible, golden hour or night, no text",
+    judge: "rolling car, wheel spin readable, background motion blur, handheld from chase car, zero text",
+    image: (car) => `photoreal vertical 9:16 still, ${car} rolling on wet highway at dusk, side three-quarter, motion blurred background, ${QUALITY_NEGATIVES}`,
+    video: (car) => `${car} rolling shot from chase car, wheels spinning, wet highway reflections, city lights streaking past, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+  },
+};
+export function carFormat(id) { return CAR_FORMATS[id] || CAR_FORMATS["model-to-real"]; }
+
+// Transition match: last frame of leg 1 vs first frame of leg 2.
+// Histogram + luminance grid similarity. 100 = identical framing/color.
+export function transitionMatch(a, b, w, h) {
+  if (!a || !b) return null;
+  const grid = (f) => { const g = []; for (let gy = 0; gy < 8; gy++) for (let gx = 0; gx < 8; gx++) {
+    let s = 0, n = 0;
+    for (let y = Math.floor(gy * h / 8); y < Math.floor((gy + 1) * h / 8); y += 2)
+      for (let x = Math.floor(gx * w / 8); x < Math.floor((gx + 1) * w / 8); x += 2) {
+        const i = (y * w + x) * 4; s += (f[i] + f[i + 1] + f[i + 2]) / 3; n++; }
+    g.push(s / Math.max(1, n)); } return g; };
+  const ga = grid(a), gb = grid(b);
+  const d = ga.reduce((s, v, i) => s + Math.abs(v - gb[i]), 0) / ga.length;
+  return Math.max(0, Math.min(100, Math.round(100 - d * 1.6)));
+}
+
+// Specific reroll fix per judge fail, appended to the leg prompt.
+export function rerollFix(judge) {
+  const fixes = {
+    "near-static": "strong continuous forward motion from first frame, car clearly moving, background streaming past",
+    "angle or color drift": "hold exact rear three-quarter angle and exact car color every frame, no angle change",
+    "wheel zone still": "wheels clearly turning with road speed, black wheels readable, tire rotation visible",
+    "possible text or watermark": "completely clean frame, zero text zero watermark zero logo zero plate letters",
+    "vision below bar": "photoreal real car, real camera footage look, wet reflections, no CGI smoothness",
+    "loop break": "end framed exactly like opening frame for seamless loop",
+    "flicker": "stable exposure, consistent lighting, no flicker no pulsing",
+  };
+  const parts = (judge?.fails || []).map((f) => fixes[f]).filter(Boolean);
+  return parts.length ? ` Fix: ${parts.join(", ")}.` : " Stronger motion, angle held, wheels turning, zero text.";
+}
+
+// Merge pixel judge with vision judge (Gemini frames vs reference spec).
+// Vision is the realism authority; pixel gates stay hard fails.
+export function combineJudge(pixel, vision) {
+  if (!pixel) return vision ? { ...vision, score: vision.score, pass: vision.score >= 55,
+    fails: vision.score >= 55 ? [] : ["vision below bar"], verdict: vision.why || "" } : null;
+  if (!vision) return pixel;
+  const fails = [...pixel.fails];
+  if (vision.score < 55) fails.push("vision below bar");
+  if (vision.text) fails.push("possible text or watermark");
+  const score = Math.round(pixel.score * 0.45 + vision.score * 0.55);
+  return { ...pixel, vision: vision.score, visionDims: vision.dims || null,
+    score, fails: [...new Set(fails)], pass: fails.length === 0,
+    verdict: fails.length ? `reroll: ${[...new Set(fails)].join(", ")}` : (vision.why || pixel.verdict) };
+}

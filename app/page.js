@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, AUDIO_CUE_SLOT, HANDHELD_PROFILE } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, transitionMatch, carFormat, AUDIO_CUE_SLOT, HANDHELD_PROFILE } from "./quality";
 import { VimaLogo } from "./logo";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://hokefesiifihlrzhhkbp.supabase.co";
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
@@ -355,11 +355,25 @@ async function fetchAIImage(prompt, aspect, onStatus, seedIn) {
 
 const HF_SPACES = [
   {
-    id: "wan", name: "Wan 2.2 Lightning", host: "saravutw-wan2-2-i2v-lightning-4-8step-custom.hf.space", ep: "generate_video",
+    id: "wan", name: "Wan 2.2 Lightning", host: "simzy-wan222.hf.space", ep: "generate_video",
     needsImage: true,
     data: (img, prompt, duration) => [img, null, prompt, 4,
-      "blurry, low quality, deformed, watermark, text, captions, logo, bad anatomy, shaky camera", Math.min(5, Math.max(3, duration)),
-      1, 1, 42, true, 5, "UniPCMultistep", 3.0, 16, false, true],
+      "blurry, low quality, deformed, watermark, text, captions, logo, static, frozen, morphing car body", Math.min(5, Math.max(3, duration)),
+      1, 1, 42, true, 5, "UniPCMultistep", 3.0, 16, true, true],
+  },
+  {
+    id: "wanbox", name: "Wan 2.2 Toolbox", host: "patrisius-wan22-video-toolbox.hf.space", ep: "generate_video",
+    needsImage: true,
+    data: (img, prompt, duration) => [img, prompt, 6,
+      "blurry, deformed, static, watermark, text, low quality", Math.min(5, Math.max(3, duration)), 1, 1, 42, false],
+  },
+  {
+    id: "wanti2v", name: "Wan 2.2 TI2V-5B", host: "mehak2005-wan22-ti2v-5b.hf.space", ep: "generate",
+    needsImage: true,
+    data: (img, prompt, duration, aspect) => [prompt, img,
+      aspect === "16:9" ? "Preview \u00b7 832 \u00d7 480" : "Portrait preview \u00b7 480 \u00d7 832",
+      Math.min(81, Math.round(Math.min(5, Math.max(3, duration)) * 16) + 1), 20, 5.0, 42,
+      "blurry, low quality, distorted, static, watermark, subtitles, text, artifacts"],
   },
   {
     id: "framepack", name: "FramePack F1", host: "linoyts-framepack-f1.hf.space", ep: "process",
@@ -397,19 +411,19 @@ const HF_SPACES = [
 
 // ---- Vima smart router: user describes, Vima picks the engine (middleman core) ----
 // Internal engine ids never surface in the main UI; users see capability names.
-const CAPABILITY = { wan:"Vima Motion", framepack:"Vima Longtake", ltxi2v:"Vima Draft", ltx:"Vima Draft",
+const CAPABILITY = { wan:"Vima Motion", wanbox:"Vima Motion", wanti2v:"Vima Motion", framepack:"Vima Longtake", ltxi2v:"Vima Draft", ltx:"Vima Draft",
   hunyuan:"Vima Cinema", pollinations:"Vima Motion", vima1:"Vima-1", image:"Vima Image", edit:"Vima Edit" };
 function classifyRoute(prompt, spec, { duration = 3, hasImage = false } = {}) {
   const t = `${prompt} ${spec?.subject||""} ${spec?.action||""} ${spec?.setting||""} ${spec?.mood||""}`.toLowerCase();
   const has = (words) => words.some((w) => t.includes(w));
-  let task = "realistic", order = ["wan","framepack","hunyuan","ltxi2v","ltx"], why = "real motion default";
-  if (has(["anime","manga","cartoon","pixar","ghibli","animated","chibi"])) { task="anime"; order=["wan","hunyuan","framepack","ltxi2v","ltx"]; why="stylized character motion"; }
-  else if (has(["product","shoe","watch","perfume","bottle","car commercial","advert","logo","brand"])) { task="product"; order=["hunyuan","wan","framepack","ltxi2v","ltx"]; why="clean cinematic product shot"; }
-  else if (has(["food","eating","chef","cooking","burger","pizza","coffee","kitchen"])) { task="food"; order=["wan","hunyuan","framepack","ltxi2v","ltx"]; why="appetizing close motion"; }
-  else if (has(["face","portrait","woman","man","girl","boy","kid","child","person","smile","eyes"])) { task="face"; order=["wan","framepack","hunyuan","ltxi2v","ltx"]; why="identity + expression stability"; }
-  else if (has(["landscape","mountain","ocean","beach","forest","sunset","city","street","aerial","drone","skyline","desert","snow"])) { task="landscape"; order=["hunyuan","wan","ltxi2v","framepack","ltx"]; why="cinematic scenery"; }
-  else if (has(["run","jump","fight","dance","skate","surf","race","chase","explode","action","sport","drift"])) { task="action"; order=["wan","framepack","hunyuan","ltxi2v","ltx"]; why="high motion intensity"; }
-  else if (has(["robot","character","monster","creature","hero","cat","dog","animal"])) { task="character"; order=["wan","hunyuan","framepack","ltxi2v","ltx"]; why="character consistency"; }
+  let task = "realistic", order = ["wan","wanbox","wanti2v","framepack","hunyuan","ltxi2v","ltx"], why = "real motion default";
+  if (has(["anime","manga","cartoon","pixar","ghibli","animated","chibi"])) { task="anime"; order=["wan","wanbox","wanti2v","hunyuan","framepack","ltxi2v","ltx"]; why="stylized character motion"; }
+  else if (has(["product","shoe","watch","perfume","bottle","car commercial","advert","logo","brand"])) { task="product"; order=["hunyuan","wan","wanbox","wanti2v","framepack","ltxi2v","ltx"]; why="clean cinematic product shot"; }
+  else if (has(["food","eating","chef","cooking","burger","pizza","coffee","kitchen"])) { task="food"; order=["wan","wanbox","wanti2v","hunyuan","framepack","ltxi2v","ltx"]; why="appetizing close motion"; }
+  else if (has(["face","portrait","woman","man","girl","boy","kid","child","person","smile","eyes"])) { task="face"; order=["wan","wanbox","wanti2v","framepack","hunyuan","ltxi2v","ltx"]; why="identity + expression stability"; }
+  else if (has(["landscape","mountain","ocean","beach","forest","sunset","city","street","aerial","drone","skyline","desert","snow"])) { task="landscape"; order=["hunyuan","wan","wanbox","wanti2v","ltxi2v","framepack","ltx"]; why="cinematic scenery"; }
+  else if (has(["run","jump","fight","dance","skate","surf","race","chase","explode","action","sport","drift"])) { task="action"; order=["wan","wanbox","wanti2v","framepack","hunyuan","ltxi2v","ltx"]; why="high motion intensity"; }
+  else if (has(["robot","character","monster","creature","hero","cat","dog","animal"])) { task="character"; order=["wan","wanbox","wanti2v","hunyuan","framepack","ltxi2v","ltx"]; why="character consistency"; }
   const motion = has(["fast","explode","crash","race","spin","dance","fight"]) ? "high"
     : has(["slow","calm","gentle","still","quiet","dreamy"]) ? "low" : "medium";
   if (duration >= 8 || has(["long take","one take","journey","walk through","continuous"])) {
@@ -1204,7 +1218,29 @@ User idea: ${text}`;
       };
       const frames = [];
       for (const f of [0.02, 0.25, 0.5, 0.75, 0.98]) frames.push(await grab(v.duration * f));
-      return judgeFrames(frames, 64, 64);
+      const pixel = judgeFrames(frames, 64, 64);
+      pixel._first = frames[0]; pixel._last = frames[frames.length - 1];
+      // Vision judge: sampled frames vs reference spec (realism authority).
+      try {
+        const vc = document.createElement("canvas"); vc.width = 288; vc.height = 512;
+        const vctx = vc.getContext("2d"); const imgs = [];
+        for (const f of [0.05, 0.5, 0.95]) {
+          v.currentTime = Math.min(v.duration * f, Math.max(0, v.duration - 0.05));
+          await new Promise((res) => { v.onseeked = res; setTimeout(res, 800); });
+          vctx.drawImage(v, 0, 0, 288, 512);
+          imgs.push(vc.toDataURL("image/jpeg", 0.8).split(",")[1]);
+        }
+        const vr = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "clip", images: imgs,
+            spec: carFormat("model-to-real").judge }) });
+        const vd = await vr.json().catch(() => ({}));
+        if (vr.ok && typeof vd.score === "number") {
+          const merged = combineJudge(pixel, vd);
+          merged._first = pixel._first; merged._last = pixel._last;
+          return merged;
+        }
+      } catch {}
+      return pixel;
     } catch { return null; }
   }
   // Reference gate: generate candidates, heuristic-score, best wins.
@@ -1735,20 +1771,23 @@ Return ONLY valid JSON, no markdown:
     setError(""); setNotice(""); setAgentPack(null);
     const legs = expandLegs(agentPlan, packId);
     const done = [];
-    let chainBlob = null;
+    let chainBlob = null; let prevLast = null;
     for (let i = 0; i < legs.length; i++) {
       const shot = legs[i];
       try {
         let best = null;
         for (let attempt = 0; attempt < 3; attempt++) {
           const s2 = attempt === 0 ? shot : { ...shot,
-            video_prompt: shot.video_prompt + ` Fix judge fails (${best?.judge?.fails?.join(", ") || "weak take"}): stronger continuous motion, wheels clearly turning, angle held rear three-quarter, zero text.` };
+            video_prompt: shot.video_prompt + rerollFix(best?.judge) };
           const r = await generateShot(s2, i, attempt > 0, shot.chainFromPrev ? chainBlob : null);
           if (!best || (r.judge?.score ?? 0) > (best.judge?.score ?? 0)) best = r;
           if (!r.judge || r.judge.pass) break;
           setNotice(`Leg ${i + 1} judge gate fail (${r.judge.fails.join(", ")}). Rerolling ${attempt + 1} of 2 within quota.`);
         }
         const { item, judge, poster } = best;
+        if (judge && prevLast && judge._first)
+          judge.transition = transitionMatch(prevLast, judge._first, 64, 64);
+        if (judge) { prevLast = judge._last || null; delete judge._first; delete judge._last; }
         if (i + 1 < legs.length && legs[i + 1].chainFromPrev) {
           setAgentBusy(`Match cut: last frame of leg ${i + 1} becomes first frame of leg ${i + 2}...`);
           chainBlob = await extractLastFrame(item.blob);
@@ -2524,7 +2563,7 @@ Return ONLY valid JSON, no markdown, no em dashes:
                         <span className="dchip">{shot.camera}</span><span className="dchip">{shot.emotion}</span>
                         <span className="dchip">{shot.duration || 4}s</span>
                         {shotState[i]?.judge != null && <span className="dchip on">Judge {shotState[i].judge}/100</span>}
-                        {shotState[i]?.judgeDetail && <span className="dchip">angle {shotState[i].judgeDetail.angle} · wheels {shotState[i].judgeDetail.wheel} · text risk {shotState[i].judgeDetail.textRisk}{shotState[i].judgeDetail.fails?.length ? ` · fail ${shotState[i].judgeDetail.fails.join(", ")}` : " · gates pass"}</span>}
+                        {shotState[i]?.judgeDetail && <span className="dchip">angle {shotState[i].judgeDetail.angle} · wheels {shotState[i].judgeDetail.wheel} · text risk {shotState[i].judgeDetail.textRisk}{shotState[i].judgeDetail.vision != null ? ` · vision ${shotState[i].judgeDetail.vision}` : ""}{shotState[i].judgeDetail.transition != null ? ` · match cut ${shotState[i].judgeDetail.transition}` : ""}{shotState[i].judgeDetail.loop != null ? ` · loop ${shotState[i].judgeDetail.loop}` : ""}{shotState[i].judgeDetail.fails?.length ? ` · fail ${shotState[i].judgeDetail.fails.join(", ")}` : " · gates pass"}</span>}
                       </div>
                       <p className="dsmall">Audio: {shot.audio}</p>
                       {shotState[i]?.candidates && <div className="drow">{shotState[i].candidates.map((c, ci) => (
