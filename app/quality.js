@@ -201,7 +201,8 @@ export function combineJudge(pixel, vision) {
     fails: vision.score >= 55 ? [] : ["vision below bar"], verdict: vision.why || "" } : null;
   if (!vision) return pixel;
   const fails = [...pixel.fails];
-  if (vision.score < 55) fails.push("vision below bar");
+  if (vision.score < 55 || (vision.dims?.angle ?? 100) < 50 || (vision.dims?.wheels ?? 100) < 55)
+    fails.push("vision below bar");
   if (vision.text) fails.push("possible text or watermark");
   const score = Math.round(pixel.score * 0.45 + vision.score * 0.55);
   return { ...pixel, vision: vision.score, visionDims: vision.dims || null,
