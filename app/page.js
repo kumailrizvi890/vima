@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
-import { SEED_PACKS } from "./agent-packs";
+import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
 import { VimaLogo } from "./logo";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://hokefesiifihlrzhhkbp.supabase.co";
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
@@ -1372,16 +1372,57 @@ User idea: ${text}`;
   ].join("\n");
   const [packs, setPacks] = useState(() => {
     try { const saved = JSON.parse(localStorage.getItem("mf-agent-packs") || "null");
-      return Array.isArray(saved) && saved.length ? saved : SEED_PACKS; } catch { return SEED_PACKS; }
+      if (!Array.isArray(saved) || !saved.length) return SEED_PACKS;
+      const missing = SEED_PACKS.filter((x) => !saved.some((y) => y.id === x.id));
+      return [...missing, ...saved]; } catch { return SEED_PACKS; }
   });
-  const [packId, setPackId] = useState("seattle");
-  const [agentBrief, setAgentBrief] = useState("Winter Pike Place reel for the Seattle page, dreamy snow, end on a follower home with its name plate");
+  const [packId, setPackId] = useState("seattle-viral");
+  const [agentBrief, setAgentBrief] = useState("Make one like sea_ai: winter Pike Place morph reel, people in frame, hook text frame 1");
   const [agentPlan, setAgentPlan] = useState(null);
   const [agentApproved, setAgentApproved] = useState(false);
   const [agentBusy, setAgentBusy] = useState("");
   const [shotState, setShotState] = useState({}); // idx -> {status, judge, url, ext}
   const [agentPack, setAgentPack] = useState(null); // finished content pack
   const [packEditOpen, setPackEditOpen] = useState(false);
+  const [feedback, setFeedback] = useState(() => {
+    try { const saved = JSON.parse(localStorage.getItem("mf-viral-feedback") || "null");
+      return Array.isArray(saved) && saved.length ? saved : SEED_FEEDBACK; } catch { return SEED_FEEDBACK; }
+  });
+  const [fbForm, setFbForm] = useState({ url: "", account: "@sea_ai_", style: "", views: "", likes: "", comments: "" });
+  function saveFeedback(next) { setFeedback(next); try { localStorage.setItem("mf-viral-feedback", JSON.stringify(next)); } catch {} }
+  function styleWeights() {
+    const scored = feedback.map((f) => ({ ...f, score: (Number(f.views) || 0) + (Number(f.likes) || 0) * 10 + (Number(f.comments) || 0) * 15 }))
+      .sort((a, b) => b.score - a.score);
+    if (!scored.length) return "No post feedback yet.";
+    return scored.slice(0, 6).map((f) => `${f.account} "${f.style}" views ${f.views ?? "unknown"} likes ${f.likes ?? "unknown"} comments ${f.comments ?? "unknown"}. ${f.note || ""}`).join("\n");
+  }
+  function addFeedback() {
+    if (!fbForm.url && !fbForm.style) return;
+    saveFeedback([{ id: `fb-${Date.now()}`, ...fbForm,
+      views: fbForm.views === "" ? null : Number(fbForm.views),
+      likes: fbForm.likes === "" ? null : Number(fbForm.likes),
+      comments: fbForm.comments === "" ? null : Number(fbForm.comments),
+      note: "User reported result.", at: new Date().toISOString().slice(0, 10) }, ...feedback]);
+    setFbForm({ url: "", account: fbForm.account, style: "", views: "", likes: "", comments: "" });
+    setNotice("Feedback saved. Next plan cites what worked and weights styles by views, likes, comments.");
+  }
+  function importFeedback(file) {
+    if (!file) return;
+    file.text().then((text) => {
+      let rows = [];
+      try { const j = JSON.parse(text); rows = Array.isArray(j) ? j : j.rows || []; }
+      catch { const lines = text.trim().split(/\r?\n/); const head = lines[0].split(",").map((h) => h.trim().toLowerCase());
+        rows = lines.slice(1).map((l) => { const v = l.split(","); const o = {}; head.forEach((h, i) => o[h] = (v[i] || "").trim()); return o; }); }
+      const mapped = rows.map((r, i) => ({ id: `imp-${Date.now()}-${i}`,
+        account: r.account || "@sea_ai_", style: r.style || r.hook || r.hook_line || r.car || "imported post",
+        url: r.url || r.post_url || "", views: r.views === "" || r.views == null ? (r.views_24h ? Number(r.views_24h) : null) : Number(r.views),
+        likes: r.likes === "" || r.likes == null ? (r.likes_24h ? Number(r.likes_24h) : null) : Number(r.likes),
+        comments: r.comments === "" || r.comments == null ? (r.comments_24h ? Number(r.comments_24h) : null) : Number(r.comments),
+        note: "Imported analytics.", at: r.date || r.date_pt || "" })).filter((r) => r.style || r.url);
+      if (mapped.length) { saveFeedback([...mapped, ...feedback]); setNotice(`Imported ${mapped.length} analytics rows. Style weights updated.`); }
+      else setError("No analytics rows found in that file. Use CSV or JSON with url, views, likes, comments.");
+    }).catch(() => setError("Could not read that analytics file."));
+  }
   const [agentOpen, setAgentOpen] = useState(false);
   const [brainStatus, setBrainStatus] = useState(null);
   const [brainTest, setBrainTest] = useState("");
@@ -1416,7 +1457,7 @@ Return ONLY valid JSON, no markdown:
   }
   function localPlan() {
     const b = agentBrief.toLowerCase();
-    const sea = packId === "seattle";
+    const sea = packId === "seattle" || packId === "seattle-viral";
     const winter = /winter|snow|christmas|holiday/.test(b);
     const home = /home|follower|plate|house/.test(b);
     const under = /underground|haunted|tunnel/.test(b);
@@ -2308,6 +2349,26 @@ Return ONLY valid JSON, no markdown, no em dashes:
                   <span className="dsmall">Saved in this browser. The agent reads this before planning.</span>
                 </div>
               </>}
+              <div className="vnode" style={{position:"relative",left:0,top:0,width:"100%"}}>
+                {nodeHead("director", "Learning loop", `${feedback.length} posts learned`)}
+                <p className="dsmall">Vima ranks styles by recorded views, likes, comments. Best first: {feedback.slice().sort((a,b)=>((b.views||0)+(b.likes||0)*10+(b.comments||0)*15)-((a.views||0)+(a.likes||0)*10+(a.comments||0)*15)).slice(0,3).map((f)=>`${f.style} (${f.views ?? "views unknown"})`).join(" · ")}</p>
+                <div className="drow" style={{flexWrap:"wrap"}}>
+                  <input className="dinput" style={{flex:2,minWidth:180}} placeholder="Post URL" value={fbForm.url} onChange={(e)=>setFbForm({...fbForm,url:e.target.value})} />
+                  <input className="dinput" style={{flex:1,minWidth:120}} placeholder="Style, e.g. morph hook" value={fbForm.style} onChange={(e)=>setFbForm({...fbForm,style:e.target.value})} />
+                </div>
+                <div className="drow" style={{flexWrap:"wrap"}}>
+                  <select className="dinput" value={fbForm.account} onChange={(e)=>setFbForm({...fbForm,account:e.target.value})}>
+                    <option>@sea_ai_</option><option>@seattle.redline</option><option>other</option></select>
+                  {["views","likes","comments"].map((k)=>(
+                    <input key={k} className="dinput" style={{width:90}} type="number" min="0" placeholder={k} value={fbForm[k]} onChange={(e)=>setFbForm({...fbForm,[k]:e.target.value})} />))}
+                  <button className="dchip on" onClick={addFeedback}>Teach Vima</button>
+                  <label className="dchip" style={{cursor:"pointer"}}>Import CSV/JSON
+                    <input type="file" accept=".csv,.json" style={{display:"none"}} onChange={(e)=>importFeedback(e.target.files?.[0])} /></label>
+                </div>
+                {feedback.slice(0,4).map((f)=>(
+                  <p key={f.id} className="dsmall">{f.account} · {f.style} · views {f.views ?? "unknown"} · likes {f.likes ?? "unknown"} · comments {f.comments ?? "unknown"}
+                    <button className="dchip" style={{marginLeft:8}} onClick={()=>saveFeedback(feedback.filter((x)=>x.id!==f.id))}>Forget</button></p>))}
+              </div>
               <label className="vspec"><span>Brief, plain words</span>
                 <textarea className="vtext" rows={3} value={agentBrief} onChange={(e) => setAgentBrief(e.target.value)}
                   placeholder="e.g. Winter Pike Place reel, dreamy snow, end on a follower home" /></label>

@@ -1,7 +1,49 @@
 // Vima Agent knowledge packs. Seattle is the primary pack: it encodes the
 // Pulse + Claude workflow for the Seattle game and @sea_ai_ page.
 // Packs are editable in the app and stored in localStorage (mf-agent-packs).
+// Recorded post results only, from virality-scores.md and cars analytics.csv.
+// Unknown numbers stay null, never invented. User feedback extends this list.
+export const SEED_FEEDBACK = [
+  { id: "seed-reel4", account: "@sea_ai_", style: "story hook, bold claim, dialogue", url: "", views: 117, likes: null, comments: null, note: "Reel 4 Seattle Underground, best recorded reach. Bold lie hook plus CHECK comment trigger.", at: "2026-12-15" },
+  { id: "seed-chill", account: "@sea_ai_", style: "dreamy scenery, no people, silent", url: "https://www.instagram.com/sea_ai_/reel/Dg9HiflO35Q/", views: 7, likes: 0, comments: 0, note: "Chill 3D scenery flatlined. Pretty empty scenery alone does not travel.", at: "2026-12-16" },
+  { id: "seed-morph1", account: "@sea_ai_", style: "ai morph, snow mountain eye galaxy", url: "https://www.instagram.com/p/Dhb904Ohkhd/", views: 7, likes: 2, comments: 0, note: "Morph premium 1h check. Likes exist, reach tiny, non-follower reach 0 percent.", at: "2026-12-26" },
+  { id: "seed-porsche", account: "@seattle.redline", style: "handheld car walkaround, snow", url: "https://www.instagram.com/p/DhcCEOMMkwN/", views: null, likes: 0, comments: 0, note: "Shipped as image not reel, views unreadable. Lesson: ship as reel, hook detail first.", at: "2026-12-26" },
+];
+
 export const SEED_PACKS = [
+  {
+    id: "seattle-viral",
+    name: "Seattle Viral",
+    tag: "Learned from @sea_ai_ + @seattle.redline",
+    briefHint: "Make one like sea_ai: winter Pike Place morph reel, people in frame, hook text frame 1",
+    knowledge: [
+      "STYLE DNA, learned from @sea_ai_ and @seattle.redline posts, playbooks, virality gate logs, and recorded analytics. Rank rules by recorded performance, not vibes.",
+      "WHAT ACTUALLY PERFORMED (recorded, small account, treat as direction not proof): story hook with bold claim and dialogue reached 117 views, best recorded. Dreamy empty scenery reached 7 views 0 likes. AI morph reached 7 views 2 likes at 1h. Car snow post shipped as image got 0 likes, views unknown. Lesson stack: story and people beat scenery, ship reels not images, hook text must live on frame 1 not only in caption.",
+      "HOOK FIRST 2 SECONDS: subject in first frame, words within 1 second burned on frame 1 (6 words max, safe zone, hold 1.5s), bold claim or question within 3 seconds, motion within 2 seconds. Examples that fit the pages: 'your coffee steam is seattle fog', 'they buried this city to hide the gold', 'GT3 RS in the snow just hits different', 'what seattle must feel like'.",
+      "SEA_AI SHOT TYPES: Pike Place sign and clock dolly-in, Rachel arc, people mid-moment doing Seattle things (coffee steam, ferry, market crowds, rain umbrellas), morph transformations with people and cars kept normal and photoreal, typography lyric emphasis, follower home plate reveal, aerial finale that loops to shot 1. Never empty postcard scenery alone, never static image zoom, never screenshot pan.",
+      "REDLINE SHOT TYPES: 7 to 15 second vertical handheld walkaround, imperfect phone camera, close detail hook first (headlight, wing, wheel) then reveal, wet pavement or snow reflections, natural light, no burned text except explicit concept hooks, no smooth AI orbit or dolly, end on hero angle. One question in caption: drive it or garage it.",
+      "CAMERA MOVES: dolly-in intimacy, orbit hero reveal, fpv dive energy, aerial scale, arc product, handheld cars and UGC. One kind of real per shot: cinematic lens language OR phone handheld, never mixed in one prompt.",
+      "GRADING: dreamy wet Seattle, deep teal and warm amber, neon rain reflections, fog, snow glow, dark royal purple night accents. Cars: wet black pavement, headlight bloom, snow white balance kept clean.",
+      "PROMPT TEMPLATE SEA: [Seattle landmark] at [blue hour or night], [people mid-moment], [rain or snow particles], wet reflections, cinematic stylized real, slow [camera move], ending on [warmest frame], vertical 9:16, no text, no watermark.",
+      "PROMPT TEMPLATE CAR: [car] in [Seattle setting], handheld phone walkaround, start extreme close on [detail], pull back to reveal full car, [rain or snow], natural imperfect movement, photoreal, no text, no watermark.",
+      "NEGATIVE PROMPTS: no text overlay, no watermark, no logo, no subtitle, no warped people, no warped cars, no extra fingers, no cartoon, no boxy low poly look, no static zoom, no dissolve morph, no empty scenery.",
+      "CAPTION FORMULAS: line 1 lowercase emotional hook, line 2 locals debate question, line 3 follow invite, 5 hashtags only. Seed comment is a team-versus question pinned immediately: 'team big dark or team waiting for spring, be honest seattle'. Cars: '[car] in the [setting] just hits different', question, follow for daily dream cars, 5 hashtags.",
+      "POSTING: 7:30pm PT prime slot, early velocity comments on small Seattle or car creators in the hour before, seed comment pinned, reply every comment first hour ending with a question, Story poll, AI label ON, original aspect 9:16, location Seattle, insights logged at 1h and 24h. Trending audio added in app, never baked copyrighted tracks.",
+      "VIRALITY GATE before ship, score 0 to 10 each: first frame, words 1s, promise 3s, motion, pacing, captions, audio, ending loop, shareability, comment trigger. 70 plus ship, 50 to 69 fix weakest, under 50 rework hook. Morph gate lesson: caption-only hook loses, burn it on frame 1.",
+      "UNKNOWN, do not invent: most posts have no recorded views or likes yet, follower counts were single to double digits, no post has proven viral scale. Every new post result fed back updates style weights.",
+    ].join("\n"),
+    checklist: [
+      "Hook text burned frame 1, 6 words max",
+      "People or car detail in first frame, motion in 2s",
+      "Original aspect 9:16 reel, not image post",
+      "AI label ON, location Seattle",
+      "Caption 5 hashtags, seed question pinned",
+      "Post 7:30pm PT, early velocity hour before",
+      "Reply first hour, Story poll",
+      "Log views likes comments at 1h and 24h into Vima feedback",
+    ],
+    hashtags: ["#seattle", "#seattlelife", "#pnw", "#thebigdark", "#seattlewashington"],
+  },
   {
     id: "operator",
     name: "Creative Operator",
