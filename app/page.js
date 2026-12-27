@@ -353,58 +353,63 @@ async function fetchAIImage(prompt, aspect, onStatus, seedIn) {
   throw new Error("Studio busy right now. Upload a photo instead, or retry in a minute.");
 }
 
+// One negative for every engine: identity, camera, environment, text locks.
+// Weak per-engine negatives let wing morphs, studio orbit, plate gibberish in.
+const ENGINE_NEGATIVE = "blurry, low quality, deformed, warped wheels, extra wheels, morphing car body, " +
+  "wing or spoiler appearing, color change, smooth orbit, gimbal glide, studio, showroom, bright daylight, " +
+  "static, frozen, still image, watermark, text, captions, logo, license plate letters, gibberish plate";
 const HF_SPACES = [
   {
     id: "wan", name: "Wan 2.2 Lightning", host: "simzy-wan222.hf.space", ep: "generate_video",
     needsImage: true,
-    data: (img, prompt, duration) => [img, null, prompt, 4,
-      "blurry, low quality, deformed, watermark, text, captions, logo, static, frozen, morphing car body", Math.min(5, Math.max(3, duration)),
-      1, 1, 42, true, 5, "UniPCMultistep", 3.0, 16, true, true],
+    data: (img, prompt, duration, aspect, seed) => [img, null, prompt, 4,
+      ENGINE_NEGATIVE, Math.min(5, Math.max(3, duration)),
+      1, 1, seed ?? 42, true, 5, "UniPCMultistep", 3.0, 16, true, true],
   },
   {
     id: "wanbox", name: "Wan 2.2 Toolbox", host: "patrisius-wan22-video-toolbox.hf.space", ep: "generate_video",
     needsImage: true,
-    data: (img, prompt, duration) => [img, prompt, 6,
-      "blurry, deformed, static, watermark, text, low quality", Math.min(5, Math.max(3, duration)), 1, 1, 42, false],
+    data: (img, prompt, duration, aspect, seed) => [img, prompt, 6,
+      ENGINE_NEGATIVE, Math.min(5, Math.max(3, duration)), 1, 1, seed ?? 42, false],
   },
   {
     id: "wanti2v", name: "Wan 2.2 TI2V-5B", host: "mehak2005-wan22-ti2v-5b.hf.space", ep: "generate",
     needsImage: true,
-    data: (img, prompt, duration, aspect) => [prompt, img,
+    data: (img, prompt, duration, aspect, seed) => [prompt, img,
       aspect === "16:9" ? "Preview \u00b7 832 \u00d7 480" : "Portrait preview \u00b7 480 \u00d7 832",
-      Math.min(81, Math.round(Math.min(5, Math.max(3, duration)) * 16) + 1), 20, 5.0, 42,
-      "blurry, low quality, distorted, static, watermark, subtitles, text, artifacts"],
+      Math.min(81, Math.round(Math.min(5, Math.max(3, duration)) * 16) + 1), 20, 5.0, seed ?? 42,
+      ENGINE_NEGATIVE],
   },
   {
     id: "framepack", name: "FramePack F1", host: "linoyts-framepack-f1.hf.space", ep: "process",
     needsImage: true,
-    data: (img, prompt, duration) => [img, prompt, false,
-      "blurry, deformed, watermark, text, static, frozen", 31337,
+    data: (img, prompt, duration, aspect, seed) => [img, prompt, false,
+      ENGINE_NEGATIVE, seed ?? 31337,
       Math.min(5, Math.max(2, duration)), 9, 25, 1.0, 10.0, 0.0, 6, true, 16],
   },
   {
     id: "ltxi2v", name: "LTX-Video Distilled (image)", host: "lightricks-ltx-video-distilled.hf.space", ep: "image_to_video",
     needsImage: true,
-    data: (img, prompt, duration, aspect) => {
+    data: (img, prompt, duration, aspect, seed) => {
       const [w, h] = IMG_SIZES[aspect] || [512, 704];
-      return [prompt, "worst quality, inconsistent motion, blurry, jittery, distorted, static, frozen", img, null,
+      return [prompt, ENGINE_NEGATIVE + ", worst quality, inconsistent motion, jittery", img, null,
         h, w, "image-to-video", Math.min(5, duration), Math.round(Math.min(5, duration) * 24) + 1,
-        42, true, 1, true];
+        seed ?? 42, true, 1, true];
     },
   },
   {
     id: "hunyuan", name: "HunyuanVideo 1.5", host: "multimodalart-hunyuan-video-1-5.hf.space", ep: "generate",
     needsImage: true,
-    data: (img, prompt) => [img, prompt, 61, 6, 5.0, -1, 1.0, true],
+    data: (img, prompt, duration, aspect, seed) => [img, prompt, 61, 6, 5.0, seed ?? -1, 1.0, true],
   },
   {
     id: "ltx", name: "LTX-Video Distilled", host: "lightricks-ltx-video-distilled.hf.space", ep: "text_to_video",
     needsImage: false,
-    data: (img, prompt, duration, aspect) => {
+    data: (img, prompt, duration, aspect, seed) => {
       const [w, h] = IMG_SIZES[aspect] || [512, 704];
-      return [prompt, "worst quality, inconsistent motion, blurry, jittery, distorted", null, null,
+      return [prompt, ENGINE_NEGATIVE + ", worst quality, inconsistent motion, jittery", null, null,
         h, w, "text-to-video", Math.min(5, duration), Math.round(Math.min(5, duration) * 24) + 1,
-        42, true, 1, true];
+        seed ?? 42, true, 1, true];
     },
   },
 ];
@@ -417,6 +422,12 @@ function classifyRoute(prompt, spec, { duration = 3, hasImage = false } = {}) {
   const t = `${prompt} ${spec?.subject||""} ${spec?.action||""} ${spec?.setting||""} ${spec?.mood||""}`.toLowerCase();
   const has = (words) => words.some((w) => t.includes(w));
   let task = "realistic", order = ["wan","wanbox","wanti2v","framepack","hunyuan","ltxi2v","ltx"], why = "real motion default";
+  // Cars first: snow/street words used to route car legs to Hunyuan (landscape),
+  // which takes no negative prompt and ignores duration. Wan holds identity.
+  if (has(["diecast","windowsill","taillight","rear three-quarter","black wheels","amg","porsche","mercedes","car reel","tunnel drive"])) {
+    task = "car"; order = ["wan","wanbox","wanti2v","framepack","ltxi2v","hunyuan","ltx"]; why = "car identity lock, rear three-quarter";
+  }
+  else
   if (has(["anime","manga","cartoon","pixar","ghibli","animated","chibi"])) { task="anime"; order=["wan","wanbox","wanti2v","hunyuan","framepack","ltxi2v","ltx"]; why="stylized character motion"; }
   else if (has(["product","shoe","watch","perfume","bottle","car commercial","advert","logo","brand"])) { task="product"; order=["hunyuan","wan","wanbox","wanti2v","framepack","ltxi2v","ltx"]; why="clean cinematic product shot"; }
   else if (has(["food","eating","chef","cooking","burger","pizza","coffee","kitchen"])) { task="food"; order=["wan","wanbox","wanti2v","hunyuan","framepack","ltxi2v","ltx"]; why="appetizing close motion"; }
@@ -755,7 +766,7 @@ export default function Home() {
       if (pollKey.trim()) {
         try {
           setBusy("Vima is filming your shot…");
-          const r = await fetch(`https://gen.pollinations.ai/video/${encodeURIComponent(fullPrompt)}?model=alibaba/wan-2.2-fast&duration=${duration}`,
+          const r = await fetch(`https://gen.pollinations.ai/video/${encodeURIComponent(fullPrompt)}?model=alibaba/wan-2.2-fast&duration=${duration}&seed=${Math.floor(Math.random() * 999999)}`,
             { headers: { Authorization: `Bearer ${pollKey.trim()}` } });
           if (!r.ok) throw new Error(`Pollinations ${r.status}`);
           const blob = await r.blob();
@@ -771,7 +782,7 @@ export default function Home() {
       for (const space of chain) {
         try {
           setBusy("Vima is filming your shot…");
-          const url = await gradioRun(space, [fullPrompt, duration, aspect], imageBlob, hfToken.trim(),
+          const url = await gradioRun(space, [fullPrompt, duration, aspect, Math.floor(Math.random() * 900000) + 1000], imageBlob, hfToken.trim(),
             (s) => { setBusy(s); setProgress((p) => Math.min(92, p + 2)); });
           setBusy("Vima is judging the take…"); setProgress(97);
           const vr = await fetch(url);
@@ -1731,7 +1742,7 @@ Return ONLY valid JSON, no markdown:
     setAgentPlan(plan); setAgentBusy("");
     setNotice(`Plan ready (${plan.brain}): ${plan.shots.length} shots. Edit anything, approve, then Run agent.`);
   }
-  async function generateShot(shot, idx, reroll = false, startBlob = null) {
+  async function generateShot(shot, idx, reroll = false, startBlob = null, seed = null) {
     const label = `Shot ${idx + 1}${reroll ? " reroll" : ""}`;
     setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: reroll ? "rerolling" : "casting" } }));
     let imageBlob = startBlob || null;
@@ -1745,11 +1756,15 @@ Return ONLY valid JSON, no markdown:
     const poster = await saveClip(imageBlob, { preset: shot.camera || preset, model: "Vima Agent poster",
       mode: "image", type: "image", ext: "jpg", prompt: shot.image_prompt });
     setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: "filming", posterUrl: poster.url } }));
-    const fullPrompt = `${shot.video_prompt} Emotion: ${shot.emotion || "natural"}. Audio direction: ${shot.audio || "ambient"}.`;
+    // Video prompt only. Emotion/audio direction text confused the video model
+    // (audio cues can summon speakers/text) and diluted the shot beats.
+    const fullPrompt = shot.video_prompt;
     const route = classifyRoute(shot.video_prompt, null, { duration: shot.duration || 4, hasImage: true });
-    if (pollKey.trim()) {
+    // Pollinations route is text-only: it discards the gated start frame and
+    // the match-cut chain frame, so identity legs must go image-to-video.
+    if (pollKey.trim() && !shot.referenceGate && !shot.chainFromPrev) {
       try {
-        const r = await fetch(`https://gen.pollinations.ai/video/${encodeURIComponent(fullPrompt)}?model=alibaba/wan-2.2-fast&duration=${shot.duration || 4}`,
+        const r = await fetch(`https://gen.pollinations.ai/video/${encodeURIComponent(fullPrompt)}?model=alibaba/wan-2.2-fast&duration=${shot.duration || 4}&seed=${seed ?? Math.floor(Math.random() * 999999)}`,
           { headers: { Authorization: `Bearer ${pollKey.trim()}` } });
         if (!r.ok) throw new Error(`Pollinations ${r.status}`);
         const blob = await finishClip(await r.blob());
@@ -1765,7 +1780,7 @@ Return ONLY valid JSON, no markdown:
     for (const space of ordered) {
       try {
         setAgentBusy(`${label}: filming (${route.capability})...`);
-        const url = await gradioRun(space, [fullPrompt, shot.duration || 4, aspect], imageBlob, hfToken.trim(),
+        const url = await gradioRun(space, [fullPrompt, shot.duration || 4, aspect, seed], imageBlob, hfToken.trim(),
           (s) => setAgentBusy(`${label}: ${s}`));
         const vr = await fetch(url); if (!vr.ok) throw new Error("clip download failed");
         setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: "finishing 1080x1920" } }));
@@ -1793,6 +1808,7 @@ Return ONLY valid JSON, no markdown:
       const shot = legs[i];
       try {
         let best = null; let gatedBlob = null;
+        const seedBase = Math.floor(Math.random() * 900000) + 1000;
         for (let attempt = 0; attempt < 3; attempt++) {
           const s2 = attempt === 0 ? shot : { ...shot,
             video_prompt: shot.video_prompt + rerollFix(best?.judge) };
@@ -1800,7 +1816,7 @@ Return ONLY valid JSON, no markdown:
           // the fail is in the frame itself: wrong environment or text.
           const frameFail = (best?.judge?.fails || []).some((f) => f === "wrong environment" || f === "possible text or watermark");
           const startFor = shot.chainFromPrev ? chainBlob : (attempt > 0 && !frameFail ? gatedBlob : null);
-          const r = await generateShot(s2, i, attempt > 0, startFor);
+          const r = await generateShot(s2, i, attempt > 0, startFor, seedBase + attempt * 7919);
           if (r.startBlob && !shot.chainFromPrev) gatedBlob = r.startBlob;
           if (r.judge && prevLast && r.judge._first) {
             r.judge.transition = transitionMatch(prevLast, r.judge._first, 64, 64);

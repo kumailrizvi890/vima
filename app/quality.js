@@ -7,7 +7,7 @@ export const HANDHELD_PROFILE =
 
 export const IDENTITY_LOCK =
   "same exact car every frame, same color, same black wheels, same body, " +
-  "no wing or spoiler appearing, no parts morphing in, blank license plate with zero letters";
+  "no wing or spoiler appearing, no parts morphing in, rear bumper with no license plate at all";
 
 export const QUALITY_NEGATIVES =
   "no text, no watermark, no logo, no captions, no plate letters, no smooth orbit, no gimbal, " +
@@ -137,8 +137,8 @@ export const CAR_FORMATS = {
     label: "Model to real transition",
     gate: "rear three-quarter angle, black wheels visible, rainy windowsill at night, diecast scale model, no text, no watermark",
     judge: "diecast model becomes real car seamlessly, rear three-quarter held, wheels turning, wet night reflections, handheld imperfect, zero text",
-    image: (car) => `photoreal vertical 9:16 still, ${car}, diecast scale model on rainy Seattle windowsill at night, rear three-quarter angle, black wheels clearly visible, rain streaks on glass, blurred city lights, ${QUALITY_NEGATIVES}`,
-    video: (car) => `${car} diecast model on rainy windowsill rear three-quarter, wheels begin turning, grows seamlessly into real car same color same black wheels same angle, wet night street appears, taillights bloom, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+    image: (car) => `photoreal vertical 9:16 phone photo on a rainy Seattle windowsill at night, wet wooden ledge and rain-streaked window glass with blurred city lights, viewed from behind the car, rear bumper and glowing red taillights facing the camera, front pointing away, small diecast scale model ${car}, matte dark charcoal grey paint never silver, black wheels clearly visible, rear three-quarter angle, model clearly miniature next to the window frame, shallow depth of field, ${QUALITY_NEGATIVES}`,
+    video: (car) => `one continuous shot, first second the ${car} diecast model sits on the rainy windowsill rear three-quarter, then its black wheels begin turning and it rolls forward growing seamlessly into the real car same color same black wheels same angle, windowsill becomes wet night street under it, taillights bloom, rain streaks slide off frame, ends driving away rear three-quarter, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
   },
   "snow-sighting": {
     label: "Snow sighting walkaround",
