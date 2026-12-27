@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, transitionMatch, carFormat, AUDIO_CUE_SLOT, HANDHELD_PROFILE } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, transitionMatch, carFormat, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE } from "./quality";
 import { VimaLogo } from "./logo";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://hokefesiifihlrzhhkbp.supabase.co";
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
@@ -946,6 +946,7 @@ export default function Home() {
       const done = new Promise((res) => (rec.onstop = res));
       v.playbackRate = speed;
       rec.start(200); await v.play();
+      let jx = 0, jy = 0, jr = 0; // random-walk handheld, irregular not sine
       await new Promise((resolve) => {
         const tick = () => {
           const t = v.duration ? v.currentTime / v.duration : 1;
@@ -1203,7 +1204,7 @@ User idea: ${text}`;
     return { clean: clean.replace(/\s+/g, " ").trim(), blocked };
   }
   // 3 Judge: score a clip's real motion (frame difference), 0-100
-  async function judgeClip(blob) {
+  async function judgeClip(blob, shot = null) {
     try {
       const v = document.createElement("video");
       v.muted = true; v.playsInline = true; v.src = URL.createObjectURL(blob);
@@ -1222,17 +1223,17 @@ User idea: ${text}`;
       pixel._first = frames[0]; pixel._last = frames[frames.length - 1];
       // Vision judge: sampled frames vs reference spec (realism authority).
       try {
-        const vc = document.createElement("canvas"); vc.width = 288; vc.height = 512;
+        const vc = document.createElement("canvas"); vc.width = 216; vc.height = 384;
         const vctx = vc.getContext("2d"); const imgs = [];
-        for (const f of [0.05, 0.5, 0.95]) {
+        for (const f of [0.05, 0.35, 0.65, 0.95]) {
           v.currentTime = Math.min(v.duration * f, Math.max(0, v.duration - 0.05));
           await new Promise((res) => { v.onseeked = res; setTimeout(res, 800); });
-          vctx.drawImage(v, 0, 0, 288, 512);
+          vctx.drawImage(v, 0, 0, 216, 384);
           imgs.push(vc.toDataURL("image/jpeg", 0.8).split(",")[1]);
         }
         const vr = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mode: "clip", images: imgs,
-            spec: carFormat("model-to-real").judge }) });
+            spec: shot?.format ? carFormat(shot.format).judge : "photoreal real camera footage matching the prompt, real motion, handheld imperfect, zero text" }) });
         const vd = await vr.json().catch(() => ({}));
         if (vr.ok && typeof vd.score === "number") {
           const merged = combineJudge(pixel, vd);
@@ -1247,10 +1248,22 @@ User idea: ${text}`;
   // User can override by clicking a candidate thumbnail in the Agent UI.
   const candidatePickRef = useRef({});
   async function referenceGate(shot, idx) {
+    let best = await referenceGateRound(shot, idx, "", 0);
+    if (best.score < REFERENCE_GATE.minScore) {
+      setNotice(`Reference gate best ${best.score}/100 under ${REFERENCE_GATE.minScore} floor. Second candidate round with fix prompt...`);
+      const retry = await referenceGateRound(shot, idx,
+        " Fix: exact rear three-quarter angle, rainy windowsill at night clearly visible, black wheels, blank plate zero letters, no studio no daylight no text.", 424242);
+      if (retry.score > best.score) best = retry;
+      if (best.score < REFERENCE_GATE.minScore)
+        setNotice(`Reference gate warning: best start frame only ${best.score}/100 after two rounds, under ${REFERENCE_GATE.minScore} floor. Click a candidate to override or rerun.`);
+    }
+    return best.blob;
+  }
+  async function referenceGateRound(shot, idx, promptSuffix, seedBase) {
     const cands = [];
     for (let c = 0; c < 3; c++) {
       setAgentBusy(`Reference gate: candidate ${c + 1} of 3, rear three-quarter, black wheels, rainy windowsill...`);
-      const blob = await fetchAIImage(shot.image_prompt, aspect, (x) => setAgentBusy(x), 1000 + idx * 131 + c * 7919 + Math.floor(Math.random() * 500));
+      const blob = await fetchAIImage(shot.image_prompt + promptSuffix, aspect, (x) => setAgentBusy(x), seedBase + 1000 + idx * 131 + c * 7919 + Math.floor(Math.random() * 500));
       let score = 0;
       try {
         const bmp = await createImageBitmap(blob);
@@ -1271,7 +1284,7 @@ User idea: ${text}`;
         imgs.push(btoa(bin));
       }
       const vr = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ images: imgs, spec: shot.image_prompt }) });
+        body: JSON.stringify({ images: imgs, spec: shot.format ? carFormat(shot.format).gate : shot.image_prompt }) });
       const vd = await vr.json().catch(() => ({}));
       if (vr.ok && Array.isArray(vd.scores)) {
         vd.scores.forEach((sc, i) => { if (cands[i]) { cands[i].heuristic = cands[i].score; cands[i].score = sc; } });
@@ -1284,7 +1297,7 @@ User idea: ${text}`;
     setShotState((st) => ({ ...st, [idx]: { ...st[idx], candidates: cands.map((c) => ({ url: c.url, score: c.score })),
       gateScore: best.score } }));
     setNotice(`Reference gate: best start frame scored ${best.score}/100 of 3 candidates. Click another candidate to override.`);
-    return best.blob;
+    return best;
   }
   async function extractLastFrame(blob) {
     const v = document.createElement("video");
@@ -1315,13 +1328,16 @@ User idea: ${text}`;
         const tick = () => {
           const ctx = cv.getContext("2d");
           const t = v.currentTime;
-          const shakeX = Math.sin(t * 21) * 5 + Math.sin(t * 7.3) * 4;
-          const shakeY = Math.cos(t * 17) * 5 + Math.cos(t * 5.1) * 3;
+          jx = Math.max(-9, Math.min(9, jx + (Math.random() - 0.5) * 3.2));
+          jy = Math.max(-8, Math.min(8, jy + (Math.random() - 0.5) * 2.8));
+          jr = Math.max(-0.006, Math.min(0.006, jr + (Math.random() - 0.5) * 0.0016));
+          const shakeX = jx, shakeY = jy;
           const scale = Math.max(1080 / v.videoWidth, 1920 / v.videoHeight) * 1.04;
           const dw = v.videoWidth * scale, dh = v.videoHeight * scale;
           ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 1080, 1920);
           ctx.filter = "contrast(1.12) saturate(1.18) brightness(1.02)";
-          ctx.drawImage(v, (1080 - dw) / 2 + shakeX, (1920 - dh) / 2 + shakeY, dw, dh);
+          ctx.save(); ctx.translate(540, 960); ctx.rotate(jr); ctx.translate(-540, -960);
+          ctx.drawImage(v, (1080 - dw) / 2 + shakeX, (1920 - dh) / 2 + shakeY, dw, dh); ctx.restore();
           ctx.filter = "none";
           if (!v.ended) requestAnimationFrame(tick); else resolve();
         };
@@ -1737,10 +1753,10 @@ Return ONLY valid JSON, no markdown:
           { headers: { Authorization: `Bearer ${pollKey.trim()}` } });
         if (!r.ok) throw new Error(`Pollinations ${r.status}`);
         const blob = await finishClip(await r.blob());
-        const judge = await judgeClip(blob);
+        const judge = await judgeClip(blob, shot);
         const item = await saveClip(blob, { preset: shot.camera || preset, model: route.capability, mode: "freeai",
           type: "video", ext: "mp4", prompt: shot.video_prompt, route: { ...route, engine: "pollinations", agent: true } });
-        return { item, judge, poster };
+        return { item, judge, poster, startBlob: imageBlob };
       } catch {}
     }
     const ordered = route.order.map((id) => HF_SPACES.find((x) => x.id === id)).filter(Boolean)
@@ -1752,13 +1768,14 @@ Return ONLY valid JSON, no markdown:
         const url = await gradioRun(space, [fullPrompt, shot.duration || 4, aspect], imageBlob, hfToken.trim(),
           (s) => setAgentBusy(`${label}: ${s}`));
         const vr = await fetch(url); if (!vr.ok) throw new Error("clip download failed");
-        const blob = await vr.blob();
+        setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: "finishing 1080x1920" } }));
+        const blob = await finishClip(await vr.blob());
         gatewayRecord(space.id, true);
         setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: "judging" } }));
-        const judge = await judgeClip(blob);
+        const judge = await judgeClip(blob, shot);
         const item = await saveClip(blob, { preset: shot.camera || preset, model: route.capability, mode: "freeai",
           type: "video", ext: "mp4", prompt: shot.video_prompt, route: { ...route, engine: space.id, agent: true } });
-        return { item, judge, poster };
+        return { item, judge, poster, startBlob: imageBlob };
       } catch (e) {
         gatewayRecord(space.id, false); errors.push(e.message);
         if (/quota|rejected/i.test(e.message)) break; // never cascade-burn quota
@@ -1775,18 +1792,28 @@ Return ONLY valid JSON, no markdown:
     for (let i = 0; i < legs.length; i++) {
       const shot = legs[i];
       try {
-        let best = null;
+        let best = null; let gatedBlob = null;
         for (let attempt = 0; attempt < 3; attempt++) {
           const s2 = attempt === 0 ? shot : { ...shot,
             video_prompt: shot.video_prompt + rerollFix(best?.judge) };
-          const r = await generateShot(s2, i, attempt > 0, shot.chainFromPrev ? chainBlob : null);
+          // Reroll keeps gated start frame (identity lock); only re-gate when
+          // the fail is in the frame itself: wrong environment or text.
+          const frameFail = (best?.judge?.fails || []).some((f) => f === "wrong environment" || f === "possible text or watermark");
+          const startFor = shot.chainFromPrev ? chainBlob : (attempt > 0 && !frameFail ? gatedBlob : null);
+          const r = await generateShot(s2, i, attempt > 0, startFor);
+          if (r.startBlob && !shot.chainFromPrev) gatedBlob = r.startBlob;
+          if (r.judge && prevLast && r.judge._first) {
+            r.judge.transition = transitionMatch(prevLast, r.judge._first, 64, 64);
+            if (r.judge.transition < 40 && !r.judge.fails.includes("transition break")) {
+              r.judge.fails = [...r.judge.fails, "transition break"]; r.judge.pass = false;
+              r.judge.verdict = `reroll: ${r.judge.fails.join(", ")}`;
+            }
+          }
           if (!best || (r.judge?.score ?? 0) > (best.judge?.score ?? 0)) best = r;
           if (!r.judge || r.judge.pass) break;
           setNotice(`Leg ${i + 1} judge gate fail (${r.judge.fails.join(", ")}). Rerolling ${attempt + 1} of 2 within quota.`);
         }
         const { item, judge, poster } = best;
-        if (judge && prevLast && judge._first)
-          judge.transition = transitionMatch(prevLast, judge._first, 64, 64);
         if (judge) { prevLast = judge._last || null; delete judge._first; delete judge._last; }
         if (i + 1 < legs.length && legs[i + 1].chainFromPrev) {
           setAgentBusy(`Match cut: last frame of leg ${i + 1} becomes first frame of leg ${i + 2}...`);

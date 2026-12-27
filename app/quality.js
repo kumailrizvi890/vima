@@ -16,6 +16,7 @@ export const QUALITY_NEGATIVES =
 
 export const REFERENCE_GATE = {
   candidates: 3,
+  minScore: 60,
   must: ["rear three-quarter angle", "black wheels visible", "rainy windowsill", "diecast scale model"],
   reject: ["front view", "side profile only", "bright daylight", "text or watermark",
     "gibberish plate letters", "studio or showroom background", "wing appearing"],
@@ -39,7 +40,7 @@ export function expandLegs(plan, packId) {
     {
       ...(shots[1] || first), leg: "drive", legOf: 0, label: "Leg 2: wet tunnel drive",
       camera: "handheld", duration: 5, chainFromPrev: true,
-      image_prompt: first.image_prompt || "",
+      image_prompt: carFormat("tunnel-drive").image(subject),
       format: "tunnel-drive",
       video_prompt: carFormat("tunnel-drive").video(subject),
     },
@@ -197,6 +198,7 @@ export function rerollFix(judge) {
     "wrong environment": "rainy windowsill to wet night street only, wet pavement reflections, never studio never showroom never daylight",
     "smooth camera": "imperfect handheld phone camera with slight shake and micro corrections, never smooth orbit, never gimbal glide",
     "loop break": "end framed exactly like opening frame for seamless loop",
+    "transition break": "start exactly on the previous frame framing, same angle same color same position, seamless match cut",
     "flicker": "stable exposure, consistent lighting, no flicker no pulsing",
   };
   const parts = (judge?.fails || []).map((f) => fixes[f]).filter(Boolean);

@@ -13,7 +13,7 @@ export async function POST(req) {
   const parts = [{
     text: clip
       ? `These are frames sampled in order from one generated video clip. Judge the clip against this reference spec: ${spec || "rear three-quarter car, wheels turning, wet night reflections, handheld imperfect, zero text, photoreal real camera footage"}. ` +
-        `Score dimensions 0-100: angle (rear three-quarter held), wheels (turning readable, black, not warped, stationary car max 20), realism (real footage vs CGI/AI look, studio CGI max 45), transition (scale or scene change seamless if present), identity (same exact car, color, wheels, body parts every frame, nothing appears or morphs), environment (scene matches spec, wet night street or rainy windowsill, never studio or daylight unless spec says so), camera (imperfect handheld phone, never smooth orbit or gimbal glide), textFree (100 = no text watermark logo, gibberish license plate letters count as text). ` +
+        `Compare wheel spoke positions frame to frame: identical spokes means stationary, wheels max 20. Score dimensions 0-100: angle (rear three-quarter held), wheels (turning readable, black, not warped, stationary car max 20), realism (real footage vs CGI/AI look, studio CGI max 45), transition (scale or scene change seamless if present), identity (same exact car, color, wheels, body parts every frame, nothing appears or morphs), environment (scene matches spec, wet night street or rainy windowsill, never studio or daylight unless spec says so), camera (imperfect handheld phone, never smooth orbit or gimbal glide), textFree (100 = no text watermark logo, gibberish license plate letters count as text). ` +
         `Any visible text, watermark, or gibberish plate letters caps score at 40 and text=true. Straight rear or side profile caps angle at 30. Static or stills-animated caps score at 35. A wing, spoiler, badge, or body part appearing or morphing caps identity at 25 and score at 40. Color change caps identity at 30. Studio, showroom, or bright daylight when spec is wet night caps environment at 20 and score at 40. Smooth orbit or gimbal glide caps camera at 25. ` +
         `Reply ONLY JSON {"score":n,"dims":{"angle":n,"wheels":n,"realism":n,"transition":n,"identity":n,"environment":n,"camera":n,"textFree":n},"text":true|false,"why":"one short line naming the biggest gap vs reference"}`
       : `Score each image 0-100 as a video start frame against this spec: ${spec || "rear three-quarter angle, black wheels, rainy windowsill at night, diecast scale model, no text, no watermark"}. ` +
@@ -25,7 +25,7 @@ export async function POST(req) {
     if (!b64 || b64.length > 2_500_000) return Response.json({ error: "image too large" }, { status: 400 });
     parts.push({ inlineData: { mimeType: "image/jpeg", data: b64 } });
   }
-  for (const model of ["gemini-3.8-flash", "gemini-3.5-flash-lite"]) {
+  for (const model of ["gemini-3.5-flash-lite", "gemini-3.8-flash"]) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST", signal: AbortSignal.timeout(22000),
@@ -37,7 +37,19 @@ export async function POST(req) {
       const m = text.match(/\{[\s\S]*\}/);
       if (r.ok && m) {
         const out = JSON.parse(m[0]);
-        if (Array.isArray(out.scores) || typeof out.score === "number") return Response.json({ ...out, model });
+        if (Array.isArray(out.scores) || typeof out.score === "number") {
+          if (clip && typeof out.score === "number") { // deterministic caps, lite model cannot pass morph/studio/static/text
+            const d = out.dims || {}; let cap = 100;
+            if (out.text || (d.textFree ?? 100) < 70) cap = Math.min(cap, 40);
+            if ((d.identity ?? 100) <= 30) cap = Math.min(cap, 40);
+            if ((d.environment ?? 100) <= 25) cap = Math.min(cap, 40);
+            if ((d.camera ?? 100) <= 25) cap = Math.min(cap, 45);
+            if ((d.wheels ?? 100) <= 20) cap = Math.min(cap, 35);
+            if ((d.angle ?? 100) <= 30) cap = Math.min(cap, 45);
+            out.score = Math.min(out.score, cap);
+          }
+          return Response.json({ ...out, model });
+        }
       }
     } catch {}
   }
