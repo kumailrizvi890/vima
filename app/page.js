@@ -660,6 +660,19 @@ export default function Home() {
   }
 
 
+  async function verifyHfToken() {
+    const token = hfToken.trim();
+    if (!token) { setHfStatus(""); return; }
+    localStorage.setItem("mf-hf-token", token);
+    setHfStatus("Checking Hugging Face token...");
+    try {
+      const r = await fetch("https://huggingface.co/api/whoami-v2", { headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) throw new Error(r.status);
+      const d = await r.json();
+      setHfStatus(`Hugging Face token works, ${d.name}. ZeroGPU quota unlocked. Hit Generate.`);
+    } catch { setHfStatus("Hugging Face token check failed. Re-copy it from huggingface.co/settings/tokens."); }
+  }
+
   async function makeAIImage() {
     setError(""); setNotice(""); setBusy("Vima is creating your image…");
     try {
@@ -2707,16 +2720,7 @@ Return ONLY valid JSON, no markdown, no em dashes:
                   </div>
                   <input className="dinput" type="password" placeholder="Studio access token, optional and free" value={hfToken} autoComplete="off"
                     onChange={(e) => { setHfToken(e.target.value); localStorage.setItem("mf-hf-token", e.target.value.trim()); setHfStatus(""); }}
-                    onBlur={async () => {
-                      if (!hfToken.trim()) return;
-                      setHfStatus("Checking token...");
-                      try {
-                        const r = await fetch("https://huggingface.co/api/whoami-v2", { headers: { Authorization: `Bearer ${hfToken.trim()}` } });
-                        if (!r.ok) throw new Error(r.status);
-                        const d = await r.json();
-                        setHfStatus(`Token works, ${d.name}. Hit Generate.`);
-                      } catch { setHfStatus("Token check failed. Re-copy it, or hit Generate and see."); }
-                    }} />
+                    onBlur={verifyHfToken} />
                   {hfStatus && <p className="dsmall">{hfStatus}</p>}
                 </>}
                 {mode === "flow" && <div className="drow"><a className="dchip" href="https://labs.google/fx/tools/flow" target="_blank" rel="noreferrer">Open overflow studio</a></div>}
@@ -2836,6 +2840,13 @@ Return ONLY valid JSON, no markdown, no em dashes:
           </p>
         )}
         <div className="dstack" style={{ marginTop: 14 }}>
+          <p className="dashlabel">Video GPU quota</p>
+          <input className="dinput" type="password" placeholder="Hugging Face token (huggingface.co/settings/tokens), free, browser only"
+            value={hfToken} autoComplete="off" aria-label="Hugging Face token"
+            onChange={(e) => { setHfToken(e.target.value); localStorage.setItem("mf-hf-token", e.target.value.trim()); setHfStatus(""); }}
+            onBlur={verifyHfToken} />
+          {hfStatus && <p className="dsmall">{hfStatus}</p>}
+          <p className="dsmall">Free token unlocks your own ZeroGPU quota for Wan, FramePack, LTX and Hunyuan video. Paste it here, it saves in this browser only and verifies instantly.</p>
           <input className="dinput" type="password" placeholder="Gemini free API key (aistudio.google.com/apikey), browser only"
             value={geminiKey} autoComplete="off"
             onChange={(e) => { setGeminiKey(e.target.value); localStorage.setItem("mf-gemini-key", e.target.value.trim()); }} />
