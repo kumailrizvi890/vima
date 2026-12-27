@@ -5,14 +5,20 @@ export const HANDHELD_PROFILE =
   "natural imperfect handheld phone camera, slight shake, micro corrections, " +
   "small reframing drift, never smooth orbit, never gimbal glide, never perfect dolly";
 
+export const IDENTITY_LOCK =
+  "same exact car every frame, same color, same black wheels, same body, " +
+  "no wing or spoiler appearing, no parts morphing in, blank license plate with zero letters";
+
 export const QUALITY_NEGATIVES =
-  "no text, no watermark, no logo, no captions, no smooth orbit, no gimbal, " +
-  "no warped wheels, no extra wheels, no morphing car body, no cartoon, no static frame";
+  "no text, no watermark, no logo, no captions, no plate letters, no smooth orbit, no gimbal, " +
+  "no warped wheels, no extra wheels, no morphing car body, no color change, no studio, " +
+  "no showroom, no cartoon, no static frame, " + IDENTITY_LOCK;
 
 export const REFERENCE_GATE = {
   candidates: 3,
   must: ["rear three-quarter angle", "black wheels visible", "rainy windowsill", "diecast scale model"],
-  reject: ["front view", "side profile only", "bright daylight", "text or watermark"],
+  reject: ["front view", "side profile only", "bright daylight", "text or watermark",
+    "gibberish plate letters", "studio or showroom background", "wing appearing"],
 };
 
 // Expand a cars plan into transition leg + drive leg. Leg 2 starts from the
@@ -187,6 +193,9 @@ export function rerollFix(judge) {
     "wheel zone still": "wheels clearly turning with road speed, black wheels readable, tire rotation visible",
     "possible text or watermark": "completely clean frame, zero text zero watermark zero logo zero plate letters",
     "vision below bar": "photoreal real car, real camera footage look, wet reflections, no CGI smoothness",
+    "identity morph": "same exact car same color same black wheels every frame, no wing or spoiler appearing, no body parts morphing, blank plate",
+    "wrong environment": "rainy windowsill to wet night street only, wet pavement reflections, never studio never showroom never daylight",
+    "smooth camera": "imperfect handheld phone camera with slight shake and micro corrections, never smooth orbit, never gimbal glide",
     "loop break": "end framed exactly like opening frame for seamless loop",
     "flicker": "stable exposure, consistent lighting, no flicker no pulsing",
   };
@@ -196,14 +205,24 @@ export function rerollFix(judge) {
 
 // Merge pixel judge with vision judge (Gemini frames vs reference spec).
 // Vision is the realism authority; pixel gates stay hard fails.
-export function combineJudge(pixel, vision) {
-  if (!pixel) return vision ? { ...vision, score: vision.score, pass: vision.score >= 55,
-    fails: vision.score >= 55 ? [] : ["vision below bar"], verdict: vision.why || "" } : null;
-  if (!vision) return pixel;
-  const fails = [...pixel.fails];
-  if (vision.score < 55 || (vision.dims?.angle ?? 100) < 50 || (vision.dims?.wheels ?? 100) < 55)
+// Hard vision fails by dimension, shared by pixel+vision and vision-only.
+export function visionFails(vision) {
+  const d = vision?.dims || {}, fails = [];
+  if (!vision || vision.score < 55 || (d.angle ?? 100) < 50 || (d.wheels ?? 100) < 55)
     fails.push("vision below bar");
-  if (vision.text) fails.push("possible text or watermark");
+  if ((d.identity ?? 100) < 55) fails.push("identity morph");
+  if ((d.environment ?? 100) < 45) fails.push("wrong environment");
+  if ((d.camera ?? 100) < 40) fails.push("smooth camera");
+  if (vision?.text || (d.textFree ?? 100) < 70) fails.push("possible text or watermark");
+  return [...new Set(fails)];
+}
+
+export function combineJudge(pixel, vision) {
+  if (!pixel) return vision ? { ...vision, score: vision.score,
+    pass: visionFails(vision).length === 0, fails: visionFails(vision),
+    verdict: vision.why || "" } : null;
+  if (!vision) return pixel;
+  const fails = [...pixel.fails, ...visionFails(vision)];
   const score = Math.round(pixel.score * 0.45 + vision.score * 0.55);
   return { ...pixel, vision: vision.score, visionDims: vision.dims || null,
     score, fails: [...new Set(fails)], pass: fails.length === 0,

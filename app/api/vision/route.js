@@ -13,11 +13,11 @@ export async function POST(req) {
   const parts = [{
     text: clip
       ? `These are frames sampled in order from one generated video clip. Judge the clip against this reference spec: ${spec || "rear three-quarter car, wheels turning, wet night reflections, handheld imperfect, zero text, photoreal real camera footage"}. ` +
-        `Score dimensions 0-100: angle (rear three-quarter held), wheels (turning readable, black, not warped), realism (real footage vs CGI/AI look), transition (scale or scene change seamless if present), textFree (100 = no text watermark logo). ` +
-        `Any visible text or watermark caps score at 40. Straight rear or side profile caps angle at 30. Static or stills-animated caps score at 35. ` +
-        `Reply ONLY JSON {"score":n,"dims":{"angle":n,"wheels":n,"realism":n,"transition":n,"textFree":n},"text":true|false,"why":"one short line naming the biggest gap vs reference"}`
+        `Score dimensions 0-100: angle (rear three-quarter held), wheels (turning readable, black, not warped, stationary car max 20), realism (real footage vs CGI/AI look, studio CGI max 45), transition (scale or scene change seamless if present), identity (same exact car, color, wheels, body parts every frame, nothing appears or morphs), environment (scene matches spec, wet night street or rainy windowsill, never studio or daylight unless spec says so), camera (imperfect handheld phone, never smooth orbit or gimbal glide), textFree (100 = no text watermark logo, gibberish license plate letters count as text). ` +
+        `Any visible text, watermark, or gibberish plate letters caps score at 40 and text=true. Straight rear or side profile caps angle at 30. Static or stills-animated caps score at 35. A wing, spoiler, badge, or body part appearing or morphing caps identity at 25 and score at 40. Color change caps identity at 30. Studio, showroom, or bright daylight when spec is wet night caps environment at 20 and score at 40. Smooth orbit or gimbal glide caps camera at 25. ` +
+        `Reply ONLY JSON {"score":n,"dims":{"angle":n,"wheels":n,"realism":n,"transition":n,"identity":n,"environment":n,"camera":n,"textFree":n},"text":true|false,"why":"one short line naming the biggest gap vs reference"}`
       : `Score each image 0-100 as a video start frame against this spec: ${spec || "rear three-quarter angle, black wheels, rainy windowsill at night, diecast scale model, no text, no watermark"}. ` +
-        `Reject front view and pure side profile hard (max 30). Watermark or text max 40. ` +
+        `Reject front view and pure side profile hard (max 30). Watermark, text, or gibberish license plate letters max 40, blank plate required. Studio or daylight background when spec is rainy night max 35. ` +
         `Reply ONLY JSON {"scores":[n,...],"best":index,"why":"one short line"}`,
   }];
   for (const img of images) {
