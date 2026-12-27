@@ -28,7 +28,7 @@ export async function POST(req) {
   for (const model of ["gemini-3.8-flash", "gemini-3.5-flash-lite"]) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST",
+        method: "POST", signal: AbortSignal.timeout(22000),
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({ contents: [{ parts }] }),
       });
