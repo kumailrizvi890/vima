@@ -21,6 +21,12 @@
 #    81f peaks ~20GiB elsewhere, do not start 81f on a 16GB T4.
 # 4. Per-leg checkpoint: existing output is skipped, so a Kaggle
 #    session timeout never re-burns a finished leg.
+# 5. Dec 28 14:55: VIMA_LEG=leg1|leg2 runs one leg only (proof leg 1
+#    first, judge, then leg 2; never burn both on a bad depth control).
+#    VIMA_DEPTH_ONLY=1 writes depth-control mp4s and exits before
+#    loading Wan, so depth quality is judged for ~1 GPU-min first.
+#    Gated ref audit: full-width neon light bar is wrong for C63, so
+#    prompt/negative now demand segmented deep-red taillights.
 import os, glob, sys
 
 if os.environ.get("VIMA_REF_GATED") != "1":
@@ -28,6 +34,9 @@ if os.environ.get("VIMA_REF_GATED") != "1":
              "(matte black, behind-left rear 3/4, both taillights, whole car, "
              "black wheels, no plate/text/watermark). Dec 27 silver ref fails.")
 
+ONLY = os.environ.get("VIMA_LEG", "").strip()
+if ONLY and ONLY not in ("leg1", "leg2"):
+    sys.exit(f"VIMA_LEG must be leg1 or leg2, got {ONLY!r}")
 import torch
 from PIL import Image
 import imageio.v3 as iio
@@ -66,6 +75,14 @@ def depth_control(frames, name):
     print(name, "depth control saved, judge it before trusting the leg")
     return out
 
+LEGS_ALL = ["leg1", "leg2"]
+if os.environ.get("VIMA_DEPTH_ONLY") == "1":
+    for name in ([ONLY] if ONLY else LEGS_ALL):
+        depth_control(load_driver(find(f"{name}-driver.mp4")), name)
+    print("DEPTH ONLY DONE: judge depth-control mp4s (car silhouette, "
+          "scale growth, tunnel strips) before any VACE leg")
+    sys.exit(0)
+
 from diffusers import AutoencoderKLWan, WanVACEPipeline
 from diffusers.utils import export_to_video
 
@@ -79,20 +96,23 @@ pipe.vae.enable_slicing()
 ref = Image.open(find("ref.jpg")).convert("RGB").resize((W, H))
 NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view, "
        "top-down view, orbit, gimbal glide, silver car, grey car, wing, spoiler, "
-       "warped wheels, extra wheels, morphing body, static frame")
+       "warped wheels, extra wheels, morphing body, static frame, "
+       "full-width neon light bar, boxy clay buildings")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 42,
      "photoreal matte black Mercedes-AMG C63 S sedan diecast model on a rainy "
      "windowsill growing seamlessly to a full size real car on a wet night street, "
-     "rear three-quarter from behind-left, both deep red taillights glowing, black "
+     "rear three-quarter from behind-left, both segmented deep red taillights glowing, black "
      "wheels, wet reflections, imperfect handheld phone video, slight shake"),
     ("leg2", "leg2-driver.mp4", 43,
      "photoreal matte black Mercedes-AMG C63 S sedan driving through a wet tunnel "
-     "at night, rear three-quarter from behind-left tracking, both deep red "
+     "at night, rear three-quarter from behind-left tracking, both segmented deep red "
      "taillights glowing, black wheels turning with road speed, light strips "
      "streaming past, wet reflections, imperfect handheld phone video, slight shake"),
 ]
 for name, driver, seed, prompt in LEGS:
+    if ONLY and name != ONLY:
+        continue
     dst = f"{OUT}/c63-{name}-vace.mp4"
     if os.path.exists(dst):
         print(name, "checkpoint exists, skipping")
