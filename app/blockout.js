@@ -10,13 +10,21 @@
 export const VACE_ROUTE = {
   id: "vace",
   name: "Wan 2.1 VACE control",
-  host: "rurrence-wan-vvce.hf.space",
+  // rurrence-wan-vvce host died (404, verified Dec 28 cycle). Live route
+  // is fffiloni Wan2.1-VACE-1.3B; schema read from its gradio_api/info
+  // and probe-verified Dec 28: uploads + queue join accepted, anonymous
+  // ZeroGPU quota rejected the job (error null), same as Wan i2v spaces.
+  // Token paste in Backstage is the unlock; until then unproven.
+  host: "fffiloni-wan2-1-vace-1-3b.hf.space",
   ep: "generate",
-  // data: [prompt, start, end, driver, fps, steps, guidance, seed, size]
+  // data: [output_gallery [], src_video driver, src_mask null,
+  //   ref_image_1 gated frame, ref_2 null, ref_3 null, prompt, negative,
+  //   shift 16, steps 25, context 1, guide 5, seed,
+  //   height "832", width "480", fps "16", frames "81"]
   size: "480*832",
   free: true,
   proven: false,
-  note: "Free ZeroGPU space, 1.3B, portrait 480x832, driver max 8s. Quota shared with other Wan spaces. Needs a Blender blockout driver render; without one Vima uses gated start frame reference instead.",
+  note: "Free ZeroGPU space, 1.3B, portrait 480x832, driver video plus gated reference frame. Anonymous quota rejects jobs; needs the HF token from Backstage. Without quota or a driver render, Vima uses gated start frame reference instead.",
 };
 
 export function tripoPrompt(car) {
@@ -30,8 +38,8 @@ export function tripoPrompt(car) {
 export const BLOCKOUT_STEPS = [
   "1 Tripo: generate car mesh from the Tripo prompt (or image to 3D from the gated start frame). Export GLB. Reject meshes with wrong wheels, wing, or plate geometry. No Tripo account: procedural sedan blockout renders the same driver (angle/motion only, proven Dec 28), identity still comes from the gated start frame.",
   "2 Blender: import GLB, scale to real car length, matte grey clay material, wheels as separate objects so they can spin.",
-  "3 Blender blockout: animate exact shot, rear three-quarter held, car path, wheel rotation matched to ground speed, handheld camera shake keyframed, never smooth orbit.",
-  "4 Render driver: 480x832, 16fps, grey clay on plain background, plus first and last frame stills. This driver carries motion and angle only, no look.",
+  "3 Blender blockout: animate exact shot, rear three-quarter held, car path, wheel rotation matched to ground speed, handheld camera shake keyframed, never smooth orbit. Leg 1 model-to-real: car scale grows 0.22 to 1.0 (smoothstep, frames 16-64 of 80) while sill and window frame sink away and 50mm lens, camera behind-left pulls back 1.55m to 6.85m (side 0.85 to 3.15m, aim offset +0.38m at full scale) so whole car and both taillights hold at both scales; window frame uprights sit on the far side of the sill (near side puts them behind camera, invisible) and sink frames 18-48. Proven render Dec 28 03:55 cycle, leg1-driver.mp4 480x832 16fps 80 frames.",
+  "4 Render driver: 480x832, 16fps, grey clay on plain background, plus first and last frame stills. Headless without libEGL, EEVEE aborts: Cycles CPU 12 samples no denoise renders the clay driver anywhere (proven Dec 28); PNG sequence plus ffmpeg avoids truncated mp4. This driver carries motion and angle only, no look.",
   "5 Wan VACE: driver video plus gated start frame as identity reference, prompt carries wet night look. Depth preprocess inside VACE locks motion to blockout.",
   "6 Judge identity vs blockout: angle, wheel position, color, no wing, no plate. Fail rerolls, never ships drift.",
   "Fallback when no driver render or VACE quota out: gated start frame into Wan image to video, same judge. Weaker control, labeled honestly in UI.",
@@ -51,7 +59,7 @@ export function blockoutSpec(car, format = "model-to-real") {
     tripo_prompt: tripoPrompt(car),
     blender: {
       import: "GLB from Tripo, real-world scale, clay grey material, wheels separate",
-      camera: "rear three-quarter held, handheld shake keyframes, 35mm phone lens feel",
+      camera: "rear three-quarter held, handheld shake keyframes, 50mm lens, pull-back matched to scale growth",
       motion: format === "model-to-real"
         ? "diecast scale on windowsill plane, rolls forward, scale grows to real car, same angle through transition, then wet street drive"
         : "car drives forward, wheels rotate at ground speed, background planes stream past",
@@ -87,6 +95,10 @@ try:
     scene.render.engine = "BLENDER_EEVEE_NEXT"
 except Exception:
     scene.render.engine = "BLENDER_EEVEE"
+# Headless VM without libEGL: EEVEE aborts at render. Fallback that
+# rendered the proven Dec 28 driver: Cycles CPU, 12 samples, no denoise.
+# scene.render.engine = "CYCLES"; scene.cycles.samples = 12
+# scene.cycles.use_denoising = False; scene.cycles.device = "CPU"
 scene.render.filepath = "//driver.mp4"
 scene.render.image_settings.file_format = "FFMPEG"
 scene.render.ffmpeg.format = "MPEG4"
