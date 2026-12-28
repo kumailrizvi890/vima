@@ -17,7 +17,9 @@ export const QUALITY_NEGATIVES =
   "no showroom, no cartoon, no static frame, " + IDENTITY_LOCK;
 
 export const REFERENCE_GATE = {
-  candidates: 3,
+  // 4 = vision API max per call. Pass rate measured Dec 27 evening was
+  // ~1 in 9 clean, so 3 candidates/round usually burned round 2 anyway.
+  candidates: 4,
   minScore: 60,
   must: ["rear three-quarter angle", "black wheels visible", "rainy windowsill", "diecast scale model"],
   reject: ["front view", "side profile only", "bright daylight", "text or watermark",
@@ -40,7 +42,9 @@ export function expandLegs(plan, packId) {
       ...first, leg: "transition", legOf: 0, label: "Leg 1: model to real transition",
       camera: "handheld", duration: 4, referenceGate: true,
       blockout: blockoutSpec(subject, "model-to-real"),
-      judgeSpec: blockoutJudgeSpec(subject),
+      // Format spec + blockout identity together: identity alone lost the
+      // diecast/windowsill/transition criteria leg 1 must be judged on.
+      judgeSpec: `${carFormat("model-to-real").judge}; identity lock: ${blockoutJudgeSpec(subject)}`,
       format: "model-to-real",
       image_prompt: carFormat("model-to-real").image(subject),
       video_prompt: carFormat("model-to-real").video(subject),
@@ -49,7 +53,7 @@ export function expandLegs(plan, packId) {
       ...(shots[1] || first), leg: "drive", legOf: 0, label: "Leg 2: wet tunnel drive",
       camera: "handheld", duration: 5, chainFromPrev: true,
       blockout: blockoutSpec(subject, "tunnel-drive"),
-      judgeSpec: blockoutJudgeSpec(subject),
+      judgeSpec: `${carFormat("tunnel-drive").judge}; identity lock: ${blockoutJudgeSpec(subject)}`,
       image_prompt: carFormat("tunnel-drive").image(subject),
       format: "tunnel-drive",
       video_prompt: carFormat("tunnel-drive").video(subject),

@@ -1250,7 +1250,7 @@ User idea: ${text}`;
         }
         const vr = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mode: "clip", images: imgs,
-            spec: shot?.format ? carFormat(shot.format).judge : "photoreal real camera footage matching the prompt, real motion, handheld imperfect, zero text" }) });
+            spec: shot?.judgeSpec || (shot?.format ? carFormat(shot.format).judge : "photoreal real camera footage matching the prompt, real motion, handheld imperfect, zero text") }) });
         const vd = await vr.json().catch(() => ({}));
         if (vr.ok && typeof vd.score === "number") {
           const merged = combineJudge(pixel, vd);
@@ -1279,8 +1279,8 @@ User idea: ${text}`;
   }
   async function referenceGateRound(shot, idx, promptSuffix, seedBase, applyPick = false) {
     const cands = [];
-    for (let c = 0; c < 3; c++) {
-      setAgentBusy(`Reference gate: candidate ${c + 1} of 3, rear three-quarter, black wheels, rainy windowsill...`);
+    for (let c = 0; c < REFERENCE_GATE.candidates; c++) {
+      setAgentBusy(`Reference gate: candidate ${c + 1} of ${REFERENCE_GATE.candidates}, rear three-quarter, black wheels, rainy windowsill...`);
       const blob = await fetchAIImage(shot.image_prompt + promptSuffix, aspect, (x) => setAgentBusy(x), seedBase + 1000 + idx * 131 + c * 7919 + Math.floor(Math.random() * 500));
       let score = 0;
       try {
@@ -1340,7 +1340,7 @@ User idea: ${text}`;
       : cands.reduce((a, b) => (b.score > a.score ? b : a), cands[0]);
     setShotState((st) => ({ ...st, [idx]: { ...st[idx], candidates: cands.map((c) => ({ url: c.url, score: c.score })),
       gateScore: best.score } }));
-    setNotice(`Reference gate: best start frame scored ${best.score}/100 of 3 candidates. Click another candidate to override.`);
+    setNotice(`Reference gate: best start frame scored ${best.score}/100 of ${cands.length} candidates. Click another candidate to override.`);
     return best;
   }
   async function extractLastFrame(blob) {

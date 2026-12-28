@@ -20,8 +20,10 @@ export const VACE_ROUTE = {
 };
 
 export function tripoPrompt(car) {
-  return `${car}, single car only, clean hard-surface mesh, correct proportions, ` +
-    `gloss black wheels, smooth rear bumper, no license plate, no text, no wing, ` +
+  // Positive-only: negation words primed Flux into plates/silver (Dec 27
+  // cycle); same risk in a mesh prompt, so describe only what must exist.
+  return `${car}, single car, clean hard-surface mesh, correct proportions, ` +
+    `gloss black wheels, smooth unmarked rear bumper, clean trunk lid, ` +
     `neutral studio turntable pose, watertight geometry for animation`;
 }
 
@@ -90,29 +92,58 @@ bpy.ops.import_scene.gltf(filepath=CAR_GLB)
 car = [o for o in bpy.context.selected_objects if o.type == "MESH"]
 for o in car:
     o.data.materials.clear(); o.data.materials.append(clay)
+# Normalize: Tripo exports arrive at arbitrary scale/offset. Scale longest
+# horizontal axis to 4.7m, center on origin, wheels resting on z=0.
+from mathutils import Vector
+pts = [o.matrix_world @ Vector(c) for o in car for c in o.bound_box]
+lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+s = 4.7 / max(hi.x - lo.x, hi.y - lo.y)
 root = bpy.data.objects.new("car_root", None); scene.collection.objects.link(root)
-for o in car: o.parent = root
-# Ground plane streams under car (wet street placeholder, plain for depth)
-bpy.ops.mesh.primitive_plane_add(size=60, location=(0,0,0))
+for o in car:
+    o.parent = root
+    o.matrix_parent_inverse = root.matrix_world.inverted()
+root.scale = (s, s, s)
+root.location = (-(lo.x + hi.x) / 2 * s, -(lo.y + hi.y) / 2 * s, -lo.z * s)
+bpy.context.view_layer.update()
+# Ground plane (plain for depth; look comes from Wan + gate frame)
+bpy.ops.mesh.primitive_plane_add(size=80, location=(0, 7, 0))
 ground = bpy.context.object; ground.data.materials.append(clay)
-# Car path: rolls forward, rear three-quarter held by camera parenting
-root.location = (0, 0, 0.35); root.keyframe_insert("location", frame=1)
-root.location = (0, 14, 0.35); root.keyframe_insert("location", frame=FRAMES)
-# Wheels: spin matched to ground speed (name wheel objects wheel_* in Tripo cleanup)
+# Car path: rolls forward 14m, rear three-quarter held by tracking camera.
+# Assumes car forward is +Y after import; rotate root z if Tripo faced +X.
+base = root.location.copy()
+root.keyframe_insert("location", frame=1)
+root.location = base + Vector((0, 14, 0)); root.keyframe_insert("location", frame=FRAMES)
+root.location = base
+# Wheels: spin matched to ground speed (name wheel objects wheel_* in Tripo
+# cleanup; radius from each wheel bbox height, spin about local X)
 for o in car:
     if "wheel" in o.name.lower():
+        r = max(o.dimensions.z, 0.2) / 2
         o.rotation_euler.x = 0; o.keyframe_insert("rotation_euler", frame=1)
-        o.rotation_euler.x = -14 / 0.35; o.keyframe_insert("rotation_euler", frame=FRAMES)
-# Camera: rear three-quarter, handheld shake keyframes, never smooth orbit
+        o.rotation_euler.x = -14 / r; o.keyframe_insert("rotation_euler", frame=FRAMES)
+        o.rotation_euler.x = 0
+# Camera: rear three-quarter, Track To the car so framing holds while it
+# moves, handheld shake keyframed on location, never smooth orbit
 cam_data = bpy.data.cameras.new("cam"); cam_data.lens = 35
 cam = bpy.data.objects.new("cam", cam_data); scene.collection.objects.link(cam)
 scene.camera = cam
+track = cam.constraints.new("TRACK_TO"); track.target = root
+track.track_axis = "TRACK_NEGATIVE_Z"; track.up_axis = "UP_Y"
 import random; random.seed(42)
 for f in range(1, FRAMES + 1, 4):
     t = (f - 1) / (FRAMES - 1)
     cam.location = (3.4 + random.uniform(-0.06,0.06), 14*t - 5.2 + random.uniform(-0.06,0.06), 1.5 + random.uniform(-0.04,0.04))
-    cam.rotation_euler = (math.radians(84), 0, math.radians(33))
-    cam.keyframe_insert("location", frame=f); cam.keyframe_insert("rotation_euler", frame=f)
+    cam.keyframe_insert("location", frame=f)
+# First/last stills for Wan start/end reference, then restore video output
+for f, name in ((1, "//first.png"), (FRAMES, "//last.png")):
+    scene.frame_set(f)
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.filepath = name
+    bpy.ops.render.render(write_still=True)
+scene.render.image_settings.file_format = "FFMPEG"
+scene.render.filepath = "//driver.mp4"
+scene.frame_set(1)
 # Sun for readable depth shading
 sun = bpy.data.lights.new("sun", "SUN"); sun.energy = 3
 so = bpy.data.objects.new("sun", sun); scene.collection.objects.link(so)
