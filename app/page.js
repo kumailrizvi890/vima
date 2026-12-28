@@ -1260,7 +1260,9 @@ User idea: ${text}`;
           return merged;
         }
       } catch {}
-      return pixel;
+      const unverified = combineJudge(pixel, null); // vision down: never a pass
+      unverified._first = pixel._first; unverified._last = pixel._last;
+      return unverified;
     } catch { return null; }
   }
   // Reference gate: generate candidates, heuristic-score, best wins.
@@ -1931,6 +1933,10 @@ Return ONLY valid JSON, no markdown:
           const frameFail = (best?.judge?.fails || []).some((f) => f === "wrong environment" || f === "possible text or watermark");
           const startFor = shot.chainFromPrev ? chainBlob : (attempt > 0 && !frameFail ? gatedBlob : null);
           const r = await generateShot(s2, i, attempt > 0, startFor, seedBase + attempt * 7919);
+          // Judge decode failure is unverified, not a silent pass
+          // (Dec 28 00:55): null judge used to break the loop as accepted.
+          if (!r.judge) r.judge = { score: 0, pass: false, unverified: true,
+            fails: ["judge unavailable"], verdict: "unverified: clip judge could not read the take" };
           if (r.startBlob && !shot.chainFromPrev) gatedBlob = r.startBlob;
           if (r.judge && prevLast && r.judge._first) {
             r.judge.transition = transitionMatch(prevLast, r.judge._first, 64, 64);
@@ -1943,7 +1949,9 @@ Return ONLY valid JSON, no markdown:
           // Passing take always wins: old score-only pick kept an earlier fail over a later pass.
           if (!best || (r.judge?.pass && !best.judge?.pass) ||
               (!!r.judge?.pass === !!best.judge?.pass && (r.judge?.score ?? 0) > (best.judge?.score ?? 0))) best = r;
-          if (!r.judge || r.judge.pass) break;
+          // Unverified breaks without reroll: burning two more legs
+          // cannot fix a judge outage, and the take is not claimed passed.
+          if (r.judge.pass || r.judge.unverified) break;
           setNotice(`Leg ${i + 1} judge gate fail (${r.judge.fails.join(", ")}). Rerolling ${attempt + 1} of 2 within quota.`);
         }
         const { item, judge, poster } = best;
@@ -1968,7 +1976,8 @@ Return ONLY valid JSON, no markdown:
     if (done.length) {
       setSceneIds(done.map((d) => d.item.id));
       setAgentPack({ plan: { ...agentPlan, shots: legs }, done, at: Date.now() });
-      setNotice(`Content pack ready: ${done.length} legs judged and finished 1080x1920, caption, hashtags, seed comment, audio cue slot and checklist. Stitch in Library or download the pack.`);
+      const unverifiedLegs = done.map((d, n) => d.judge?.unverified ? n + 1 : null).filter(Boolean);
+      setNotice(`Content pack ready: ${done.length} legs finished 1080x1920${unverifiedLegs.length ? `, leg ${unverifiedLegs.join(", ")} judge-unverified (not claimed passed)` : ", all judge-passed"}, caption, hashtags, seed comment, audio cue slot and checklist. Stitch in Library or download the pack.`);
     }
   }
   const idx0 = (i) => i;

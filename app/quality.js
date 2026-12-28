@@ -268,12 +268,15 @@ export function rerollFix(judge) {
 // Hard vision fails by dimension, shared by pixel+vision and vision-only.
 export function visionFails(vision) {
   const d = vision?.dims || {}, fails = [];
-  if (!vision || vision.score < 55 || (d.angle ?? 100) < 50 || (d.wheels ?? 100) < 55)
+  // Fail closed (Dec 28 00:55): missing dims defaulted to 100, so a
+  // malformed vision reply with only a score passed every dimension.
+  const dim = (k) => (typeof d[k] === "number" ? d[k] : 0);
+  if (!vision || typeof vision.score !== "number" || vision.score < 55 || dim("angle") < 50 || dim("wheels") < 55)
     fails.push("vision below bar");
-  if ((d.identity ?? 100) < 55) fails.push("identity morph");
-  if ((d.environment ?? 100) < 45) fails.push("wrong environment");
-  if ((d.camera ?? 100) < 40) fails.push("smooth camera");
-  if (vision?.text || (d.textFree ?? 100) < 70) fails.push("possible text or watermark");
+  if (dim("identity") < 55) fails.push("identity morph");
+  if (dim("environment") < 45) fails.push("wrong environment");
+  if (dim("camera") < 40) fails.push("smooth camera");
+  if (vision?.text !== false || dim("textFree") < 70) fails.push("possible text or watermark");
   return [...new Set(fails)];
 }
 
@@ -281,7 +284,13 @@ export function combineJudge(pixel, vision) {
   if (!pixel) return vision ? { ...vision, score: vision.score,
     pass: visionFails(vision).length === 0, fails: visionFails(vision),
     verdict: vision.why || "" } : null;
-  if (!vision) return pixel;
+  // Vision down is unverified, never a pass (Dec 28 00:55): pixel gates
+  // cannot see realism, identity morph, or plate gibberish, yet a clean
+  // pixel score used to ship as judge-passed. Caller keeps the take
+  // without rerolling (reroll would burn quota on a judge outage).
+  if (!vision) return { ...pixel, unverified: true, pass: false,
+    fails: [...new Set([...pixel.fails, "vision unavailable"])],
+    verdict: "unverified: vision judge unavailable, pixel gates only" };
   const fails = [...pixel.fails, ...visionFails(vision)];
   const score = Math.round(pixel.score * 0.45 + vision.score * 0.55);
   return { ...pixel, vision: vision.score, visionDims: vision.dims || null,
