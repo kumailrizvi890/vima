@@ -27,6 +27,25 @@ export const VACE_ROUTE = {
   note: "Free ZeroGPU space, 1.3B, portrait 480x832, driver video plus gated reference frame. Anonymous quota rejects jobs; needs the HF token from Backstage. Without quota or a driver render, Vima uses gated start frame reference instead.",
 };
 
+// Camera direction (realism skill + Cars winners, directed Dec 28).
+// ONE kind of real: UGC phone. Never 50mm cinematic words mixed with
+// handheld. Old driver faults fixed: 25deg azimuth read straight-rear
+// and cropped the right taillight, uniform jitter teleported between
+// shake targets, perfect tracking read gimbal.
+export const CAMERA_DIRECTION = {
+  kind: "UGC phone handheld, one kind of real, never cinematic lens words",
+  lens: "30mm phone-main feel, vertical 9:16",
+  angle: "behind-left rear three-quarter, azimuth 37deg off rear axis, drift plus/minus 2.5deg, never orbit",
+  height: "low at taillight level, 0.92m full scale, 0.20m diecast scale",
+  framing: "whole car in frame, both taillights visible, nose room left, tail room right, car about 70 percent of frame width",
+  distance: "6.9m full scale, 1.75m diecast, pull-back lags scale growth so the car swells in frame during the transition",
+  handheld: "random-walk shake integrated per frame with damped correction, micro tremor, roll plus/minus 1.1deg, amplitude proportional to distance so both scales shake the same on screen",
+  operator: "aim and camera trail the car with lag and correction overshoot, imperfect reframing, never perfect tracking, never gimbal glide",
+  beats: "leg 1 lean-in hook frames 1-16, growth swell 16-64, settle overshoot 64-80; leg 2 gentle push mid-drive then settle; leg 1 end composition equals leg 2 start for match cut and loop",
+  leg2: "same azimuth height distance tracking through tunnel, pillars and light strips stream past for speed read, camera clears pillars, ease-in then steady drive, never stops at end",
+  prompt: "imperfect handheld phone camera behind-left rear three-quarter at taillight height, slight random shake and micro corrections, whole car both taillights in frame, never smooth orbit, never gimbal",
+};
+
 export function tripoPrompt(car) {
   // Positive-only: negation words primed Flux into plates/silver (Dec 27
   // cycle); same risk in a mesh prompt, so describe only what must exist.
@@ -38,7 +57,7 @@ export function tripoPrompt(car) {
 export const BLOCKOUT_STEPS = [
   "1 Tripo: generate car mesh from the Tripo prompt (or image to 3D from the gated start frame). Export GLB. Reject meshes with wrong wheels, wing, or plate geometry. No Tripo account: procedural sedan blockout renders the same driver (angle/motion only, proven Dec 28), identity still comes from the gated start frame.",
   "2 Blender: import GLB, scale to real car length, matte grey clay material, wheels as separate objects so they can spin.",
-  "3 Blender blockout: animate exact shot, rear three-quarter held, car path, wheel rotation matched to ground speed, handheld camera shake keyframed, never smooth orbit. Leg 1 model-to-real: car scale grows 0.22 to 1.0 (smoothstep, frames 16-64 of 80) while sill and window frame sink away and 50mm lens, camera behind-left pulls back 1.55m to 6.85m (side 0.85 to 3.15m, aim offset +0.38m at full scale) so whole car and both taillights hold at both scales; window frame uprights sit on the far side of the sill (near side puts them behind camera, invisible) and sink frames 18-48. Proven render Dec 28 03:55 cycle, leg1-driver.mp4 480x832 16fps 80 frames.",
+  "3 Blender blockout camera direction: UGC phone only, 30mm, behind-left rear three-quarter azimuth 37deg drift plus/minus 2.5deg never orbit, low taillight height 0.92m full scale and 0.20m diecast, whole car both taillights about 70 percent frame width, distance 6.9m full and 1.75m diecast, random-walk handheld shake per frame with roll and operator lag corrections, never uniform jitter, never perfect tracking, never gimbal. Leg 1 lean-in hook frames 1-16, scale grows 0.22 to 1.0 frames 16-64 while pull-back lags growth so car swells in frame, sill and window frame sink, settle overshoot 64-80. Leg 2 same angle height distance tunnel tracking, pillars stream past, ease-in then steady. Leg 1 end equals leg 2 start composition, match cut and loop. Gate sheets leg1+leg2 verified Dec 28 camera pass, whole car both taillights every sampled frame.",
   "4 Render driver: 480x832, 16fps, grey clay on plain background, plus first and last frame stills. Headless without libEGL, EEVEE aborts: Cycles CPU 12 samples no denoise renders the clay driver anywhere (proven Dec 28); PNG sequence plus ffmpeg avoids truncated mp4. This driver carries motion and angle only, no look.",
   "5 Wan VACE: driver video plus gated start frame as identity reference, prompt carries wet night look. Depth preprocess inside VACE locks motion to blockout.",
   "6 Judge identity vs blockout: angle, wheel position, color, no wing, no plate. Fail rerolls, never ships drift.",
@@ -49,7 +68,7 @@ export const BLOCKOUT_STEPS = [
 export function blockoutJudgeSpec(car) {
   return `same exact ${car} as reference, rear three-quarter angle held like blockout, ` +
     `black wheels in correct positions and turning, same color, no wing or spoiler, ` +
-    `no license plate, no text, wet night environment, imperfect handheld camera`;
+    `no license plate, no text, wet night environment, imperfect handheld phone camera behind-left rear three-quarter at taillight height, whole car both taillights, slight random shake, never smooth orbit`;
 }
 
 export function blockoutSpec(car, format = "model-to-real") {
@@ -59,7 +78,7 @@ export function blockoutSpec(car, format = "model-to-real") {
     tripo_prompt: tripoPrompt(car),
     blender: {
       import: "GLB from Tripo, real-world scale, clay grey material, wheels separate",
-      camera: "rear three-quarter held, handheld shake keyframes, 50mm lens, pull-back matched to scale growth",
+      camera: CAMERA_DIRECTION,
       motion: format === "model-to-real"
         ? "diecast scale on windowsill plane, rolls forward, scale grows to real car, same angle through transition, then wet street drive"
         : "car drives forward, wheels rotate at ground speed, background planes stream past",
@@ -140,22 +159,39 @@ for o in car:
         o.rotation_euler.x = 0; o.keyframe_insert("rotation_euler", frame=1)
         o.rotation_euler.x = -14 / r; o.keyframe_insert("rotation_euler", frame=FRAMES)
         o.rotation_euler.x = 0
-# Camera: rear three-quarter, Track To the car so framing holds while it
-# moves, handheld shake keyframed on location, never smooth orbit
-cam_data = bpy.data.cameras.new("cam"); cam_data.lens = 35
+# Camera direction Dec 28: UGC phone, 30mm, behind-left azimuth 37deg,
+# taillight height, random-walk shake + roll + operator lag, no orbit.
+# Full directed driver: vima-cycles blockout_camera.py (leg1+leg2).
+from mathutils import Quaternion
+cam_data = bpy.data.cameras.new("cam"); cam_data.lens = 30
 cam = bpy.data.objects.new("cam", cam_data); scene.collection.objects.link(cam)
 scene.camera = cam
-track = cam.constraints.new("TRACK_TO"); track.target = root
-track.track_axis = "TRACK_NEGATIVE_Z"; track.up_axis = "UP_Y"
-import random; random.seed(42)
-for f in range(1, FRAMES + 1, 4):
+import random; random.seed(7)
+walk=[0.0]*3; vel=[0.0]*3; azw=0.0; azv=0.0; roll=0.0; rollv=0.0
+aim_y=0.0; cam_y=0.0
+for f in range(1, FRAMES + 1):
     t = (f - 1) / (FRAMES - 1)
-    # Behind-left, matching the gate fix wording (rear + left side, both
-    # taillights). +X put the camera on the right, contradicting the gate.
-    # Distance verified Dec 28 render: -3.3/-5.4 cropped the car and hid
-    # one taillight; -4.1/-7.4 keeps whole car + both taillights in frame.
-    cam.location = (-4.1 + random.uniform(-0.07,0.07), 14*t - 7.4 + random.uniform(-0.07,0.07), 1.65 + random.uniform(-0.05,0.05))
+    drive = 14 * t
+    dist = 6.9 - 0.45 * math.sin(math.pi * t)
+    for i in range(3):
+        vel[i] += random.gauss(0,0.0016) - walk[i]*0.045 - vel[i]*0.18
+        walk[i] += vel[i]
+    azv += random.gauss(0,0.05) - azw*0.03 - azv*0.15; azw += azv
+    rollv += random.gauss(0,0.05) - roll*0.04 - rollv*0.16; roll += rollv
+    az = math.radians(37.0 + max(-2.5, min(2.5, azw)))
+    amp = dist * 0.0075
+    aim_y += (drive - aim_y) * 0.16
+    cam_y += (drive - cam_y) * 0.11
+    aim = Vector((-0.25 + walk[0]*amp*2.2, aim_y - 0.55, 0.48 + walk[2]*amp*1.6))
+    loc = Vector((-dist*math.sin(az) + walk[0]*amp,
+                  cam_y - dist*math.cos(az) + walk[1]*amp,
+                  0.92 + walk[2]*amp))
+    cam.location = loc
+    q = (aim - loc).to_track_quat("-Z", "Y")
+    qr = Quaternion((0,0,1), math.radians(max(-1.1, min(1.1, roll))))
+    cam.rotation_euler = (q @ qr).to_euler()
     cam.keyframe_insert("location", frame=f)
+    cam.keyframe_insert("rotation_euler", frame=f)
 # Sun BEFORE stills: it used to be added after, so first/last reference
 # stills rendered near-black while the driver video was lit (Dec 28).
 sun = bpy.data.lights.new("sun", "SUN"); sun.energy = 3
