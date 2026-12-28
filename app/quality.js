@@ -135,9 +135,9 @@ export const V1_LESSONS = [
 export const CAR_FORMATS = {
   "model-to-real": {
     label: "Model to real transition",
-    gate: "rear three-quarter angle, black wheels visible, rainy windowsill at night, diecast scale model, no text, no watermark",
+    gate: "rear three-quarter angle, black wheels visible, rainy windowsill at night, diecast scale model, deep near-black charcoal paint never silver, smooth rear bumper with no license plate at all, no text, no watermark",
     judge: "diecast model becomes real car seamlessly, rear three-quarter held, wheels turning, wet night reflections, handheld imperfect, zero text",
-    image: (car) => `photoreal vertical 9:16 phone photo on a rainy Seattle windowsill at night, wet wooden ledge and rain-streaked window glass with blurred city lights, viewed from behind the car, rear bumper and glowing red taillights facing the camera, front pointing away, small diecast scale model ${car}, matte dark charcoal grey paint never silver, black wheels clearly visible, rear three-quarter angle, model clearly miniature next to the window frame, shallow depth of field, ${QUALITY_NEGATIVES}`,
+    image: (car) => `photoreal vertical 9:16 phone photo on a rainy Seattle windowsill at night, wet wooden ledge and rain-streaked window glass with blurred city lights, viewed from behind the car, rear bumper and glowing red taillights facing the camera, front pointing away, small diecast scale model ${car}, deep near-black charcoal paint dark as wet asphalt, never silver, never light grey, smooth unmarked rear bumper with no license plate and no plate rectangle, black wheels clearly visible, rear three-quarter angle, model clearly miniature next to the window frame, shallow depth of field, ${QUALITY_NEGATIVES}`,
     video: (car) => `one continuous shot, first second the ${car} diecast model sits on the rainy windowsill rear three-quarter, then its black wheels begin turning and it rolls forward growing seamlessly into the real car same color same black wheels same angle, windowsill becomes wet night street under it, taillights bloom, rain streaks slide off frame, ends driving away rear three-quarter, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
   },
   "snow-sighting": {

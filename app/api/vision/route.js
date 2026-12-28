@@ -10,15 +10,21 @@ export async function POST(req) {
   if (!Array.isArray(images) || !images.length || images.length > 4)
     return Response.json({ error: "images required" }, { status: 400 });
   const clip = mode === "clip";
+  const plateCheck = mode === "platecheck"; // zoomed rear-bumper crop of the gate winner
   const parts = [{
-    text: clip
+    text: plateCheck
+      ? `This is a zoomed crop of a car rear bumper and taillights. Look closely at the center of the bumper. ` +
+        `Flag plate=true if there is any license plate, plate rectangle, plate frame, or letter-like gibberish marks anywhere, even blurry or partial. ` +
+        `Flag text=true for any letters, numbers, logo, badge text, or watermark. A smooth unmarked bumper with no plate at all is the only pass. When unsure, flag true. ` +
+        `Reply ONLY JSON {"plate":true|false,"text":true|false,"why":"one short line"}`
+      : clip
       ? `These are frames sampled in order from one generated video clip. Judge the clip against this reference spec: ${spec || "rear three-quarter car, wheels turning, wet night reflections, handheld imperfect, zero text, photoreal real camera footage"}. ` +
         `Compare wheel spoke positions frame to frame: identical spokes means stationary, wheels max 20. Score dimensions 0-100: angle (rear three-quarter held), wheels (turning readable, black, not warped, stationary car max 20), realism (real footage vs CGI/AI look, studio CGI max 45), transition (scale or scene change seamless if present), identity (same exact car, color, wheels, body parts every frame, nothing appears or morphs), environment (scene matches spec, wet night street or rainy windowsill, never studio or daylight unless spec says so), camera (imperfect handheld phone, never smooth orbit or gimbal glide), textFree (100 = no text watermark logo, gibberish license plate letters count as text). ` +
         `Any visible text, watermark, or gibberish plate letters caps score at 40 and text=true. Straight rear or side profile caps angle at 30. Static or stills-animated caps score at 35. A wing, spoiler, badge, or body part appearing or morphing caps identity at 25 and score at 40. Color change caps identity at 30. Studio, showroom, or bright daylight when spec is wet night caps environment at 20 and score at 40. Smooth orbit or gimbal glide caps camera at 25. ` +
         `Reply ONLY JSON {"score":n,"dims":{"angle":n,"wheels":n,"realism":n,"transition":n,"identity":n,"environment":n,"camera":n,"textFree":n},"text":true|false,"why":"one short line naming the biggest gap vs reference"}`
       : `Score each image 0-100 as a video start frame against this spec: ${spec || "rear three-quarter angle, black wheels, rainy windowsill at night, diecast scale model, no text, no watermark"}. ` +
-        `Reject front view and pure side profile hard (max 30). Watermark, text, or gibberish license plate letters max 40, blank plate required. Studio or daylight background when spec is rainy night max 35. ` +
-        `Also flag per image: text (any text watermark logo or gibberish plate letters), badAngle (front view or pure side profile or straight rear), badScene (studio showroom or daylight when spec is rainy night). Reply ONLY JSON {"scores":[n,...],"text":[bool,...],"badAngle":[bool,...],"badScene":[bool,...],"best":index,"why":"one short line"}`,
+        `Reject front view and pure side profile hard (max 30). Watermark, text, any license plate or plate rectangle or gibberish plate letters max 40: the rear bumper must be smooth with no plate at all, a blank plate still fails. Silver or light grey paint when the spec says dark or charcoal max 45. Studio or daylight background when spec is rainy night max 35. ` +
+        `Also flag per image: text (any text watermark logo or gibberish plate letters), plate (any plate, plate rectangle or frame on the bumper, even blank or blurry), wrongColor (silver or light paint when spec says dark or charcoal), badAngle (front view or pure side profile or straight rear), badScene (studio showroom or daylight when spec is rainy night). Reply ONLY JSON {"scores":[n,...],"text":[bool,...],"plate":[bool,...],"wrongColor":[bool,...],"badAngle":[bool,...],"badScene":[bool,...],"best":index,"why":"one short line"}`,
   }];
   for (const img of images) {
     const b64 = String(img).split(",").pop();
@@ -37,6 +43,7 @@ export async function POST(req) {
       const m = text.match(/\{[\s\S]*\}/);
       if (r.ok && m) {
         const out = JSON.parse(m[0]);
+        if (plateCheck && typeof out.plate === "boolean") return Response.json({ ...out, model });
         if (Array.isArray(out.scores) || typeof out.score === "number") {
           if (clip && typeof out.score === "number") { // deterministic caps, lite model cannot pass morph/studio/static/text
             const d = out.dims || {}; let cap = 100;
@@ -50,7 +57,8 @@ export async function POST(req) {
           }
           if (!clip && Array.isArray(out.scores)) { // deterministic gate caps, lite model over-scored gibberish plate at 75
             out.scores = out.scores.map((sc, i) => Math.min(sc,
-              out.text?.[i] ? 40 : 100, out.badAngle?.[i] ? 30 : 100, out.badScene?.[i] ? 35 : 100));
+              out.text?.[i] || out.plate?.[i] ? 40 : 100, out.wrongColor?.[i] ? 45 : 100,
+              out.badAngle?.[i] ? 30 : 100, out.badScene?.[i] ? 35 : 100));
             out.best = out.scores.indexOf(Math.max(...out.scores));
           }
           return Response.json({ ...out, model });

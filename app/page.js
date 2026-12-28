@@ -331,7 +331,10 @@ const IMG_SIZES = { "9:16": [576, 1024], "16:9": [1024, 576], "1:1": [768, 768] 
 async function fetchAIImage(prompt, aspect, onStatus, seedIn) {
   const [w, h] = IMG_SIZES[aspect] || [512, 704];
   const seed = seedIn ?? Math.floor(Math.random() * 999999);
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, photorealistic, detailed")}?width=${w}&height=${h}&seed=${seed}&model=flux&nologo=true`;
+  // Request extra height: the watermark strip crop below removes 8%, and
+  // cropping a true 9:16 frame left 576x942, so finish cover-crop cut the sill.
+  const reqH = Math.round(h / 0.92);
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, photorealistic, detailed")}?width=${w}&height=${reqH}&seed=${seed}&model=flux&nologo=true`;
   for (let attempt = 0; attempt < 4; attempt++) {
     let r;
     try { r = await fetch(url); }
@@ -341,8 +344,8 @@ async function fetchAIImage(prompt, aspect, onStatus, seedIn) {
       try { // crop the bottom strip where the generator watermark sits
         const bmp = await createImageBitmap(raw);
         const c = document.createElement("canvas");
-        c.width = bmp.width; c.height = Math.round(bmp.height * 0.92);
-        c.getContext("2d").drawImage(bmp, 0, 0);
+        c.width = w; c.height = h; // exact target size, top-anchored crop
+        c.getContext("2d").drawImage(bmp, 0, 0, bmp.width, Math.round(bmp.height * 0.92), 0, 0, w, h);
         return await new Promise((res) => c.toBlob(res, "image/jpeg", 0.92));
       } catch { return raw; }
     }
@@ -1264,7 +1267,7 @@ User idea: ${text}`;
     if (best.score < REFERENCE_GATE.minScore) {
       setNotice(`Reference gate best ${best.score}/100 under ${REFERENCE_GATE.minScore} floor. Second candidate round with fix prompt...`);
       const retry = await referenceGateRound(shot, idx,
-        " Fix: exact rear three-quarter angle, rainy windowsill at night clearly visible, black wheels, no license plate at all zero letters, no studio no daylight no text.", 424242);
+        " Fix: exact rear three-quarter angle, rainy windowsill at night clearly visible, black wheels, deep near-black charcoal paint never silver, smooth rear bumper no license plate no plate rectangle zero letters, no studio no daylight no text.", 424242);
       if (retry.score > best.score) best = retry;
       if (best.score < REFERENCE_GATE.minScore)
         setNotice(`Reference gate warning: best start frame only ${best.score}/100 after two rounds, under ${REFERENCE_GATE.minScore} floor. Click a candidate to override or rerun.`);
@@ -1305,6 +1308,25 @@ User idea: ${text}`;
       }
     } catch {}
     const picked = applyPick ? candidatePickRef.current[idx] : null;
+    if (picked == null) {
+      try {
+        const top = cands.reduce((a, b) => (b.score > a.score ? b : a), cands[0]);
+        if (top.score >= REFERENCE_GATE.minScore) {
+          setAgentBusy("Reference gate: zoom check on winner rear bumper for plate or text...");
+          const bmp = await createImageBitmap(top.blob);
+          const cv = document.createElement("canvas"); cv.width = 720; cv.height = 540;
+          cv.getContext("2d").drawImage(bmp, bmp.width * 0.15, bmp.height * 0.3,
+            bmp.width * 0.7, bmp.height * 0.5, 0, 0, 720, 540);
+          const pr = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "platecheck", images: [cv.toDataURL("image/jpeg", 0.9).split(",")[1]] }) });
+          const pd = await pr.json().catch(() => ({}));
+          if (pr.ok && (pd.plate || pd.text)) {
+            top.score = Math.min(top.score, 40);
+            setNotice(`Plate zoom check failed the winner (${pd.why || "plate or text on bumper"}), capped at 40.`);
+          }
+        }
+      } catch {}
+    }
     const best = (picked != null && cands[picked]) ? cands[picked]
       : cands.reduce((a, b) => (b.score > a.score ? b : a), cands[0]);
     setShotState((st) => ({ ...st, [idx]: { ...st[idx], candidates: cands.map((c) => ({ url: c.url, score: c.score })),
