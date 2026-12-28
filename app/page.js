@@ -1314,9 +1314,11 @@ User idea: ${text}`;
         if (top.score >= REFERENCE_GATE.minScore) {
           setAgentBusy("Reference gate: zoom check on winner rear bumper for plate or text...");
           const bmp = await createImageBitmap(top.blob);
-          const cv = document.createElement("canvas"); cv.width = 720; cv.height = 540;
-          cv.getContext("2d").drawImage(bmp, bmp.width * 0.15, bmp.height * 0.3,
-            bmp.width * 0.7, bmp.height * 0.5, 0, 0, 720, 540);
+          // Full width, down to the sill: a low small car put its plate below
+          // the old center crop and the check passed it.
+          const cv = document.createElement("canvas"); cv.width = 720; cv.height = 750;
+          cv.getContext("2d").drawImage(bmp, 0, bmp.height * 0.25,
+            bmp.width, bmp.height * 0.73, 0, 0, 720, 750);
           const pr = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ mode: "platecheck", images: [cv.toDataURL("image/jpeg", 0.9).split(",")[1]] }) });
           const pd = await pr.json().catch(() => ({}));
