@@ -198,7 +198,10 @@ export function imageVariants(car) {
   return [
     carFormat("model-to-real").image(car),
     `Vertical phone photo at night, 1:18 scale ${car} diecast model car on a wet wooden windowsill, giant rain droplets on the window glass beside the tiny car, blurred city lights behind glass, rear three-quarter view with both red taillights glowing, gloss black wheels, whole car centered in lower half, dark moody, shallow depth of field, photorealistic`,
-    `${car} diecast toy car on wet windowsill at night, rain on window glass, rear three-quarter view, both red taillights, black wheels, blurred city lights, vertical phone photo, photorealistic`,
+    // Scene-first (Dec 27 21:55, var O): sill/glass/city read correctly in
+    // 3 of 3, angle 1 of 3; car came out small, so size cue added. The
+    // minimal phrasing it replaces produced side views.
+    `Rainy apartment window at night, wet wooden windowsill in the foreground, rain droplets on the glass, blurred warm city lights outside, and on the sill a large matte black ${car.replace(/^matte black /i, "")} diecast model car filling the lower half of frame, seen from rear three-quarter, both red taillights glowing, gloss black wheels, vertical phone photo, dark moody, shallow depth of field, photorealistic`,
   ];
 }
 

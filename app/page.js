@@ -1266,15 +1266,19 @@ User idea: ${text}`;
   const candidatePickRef = useRef({});
   async function referenceGate(shot, idx) {
     let best = await referenceGateRound(shot, idx, "", 0, true, 0);
-    if (best.score < REFERENCE_GATE.minScore) {
+    if (best.score < REFERENCE_GATE.minScore && !best.picked) {
       setNotice(`Reference gate best ${best.score}/100 under ${REFERENCE_GATE.minScore} floor. Second candidate round with fix prompt...`);
       const retry = await referenceGateRound(shot, idx,
         ", rear three-quarter view, matte black paint, wet windowsill and rain glass clearly visible, glowing red taillights, whole car inside the frame", 424242, false, 1);
       if (retry.score > best.score) best = retry;
-      if (best.score < REFERENCE_GATE.minScore)
-        setNotice(`Reference gate warning: best start frame only ${best.score}/100 after two rounds, under ${REFERENCE_GATE.minScore} floor. Click a candidate to override or rerun.`);
     }
     delete candidatePickRef.current[idx]; // pick was for those candidates only, never reuse next run/round
+    // Hard floor (Dec 27 21:55): a sub-floor frame used to proceed with a
+    // warning and burn scarce video quota on a take the gate already knew
+    // was wrong angle/scene. Stop before filming; candidates stay clickable
+    // as an explicit user override on rerun.
+    if (best.score < REFERENCE_GATE.minScore && !best.picked)
+      throw new Error(`reference gate floor: best start frame ${best.score}/100 under ${REFERENCE_GATE.minScore} after two rounds, video quota not burned. Click a candidate to override, or run again for fresh candidates.`);
     return best.blob;
   }
   async function referenceGateRound(shot, idx, promptSuffix, seedBase, applyPick = false, variantOffset = 0) {
@@ -1340,6 +1344,7 @@ User idea: ${text}`;
     }
     const best = (picked != null && cands[picked]) ? cands[picked]
       : cands.reduce((a, b) => (b.score > a.score ? b : a), cands[0]);
+    best.picked = picked != null && !!cands[picked];
     setShotState((st) => ({ ...st, [idx]: { ...st[idx], candidates: cands.map((c) => ({ url: c.url, score: c.score })),
       gateScore: best.score } }));
     setNotice(`Reference gate: best start frame scored ${best.score}/100 of ${cands.length} candidates. Click another candidate to override.`);
@@ -1886,7 +1891,8 @@ Return ONLY valid JSON, no markdown:
           judgeDetail: judge, url: item.url, posterUrl: poster.url } }));
       } catch (e) {
         setShotState((st) => ({ ...st, [i]: { ...st[i], status: "failed" } }));
-        setError(/quota|rejected|used up/i.test(e.message)
+        setError(/reference gate floor/i.test(e.message) ? e.message
+          : /quota|rejected|used up/i.test(e.message)
           ? `Studio at capacity on leg ${i + 1}. Finished legs are in your library, run again later to complete the pack.`
           : `Leg ${i + 1} hit a snag. Finished legs are saved, try Run agent again.`);
         break;
@@ -2053,7 +2059,8 @@ Return ONLY valid JSON, no markdown, no em dashes:
         setShotState((st) => ({ ...st, [i]: { status: "done", judge: r.judge?.motion, url: r.item.url, posterUrl: r.poster.url } }));
       } catch (e) {
         setFilmBusy(""); setAgentBusy("");
-        setError(/quota|rejected|used up/i.test(e.message)
+        setError(/reference gate floor/i.test(e.message) ? e.message
+          : /quota|rejected|used up/i.test(e.message)
           ? `Studio at capacity on shot ${i + 1}. Finished shots are saved, run Film again later to continue.`
           : `Shot ${i + 1} hit a snag. Finished shots are saved, run Film again to continue.`);
         setFilmOrder(Object.keys(done).map(Number).sort((a, b) => a - b));
