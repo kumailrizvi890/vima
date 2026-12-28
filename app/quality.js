@@ -28,7 +28,11 @@ export function expandLegs(plan, packId) {
   const shots = plan?.shots || [];
   if (packId !== "cars-redline") return shots.map((s, i) => ({ ...s, leg: "shot", legOf: i }));
   const first = shots[0] || {};
-  const subject = first.subject || "near-black charcoal Mercedes-AMG C63 S with black AMG wheels";
+  // Matte black tested far better than charcoal wording: charcoal primed
+  // silver drift, and negation words (no plate, never silver) primed plates.
+  const subject = (first.subject || "matte black Mercedes-AMG C63 S")
+    .replace(/near-black charcoal|dark gr[ae]y|charcoal|silver|gr[ae]y/gi, "matte black")
+    .replace(/(matte black )+/gi, "matte black ");
   return [
     {
       ...first, leg: "transition", legOf: 0, label: "Leg 1: model to real transition",
@@ -137,36 +141,38 @@ export const CAR_FORMATS = {
     label: "Model to real transition",
     gate: "rear three-quarter angle, black wheels visible, rainy windowsill at night, diecast scale model, deep near-black charcoal paint never silver, smooth rear bumper with no license plate at all, no text, no watermark",
     judge: "diecast model becomes real car seamlessly, rear three-quarter held, wheels turning, wet night reflections, handheld imperfect, zero text",
-    image: (car) => `photoreal vertical 9:16 phone photo on a rainy Seattle windowsill at night, wet wooden ledge and rain-streaked window glass with blurred city lights, viewed from behind the car, rear bumper and glowing red taillights facing the camera, front pointing away, small diecast scale model ${car}, deep near-black charcoal paint dark as wet asphalt, never silver, never light grey, smooth unmarked rear bumper with no license plate and no plate rectangle, black wheels clearly visible, rear three-quarter angle, whole car fully inside the frame in the lower half with margin around it, model clearly miniature next to the window frame, shallow depth of field, ${QUALITY_NEGATIVES}`,
-    video: (car) => `one continuous shot, first second the ${car} diecast model sits on the rainy windowsill rear three-quarter, then its black wheels begin turning and it rolls forward growing seamlessly into the real car same color same black wheels same angle, windowsill becomes wet night street under it, taillights bloom, rain streaks slide off frame, ends driving away rear three-quarter, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+    // Positive-only: every negation word removed. Flux primed on "plate"
+    // and "silver" and produced exactly those; matte black + silence won.
+    image: (car) => `Vertical phone photo at night, ${car} diecast model car on a wet wooden windowsill, rain droplets on window glass, blurred city lights behind the glass, rear three-quarter view, glowing red taillights, gloss black wheels, whole car in lower half of frame, dark moody, shallow depth of field, photorealistic`,
+    video: (car) => `one continuous shot, first second the ${car} diecast model sits on the rainy windowsill rear three-quarter, then its black wheels begin turning and it rolls forward growing seamlessly into the real car same color same black wheels same angle, windowsill becomes wet night street under it, taillights bloom, rain streaks slide off frame, ends driving away rear three-quarter, ${HANDHELD_PROFILE}`,
   },
   "snow-sighting": {
     label: "Snow sighting walkaround",
     gate: "rear three-quarter angle, snow on car and ground, night or blue hour, real car not model, no text",
     judge: "real car in snow, handheld walkaround, snow detail, reflections, zero text, photoreal",
-    image: (car) => `photoreal vertical 9:16 still, ${car} parked in fresh Seattle snow at night, rear three-quarter, snow on roof and wing, streetlight glow, ${QUALITY_NEGATIVES}`,
-    video: (car) => `${car} in fresh snow at night, handheld phone walkaround starting close on taillight pulling back to rear three-quarter reveal, snow falling, breath of exhaust vapor, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+    image: (car) => `Vertical phone photo at night, ${car} parked in fresh snow, rear three-quarter view, snow on roof, streetlight glow, falling snow, dark moody, photorealistic`,
+    video: (car) => `${car} in fresh snow at night, handheld phone walkaround starting close on taillight pulling back to rear three-quarter reveal, snow falling, breath of exhaust vapor, ${HANDHELD_PROFILE}`,
   },
   "tunnel-drive": {
     label: "Wet tunnel drive",
     gate: "rear three-quarter angle, wet pavement reflections, tunnel lights, black wheels, no text",
     judge: "car driving wet tunnel, wheels turning road speed, taillight reflections streaking, handheld tracking, zero text",
-    image: (car) => `photoreal vertical 9:16 still, ${car} in wet tunnel at night rear three-quarter, taillight reflections on wet pavement, ${QUALITY_NEGATIVES}`,
-    video: (car) => `real ${car} driving wet Seattle tunnel at night, rear three-quarter handheld tracking from following car, wheels turning with road speed, reflections streaking, skyline at exit, loop framing, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+    image: (car) => `Vertical phone photo at night, ${car} in a wet tunnel, rear three-quarter view, glowing red taillights reflecting on wet pavement, tunnel lights streaking, dark moody, photorealistic`,
+    video: (car) => `real ${car} driving wet Seattle tunnel at night, rear three-quarter handheld tracking from following car, wheels turning with road speed, reflections streaking, skyline at exit, loop framing, ${HANDHELD_PROFILE}`,
   },
   "garage-reveal": {
     label: "Garage reveal",
     gate: "front three-quarter or rear three-quarter, dark garage, single light source, no text",
     judge: "garage door or cover reveal, headlights on, dust in light beam, handheld, zero text",
-    image: (car) => `photoreal vertical 9:16 still, ${car} in dark garage under single warm light, rear three-quarter, concrete reflections, ${QUALITY_NEGATIVES}`,
-    video: (car) => `${car} in dark garage, cover slides off, headlights switch on cutting through dust, handheld push in to rear three-quarter hero, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+    image: (car) => `Vertical phone photo, ${car} in a dark garage under a single warm light, rear three-quarter view, concrete floor reflections, dark moody, photorealistic`,
+    video: (car) => `${car} in dark garage, cover slides off, headlights switch on cutting through dust, handheld push in to rear three-quarter hero, ${HANDHELD_PROFILE}`,
   },
   "rolling-shot": {
     label: "Rolling shot",
     gate: "side three-quarter rolling, road motion blur, wheels visible, golden hour or night, no text",
     judge: "rolling car, wheel spin readable, background motion blur, handheld from chase car, zero text",
-    image: (car) => `photoreal vertical 9:16 still, ${car} rolling on wet highway at dusk, side three-quarter, motion blurred background, ${QUALITY_NEGATIVES}`,
-    video: (car) => `${car} rolling shot from chase car, wheels spinning, wet highway reflections, city lights streaking past, ${HANDHELD_PROFILE}, ${QUALITY_NEGATIVES}`,
+    image: (car) => `Vertical phone photo at dusk, ${car} rolling on a wet highway, rear three-quarter view, motion blurred background, city lights streaking, photorealistic`,
+    video: (car) => `${car} rolling shot from chase car, wheels spinning, wet highway reflections, city lights streaking past, ${HANDHELD_PROFILE}`,
   },
 };
 export function carFormat(id) { return CAR_FORMATS[id] || CAR_FORMATS["model-to-real"]; }

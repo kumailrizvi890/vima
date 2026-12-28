@@ -791,9 +791,10 @@ export default function Home() {
           setBusy("Vima is judging the take…"); setProgress(97);
           const vr = await fetch(url);
           if (!vr.ok) throw new Error("clip download failed");
-          const blob = await finishClip(await vr.blob());
+          const rawBlob = await vr.blob();
           gatewayRecord(space.id, true);
-          const judge = await judgeClip(blob);
+          const judge = await judgeClip(rawBlob); // raw: finish shake must not fake motion
+          const blob = await finishClip(rawBlob);
           await saveClip(blob, { preset, model: CAPABILITY[space.id] || "Vima Motion", mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: space.id } });
           setNotice(`Done, ${route.capability}.${judge ? ` Judge: ${judge.motion}/100 motion (${judge.verdict}).` : ""}${shots.length > 1 ? ` Beat 1 of ${shots.length}: generate the rest, then stitch in Scenebuilder.` : ""} Saved to your library.`);
           setBusy(""); setProgress(0); return;
@@ -1267,7 +1268,7 @@ User idea: ${text}`;
     if (best.score < REFERENCE_GATE.minScore) {
       setNotice(`Reference gate best ${best.score}/100 under ${REFERENCE_GATE.minScore} floor. Second candidate round with fix prompt...`);
       const retry = await referenceGateRound(shot, idx,
-        " Fix: exact rear three-quarter angle, rainy windowsill at night clearly visible, black wheels, deep near-black charcoal paint never silver, smooth rear bumper no license plate no plate rectangle zero letters, no studio no daylight no text.", 424242);
+        ", rear three-quarter view, matte black paint, wet windowsill and rain glass clearly visible, glowing red taillights, whole car inside the frame", 424242);
       if (retry.score > best.score) best = retry;
       if (best.score < REFERENCE_GATE.minScore)
         setNotice(`Reference gate warning: best start frame only ${best.score}/100 after two rounds, under ${REFERENCE_GATE.minScore} floor. Click a candidate to override or rerun.`);
@@ -1309,9 +1310,12 @@ User idea: ${text}`;
     } catch {}
     const picked = applyPick ? candidatePickRef.current[idx] : null;
     if (picked == null) {
-      try {
-        const top = cands.reduce((a, b) => (b.score > a.score ? b : a), cands[0]);
-        if (top.score >= REFERENCE_GATE.minScore) {
+      // Zoom-check every candidate at/above floor, best first, until one
+      // passes. Checking only the winner let a capped winner hand the win
+      // to an unchecked runner-up carrying its own plate.
+      for (const top of [...cands].sort((a, b) => b.score - a.score)) {
+        if (top.score < REFERENCE_GATE.minScore) break;
+        try {
           setAgentBusy("Reference gate: zoom check on winner rear bumper for plate or text...");
           const bmp = await createImageBitmap(top.blob);
           // Full width, down to the sill: a low small car put its plate below
@@ -1324,10 +1328,12 @@ User idea: ${text}`;
           const pd = await pr.json().catch(() => ({}));
           if (pr.ok && (pd.plate || pd.text)) {
             top.score = Math.min(top.score, 40);
-            setNotice(`Plate zoom check failed the winner (${pd.why || "plate or text on bumper"}), capped at 40.`);
+            setNotice(`Plate zoom check failed a candidate (${pd.why || "plate or text on bumper"}), capped at 40, checking next.`);
+            continue;
           }
-        }
-      } catch {}
+          break; // clean bumper (or vision unavailable): this candidate stands
+        } catch { break; }
+      }
     }
     const best = (picked != null && cands[picked]) ? cands[picked]
       : cands.reduce((a, b) => (b.score > a.score ? b : a), cands[0]);
@@ -1353,7 +1359,11 @@ User idea: ${text}`;
       const v = document.createElement("video");
       v.muted = true; v.playsInline = true; v.src = URL.createObjectURL(blob);
       await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej; });
-      const cv = document.createElement("canvas"); cv.width = 1080; cv.height = 1920;
+      // Output follows source aspect: forcing 1080x1920 cover-cropped
+      // landscape/square clips down to a vertical slice.
+      const srcA = (v.videoWidth || 9) / (v.videoHeight || 16);
+      const [OW, OH] = srcA < 0.8 ? [1080, 1920] : srcA > 1.25 ? [1920, 1080] : [1080, 1080];
+      const cv = document.createElement("canvas"); cv.width = OW; cv.height = OH;
       const mime = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"]
         .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
       if (!mime) return blob;
@@ -1371,12 +1381,12 @@ User idea: ${text}`;
           jy = Math.max(-8, Math.min(8, jy + (Math.random() - 0.5) * 2.8));
           jr = Math.max(-0.006, Math.min(0.006, jr + (Math.random() - 0.5) * 0.0016));
           const shakeX = jx, shakeY = jy;
-          const scale = Math.max(1080 / v.videoWidth, 1920 / v.videoHeight) * 1.04;
+          const scale = Math.max(OW / v.videoWidth, OH / v.videoHeight) * 1.04;
           const dw = v.videoWidth * scale, dh = v.videoHeight * scale;
-          ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 1080, 1920);
+          ctx.fillStyle = "#000"; ctx.fillRect(0, 0, OW, OH);
           ctx.filter = "contrast(1.12) saturate(1.18) brightness(1.02)";
-          ctx.save(); ctx.translate(540, 960); ctx.rotate(jr); ctx.translate(-540, -960);
-          ctx.drawImage(v, (1080 - dw) / 2 + shakeX, (1920 - dh) / 2 + shakeY, dw, dh); ctx.restore();
+          ctx.save(); ctx.translate(OW / 2, OH / 2); ctx.rotate(jr); ctx.translate(-OW / 2, -OH / 2);
+          ctx.drawImage(v, (OW - dw) / 2 + shakeX, (OH - dh) / 2 + shakeY, dw, dh); ctx.restore();
           ctx.filter = "none";
           if (!v.ended) requestAnimationFrame(tick); else resolve();
         };
