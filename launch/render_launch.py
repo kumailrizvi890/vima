@@ -159,13 +159,14 @@ def frame(t):
         # streak wipe in
         for i in range(5):
             y=760+i*46; x=lerp(-500,W+200,ease(lt/0.7)-i*0.04)
-            d.line([x-420,y,x,y],fill=(124,92,255,int((200-i*30)*max(0,1-max(0,lt-0.9)/0.5))),width=7)
+            sa=int((200-i*30)*max(0,1-max(0,lt-0.9)/0.5))
+            if sa>8: d.line([x-420,y,x,y],fill=(124,92,255,sa),width=7)
         logo(d,W/2,880,1.55,ease((lt-0.45)/0.9))
         text(d,(W/2,1130),'One prompt. Every engine.',font(FB,58),fill=TXT+(int(255*ease((lt-1.2)/0.6)),))
         text(d,(W/2,1240),'vima1.vercel.app',font(FM,46),fill=(180,160,255,int(255*ease((lt-1.6)/0.6))))
         # final pulse ring on chime
         rp=ease((lt-1.1)/1.2)
-        if rp>0:
+        if 0<rp<0.92:
             r=180+300*rp
             d.ellipse([W/2-r,880-r*0.55,W/2+r,880+r*0.55],outline=(124,92,255,int(160*(1-rp))),width=5)
     return im.convert('RGB')
