@@ -325,7 +325,8 @@ function routeShot(prompt) {
 }
 
 // ---- Free AI stones: Pollinations image + Hugging Face ZeroGPU video spaces ----
-const IMG_SIZES = { "9:16": [512, 704], "16:9": [704, 512], "1:1": [640, 640] };
+// True 9:16 / 16:9: old 512x704 (0.73) forced finish cover-crop to cut ~23% width, wheels at edges gone.
+const IMG_SIZES = { "9:16": [576, 1024], "16:9": [1024, 576], "1:1": [768, 768] };
 
 async function fetchAIImage(prompt, aspect, onStatus, seedIn) {
   const [w, h] = IMG_SIZES[aspect] || [512, 704];
@@ -1259,18 +1260,19 @@ User idea: ${text}`;
   // User can override by clicking a candidate thumbnail in the Agent UI.
   const candidatePickRef = useRef({});
   async function referenceGate(shot, idx) {
-    let best = await referenceGateRound(shot, idx, "", 0);
+    let best = await referenceGateRound(shot, idx, "", 0, true);
     if (best.score < REFERENCE_GATE.minScore) {
       setNotice(`Reference gate best ${best.score}/100 under ${REFERENCE_GATE.minScore} floor. Second candidate round with fix prompt...`);
       const retry = await referenceGateRound(shot, idx,
-        " Fix: exact rear three-quarter angle, rainy windowsill at night clearly visible, black wheels, blank plate zero letters, no studio no daylight no text.", 424242);
+        " Fix: exact rear three-quarter angle, rainy windowsill at night clearly visible, black wheels, no license plate at all zero letters, no studio no daylight no text.", 424242);
       if (retry.score > best.score) best = retry;
       if (best.score < REFERENCE_GATE.minScore)
         setNotice(`Reference gate warning: best start frame only ${best.score}/100 after two rounds, under ${REFERENCE_GATE.minScore} floor. Click a candidate to override or rerun.`);
     }
+    delete candidatePickRef.current[idx]; // pick was for those candidates only, never reuse next run/round
     return best.blob;
   }
-  async function referenceGateRound(shot, idx, promptSuffix, seedBase) {
+  async function referenceGateRound(shot, idx, promptSuffix, seedBase, applyPick = false) {
     const cands = [];
     for (let c = 0; c < 3; c++) {
       setAgentBusy(`Reference gate: candidate ${c + 1} of 3, rear three-quarter, black wheels, rainy windowsill...`);
@@ -1302,7 +1304,7 @@ User idea: ${text}`;
         setNotice(`Vision gate (${vd.model}): ${vd.why || "best candidate picked"}`);
       }
     } catch {}
-    const picked = candidatePickRef.current[idx];
+    const picked = applyPick ? candidatePickRef.current[idx] : null;
     const best = (picked != null && cands[picked]) ? cands[picked]
       : cands.reduce((a, b) => (b.score > a.score ? b : a), cands[0]);
     setShotState((st) => ({ ...st, [idx]: { ...st[idx], candidates: cands.map((c) => ({ url: c.url, score: c.score })),
@@ -1335,7 +1337,9 @@ User idea: ${text}`;
       const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       const done = new Promise((res) => (rec.onstop = res));
       rec.start(200); await v.play();
+      let jx = 0, jy = 0, jr = 0; // was undeclared: strict-mode throw, caught below, finish silently never ran
       await new Promise((resolve) => {
+        setTimeout(resolve, ((v.duration || 5) + 3) * 1000); // stall guard: ended may never fire
         const tick = () => {
           const ctx = cv.getContext("2d");
           const t = v.currentTime;
@@ -1767,11 +1771,12 @@ Return ONLY valid JSON, no markdown:
         const r = await fetch(`https://gen.pollinations.ai/video/${encodeURIComponent(fullPrompt)}?model=alibaba/wan-2.2-fast&duration=${shot.duration || 4}&seed=${seed ?? Math.floor(Math.random() * 999999)}`,
           { headers: { Authorization: `Bearer ${pollKey.trim()}` } });
         if (!r.ok) throw new Error(`Pollinations ${r.status}`);
-        const blob = await finishClip(await r.blob());
-        const judge = await judgeClip(blob, shot);
+        const rawBlob = await r.blob();
+        const judge = await judgeClip(rawBlob, shot); // raw: finish shake must not fake motion
+        const blob = await finishClip(rawBlob);
         const item = await saveClip(blob, { preset: shot.camera || preset, model: route.capability, mode: "freeai",
           type: "video", ext: "mp4", prompt: shot.video_prompt, route: { ...route, engine: "pollinations", agent: true } });
-        return { item, judge, poster, startBlob: imageBlob };
+        return { item, judge, poster, startBlob: imageBlob, rawBlob };
       } catch {}
     }
     const ordered = route.order.map((id) => HF_SPACES.find((x) => x.id === id)).filter(Boolean)
@@ -1784,13 +1789,14 @@ Return ONLY valid JSON, no markdown:
           (s) => setAgentBusy(`${label}: ${s}`));
         const vr = await fetch(url); if (!vr.ok) throw new Error("clip download failed");
         setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: "finishing 1080x1920" } }));
-        const blob = await finishClip(await vr.blob());
+        const rawBlob = await vr.blob();
         gatewayRecord(space.id, true);
         setShotState((st) => ({ ...st, [idx]: { ...st[idx], status: "judging" } }));
-        const judge = await judgeClip(blob, shot);
+        const judge = await judgeClip(rawBlob, shot); // raw: finish shake must not fake motion
+        const blob = await finishClip(rawBlob);
         const item = await saveClip(blob, { preset: shot.camera || preset, model: route.capability, mode: "freeai",
           type: "video", ext: "mp4", prompt: shot.video_prompt, route: { ...route, engine: space.id, agent: true } });
-        return { item, judge, poster, startBlob: imageBlob };
+        return { item, judge, poster, startBlob: imageBlob, rawBlob };
       } catch (e) {
         gatewayRecord(space.id, false); errors.push(e.message);
         if (/quota|rejected/i.test(e.message)) break; // never cascade-burn quota
@@ -1807,11 +1813,11 @@ Return ONLY valid JSON, no markdown:
     for (let i = 0; i < legs.length; i++) {
       const shot = legs[i];
       try {
-        let best = null; let gatedBlob = null;
+        let best = null; let gatedBlob = null; const seenFails = new Set();
         const seedBase = Math.floor(Math.random() * 900000) + 1000;
         for (let attempt = 0; attempt < 3; attempt++) {
           const s2 = attempt === 0 ? shot : { ...shot,
-            video_prompt: shot.video_prompt + rerollFix(best?.judge) };
+            video_prompt: shot.video_prompt + rerollFix({ fails: [...seenFails] }) };
           // Reroll keeps gated start frame (identity lock); only re-gate when
           // the fail is in the frame itself: wrong environment or text.
           const frameFail = (best?.judge?.fails || []).some((f) => f === "wrong environment" || f === "possible text or watermark");
@@ -1825,7 +1831,10 @@ Return ONLY valid JSON, no markdown:
               r.judge.verdict = `reroll: ${r.judge.fails.join(", ")}`;
             }
           }
-          if (!best || (r.judge?.score ?? 0) > (best.judge?.score ?? 0)) best = r;
+          (r.judge?.fails || []).forEach((f) => seenFails.add(f));
+          // Passing take always wins: old score-only pick kept an earlier fail over a later pass.
+          if (!best || (r.judge?.pass && !best.judge?.pass) ||
+              (!!r.judge?.pass === !!best.judge?.pass && (r.judge?.score ?? 0) > (best.judge?.score ?? 0))) best = r;
           if (!r.judge || r.judge.pass) break;
           setNotice(`Leg ${i + 1} judge gate fail (${r.judge.fails.join(", ")}). Rerolling ${attempt + 1} of 2 within quota.`);
         }
@@ -1833,7 +1842,7 @@ Return ONLY valid JSON, no markdown:
         if (judge) { prevLast = judge._last || null; delete judge._first; delete judge._last; }
         if (i + 1 < legs.length && legs[i + 1].chainFromPrev) {
           setAgentBusy(`Match cut: last frame of leg ${i + 1} becomes first frame of leg ${i + 2}...`);
-          chainBlob = await extractLastFrame(item.blob);
+          chainBlob = await extractLastFrame(best.rawBlob || item.blob); // raw last frame, no shake offset in match cut
         }
         done.push({ shot, item, judge, poster });
         setShotState((st) => ({ ...st, [i]: { ...st[i], status: "done", judge: judge?.motion,

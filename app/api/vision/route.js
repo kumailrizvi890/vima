@@ -18,7 +18,7 @@ export async function POST(req) {
         `Reply ONLY JSON {"score":n,"dims":{"angle":n,"wheels":n,"realism":n,"transition":n,"identity":n,"environment":n,"camera":n,"textFree":n},"text":true|false,"why":"one short line naming the biggest gap vs reference"}`
       : `Score each image 0-100 as a video start frame against this spec: ${spec || "rear three-quarter angle, black wheels, rainy windowsill at night, diecast scale model, no text, no watermark"}. ` +
         `Reject front view and pure side profile hard (max 30). Watermark, text, or gibberish license plate letters max 40, blank plate required. Studio or daylight background when spec is rainy night max 35. ` +
-        `Reply ONLY JSON {"scores":[n,...],"best":index,"why":"one short line"}`,
+        `Also flag per image: text (any text watermark logo or gibberish plate letters), badAngle (front view or pure side profile or straight rear), badScene (studio showroom or daylight when spec is rainy night). Reply ONLY JSON {"scores":[n,...],"text":[bool,...],"badAngle":[bool,...],"badScene":[bool,...],"best":index,"why":"one short line"}`,
   }];
   for (const img of images) {
     const b64 = String(img).split(",").pop();
@@ -47,6 +47,11 @@ export async function POST(req) {
             if ((d.wheels ?? 100) <= 20) cap = Math.min(cap, 35);
             if ((d.angle ?? 100) <= 30) cap = Math.min(cap, 45);
             out.score = Math.min(out.score, cap);
+          }
+          if (!clip && Array.isArray(out.scores)) { // deterministic gate caps, lite model over-scored gibberish plate at 75
+            out.scores = out.scores.map((sc, i) => Math.min(sc,
+              out.text?.[i] ? 40 : 100, out.badAngle?.[i] ? 30 : 100, out.badScene?.[i] ? 35 : 100));
+            out.best = out.scores.indexOf(Math.max(...out.scores));
           }
           return Response.json({ ...out, model });
         }

@@ -194,7 +194,7 @@ export function rerollFix(judge) {
     "wheel zone still": "wheels clearly turning with road speed, black wheels readable, tire rotation visible",
     "possible text or watermark": "completely clean frame, zero text zero watermark zero logo zero plate letters",
     "vision below bar": "photoreal real car, real camera footage look, wet reflections, no CGI smoothness",
-    "identity morph": "same exact car same color same black wheels every frame, no wing or spoiler appearing, no body parts morphing, blank plate",
+    "identity morph": "same exact car same color same black wheels every frame, no wing or spoiler appearing, no body parts morphing, no license plate at all",
     "wrong environment": "rainy windowsill to wet night street only, wet pavement reflections, never studio never showroom never daylight",
     "smooth camera": "imperfect handheld phone camera with slight shake and micro corrections, never smooth orbit, never gimbal glide",
     "loop break": "end framed exactly like opening frame for seamless loop",
