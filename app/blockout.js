@@ -50,9 +50,9 @@ export const CAMERA_DIRECTION = {
   kind: "UGC phone handheld, one kind of real, never cinematic lens words",
   lens: "30mm phone-main feel, vertical 9:16",
   angle: "behind-left rear three-quarter, azimuth 37deg off rear axis, drift plus/minus 2.5deg, never orbit",
-  height: "low at taillight level, 0.78m full scale, 0.16m diecast scale, aim up so car sits lower-mid frame with foreground road below",
-  framing: "whole car in frame, both taillights visible with margin, nose room left, tail room right, car 70 to 85 percent of frame width gate-measured Dec 28 09:55 (diecast hook about 72, full scale about 82), never cropped at either edge",
-  distance: "6.6m full scale, 1.75m diecast, gate stills measured Dec 28 09:55 (7.4m left car about half frame width with empty thirds; 5.7m cropped nose and taillight at leg ends; 6.6m whole car both taillights every gate frame), pull-back lags scale growth so the car swells in frame during the transition, aim initialized at settled offset so frame 1 composition matches leg 2 start",
+  height: "low at taillight level, 0.57m full scale, 0.15m diecast scale, aim 0.96m so camera pitches up and empty bottom road stays under 35 percent of frame (Dec 28 11:55 gate: was about 40)",
+  framing: "whole car in frame, both taillights visible with margin, nose room left, tail room right, car 70 to 85 percent of frame width mid-leg gate-measured Dec 28 11:55 (hook and settle ends about 90, whole car never cropped), judge fails car under 70 percent width",
+  distance: "5.3m full scale, 1.22m diecast, gate stills measured Dec 28 11:55 (6.6m/1.75m left car 35-50 percent width early with empty sky and road; 4.35m cropped both ends; 5.3m/1.22m whole car both taillights every gate frame), pull-back lags scale growth so the car swells in frame during the transition, aim initialized at the car so frame 1 diecast is not cropped",
   handheld: "random-walk shake integrated per frame with damped correction, micro tremor, roll plus/minus 1.1deg, amplitude proportional to distance so both scales shake the same on screen",
   operator: "aim and camera trail the car with lag and correction overshoot, imperfect reframing, never perfect tracking, never gimbal glide",
   beats: "leg 1 lean-in hook frames 1-16, growth swell 16-64, settle overshoot 64-80; leg 2 gentle push mid-drive then settle; leg 1 end composition equals leg 2 start for match cut and loop",
@@ -96,12 +96,12 @@ export const DRIVER_PAIR = {
   leg1: "diecast sill scale-grow 0.22 to 1.0, street environment rises in frames 20-54, 80 frames, 5s, 480x832 16fps",
   leg2: "wet tunnel drive-away, pillars and light strips stream past, 80 frames, 5s, same azimuth height distance",
   stitch: "leg-1 last frame is leg-2 first frame reference, concat legs, no still padding, loop leg-2 end back to leg-1 hook framing",
-  fill: "grounded streetlamp poles with arms and heads plus lit-window buildings fill top third, thin dim lane dashes at x2.85 and narrow wet streaks fill bottom third, car never floats in empty grey, never floating lamp strips or plank dashes (Dec 28 10:55 gate)",
+  fill: "grounded streetlamp poles with NO heads or arms (far-side heads read as floating dashes in sky through three gate iterations Dec 28 11:55, removed) plus lit-window buildings fill top third, NO lane dashes or wet streaks at all (read as foreground planks both legs, removed; tunnel strips and passing poles/buildings sell speed), black body 0.055 albedo not pale grey slab, car never floats in empty grey",
   cabin: "lofted sedan, continuous windshield roof fastback profile landing on trunk, dark glasshouse near body width, roof panel follows roofline, never stacked boxes, slab cab, pickup bed, or roof reading as spoiler",
   rear: "tapered rear narrower and lower than haunch, curved bumper loft under trunk lip, thin wrap taillights around rear corners onto haunch, deep red emission 0.55 gate-measured Dec 28 10:55 (1.6 blew salmon under AgX), dark diffuser and exhausts, never flat slab rear, B-pillar and door crease break the glass blob and blank flank, wider tires with rim discs",
   sillCue: "window frame uprights plus city bokeh backdrop behind diecast carry the scale cue in the hook, frame and backdrop sink fully under street frames 16-30 before camera reaches them (slow sink put a backdrop slab across frame 40, gate fail)",
   contact: "tunnel pillars land on plinths against wall panels under a ceiling slab, no cut-off window frame in the hook frame, nothing floats in empty grey",
-  judge: "fail takes with empty top or bottom third, cropped taillight or nose, car under 65 or over 88 percent frame width, flat slab rear, salmon or pink rectangle taillights, floating lamp strips, plank-like foreground dashes, thin sliver wheels, glass-blob cabin, environment visible at diecast scale, slab cabin, pickup bed, roof as spoiler, floating roof, or floating pillars",
+  judge: "fail takes with car under 70 percent frame width, empty bottom composition over 35 percent plain road, empty top third, cropped taillight or nose, pale grey slab rear instead of black body, flat slab rear, salmon or pink rectangle taillights, floating lamp heads or strips, plank-like foreground dashes, thin sliver wheels, glass-blob cabin, environment visible at diecast scale, slab cabin, pickup bed, roof as spoiler, floating roof, or floating pillars (Dec 28 11:55 gate)",
 };
 
 // Identity judge spec: finished frames compared against blockout + gate.
