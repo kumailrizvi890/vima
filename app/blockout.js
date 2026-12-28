@@ -36,9 +36,9 @@ export const CAMERA_DIRECTION = {
   kind: "UGC phone handheld, one kind of real, never cinematic lens words",
   lens: "30mm phone-main feel, vertical 9:16",
   angle: "behind-left rear three-quarter, azimuth 37deg off rear axis, drift plus/minus 2.5deg, never orbit",
-  height: "low at taillight level, 0.92m full scale, 0.20m diecast scale",
-  framing: "whole car in frame, both taillights visible, nose room left, tail room right, car about 70 percent of frame width",
-  distance: "6.9m full scale, 1.75m diecast, pull-back lags scale growth so the car swells in frame during the transition",
+  height: "low at taillight level, 0.78m full scale, 0.16m diecast scale, aim up so car sits lower-mid frame with foreground road below",
+  framing: "whole car in frame, both taillights visible with margin, nose room left, tail room right, car about 78 percent of frame width (95 percent at old 6.9m cropped the right taillight to the edge, fixed Dec 28 05:55 cycle)",
+  distance: "8.4m full scale, 2.13m diecast, pull-back lags scale growth so the car swells in frame during the transition",
   handheld: "random-walk shake integrated per frame with damped correction, micro tremor, roll plus/minus 1.1deg, amplitude proportional to distance so both scales shake the same on screen",
   operator: "aim and camera trail the car with lag and correction overshoot, imperfect reframing, never perfect tracking, never gimbal glide",
   beats: "leg 1 lean-in hook frames 1-16, growth swell 16-64, settle overshoot 64-80; leg 2 gentle push mid-drive then settle; leg 1 end composition equals leg 2 start for match cut and loop",
@@ -57,7 +57,7 @@ export function tripoPrompt(car) {
 export const BLOCKOUT_STEPS = [
   "1 Tripo: generate car mesh from the Tripo prompt (or image to 3D from the gated start frame). Export GLB. Reject meshes with wrong wheels, wing, or plate geometry. No Tripo account: procedural sedan blockout renders the same driver (angle/motion only, proven Dec 28), identity still comes from the gated start frame.",
   "2 Blender: import GLB, scale to real car length, matte grey clay material, wheels as separate objects so they can spin.",
-  "3 Blender blockout camera direction: UGC phone only, 30mm, behind-left rear three-quarter azimuth 37deg drift plus/minus 2.5deg never orbit, low taillight height 0.92m full scale and 0.20m diecast, whole car both taillights about 70 percent frame width, distance 6.9m full and 1.75m diecast, random-walk handheld shake per frame with roll and operator lag corrections, never uniform jitter, never perfect tracking, never gimbal. Leg 1 lean-in hook frames 1-16, scale grows 0.22 to 1.0 frames 16-64 while pull-back lags growth so car swells in frame, sill and window frame sink, settle overshoot 64-80. Leg 2 same angle height distance tunnel tracking, pillars stream past, ease-in then steady. Leg 1 end equals leg 2 start composition, match cut and loop. Gate sheets leg1+leg2 verified Dec 28 camera pass, whole car both taillights every sampled frame.",
+  "3 Blender blockout camera direction: UGC phone only, 30mm, behind-left rear three-quarter azimuth 37deg drift plus/minus 2.5deg never orbit, low taillight height 0.78m full scale and 0.16m diecast, whole car both taillights about 78 percent frame width, distance 8.4m full and 2.13m diecast, random-walk handheld shake per frame with roll and operator lag corrections, never uniform jitter, never perfect tracking, never gimbal. Leg 1 lean-in hook frames 1-16, scale grows 0.22 to 1.0 frames 16-64 while pull-back lags growth so car swells in frame, sill and window frame sink, settle overshoot 64-80. Leg 2 same angle height distance tunnel tracking, pillars stream past, ease-in then steady. Leg 1 end equals leg 2 start composition, match cut and loop. Gate sheets leg1+leg2 verified Dec 28 camera pass, whole car both taillights every sampled frame.",
   "4 Render driver: 480x832, 16fps, grey clay on plain background, plus first and last frame stills. Headless without libEGL, EEVEE aborts: Cycles CPU 12 samples no denoise renders the clay driver anywhere (proven Dec 28); PNG sequence plus ffmpeg avoids truncated mp4. This driver carries motion and angle only, no look.",
   "5 Wan VACE: driver video plus gated start frame as identity reference, prompt carries wet night look. Depth preprocess inside VACE locks motion to blockout.",
   "6 Judge identity vs blockout: angle, wheel position, color, no wing, no plate. Fail rerolls, never ships drift.",
@@ -65,22 +65,21 @@ export const BLOCKOUT_STEPS = [
 ];
 
 
-// Driver pair status (Dec 28 04:55 cycle): leg-1 driver complete
-// (480x832, 16fps, 80f, 5s, camera pass), leg-2 tunnel driver rendered
-// same camera math so both legs are ready the moment HF token/quota
-// lands. Match cut: leg-1 end composition equals leg-2 start.
-// Honest framing flaw seen full-frame Dec 28: car spans ~95% width at
-// leg-1 end with right taillight at the edge, large empty top/bottom
-// in portrait. VACE prompt must fill top with tunnel/street lights and
-// bottom with wet reflections, judge fails empty-space takes. Next
-// driver revision: aim lower + dist trim, re-render both legs together
-// or match cut breaks.
+// Driver pair status (Dec 28 05:55 cycle): reframed pair gate-verified.
+// Old pair flaw: car ~95% width at leg-1 end, right taillight at edge,
+// empty top/bottom portrait. Fix rendered both legs together so match
+// cut holds: dist 8.4m full / 2.13m diecast (car ~78% width, both
+// taillights margin), camera 0.78m aim up car lower-mid, leg-1 street
+// buildings + lamp strips rise in as car grows (sunk while diecast so
+// scale illusion holds), lane dashes flush both legs fill foreground,
+// leg-2 tunnel strips lowered to 3.7m into top third, cabin pillars
+// seat the roof. Clay only, depth/motion driver, never a sample.
 export const DRIVER_PAIR = {
-  leg1: "diecast sill scale-grow 0.22 to 1.0, 80 frames, 5s, 480x832 16fps",
+  leg1: "diecast sill scale-grow 0.22 to 1.0, street environment rises in frames 20-54, 80 frames, 5s, 480x832 16fps",
   leg2: "wet tunnel drive-away, pillars and light strips stream past, 80 frames, 5s, same azimuth height distance",
   stitch: "leg-1 last frame is leg-2 first frame reference, concat legs, no still padding, loop leg-2 end back to leg-1 hook framing",
-  fill: "tunnel lights fill top third, wet street reflections fill bottom third, car never floats in empty grey",
-  judge: "fail takes with empty top or bottom third, cropped taillight, or car under 60 percent frame width",
+  fill: "lamp strips and buildings fill top third, lane dashes and wet reflections fill bottom third, car never floats in empty grey",
+  judge: "fail takes with empty top or bottom third, cropped taillight, car under 60 or over 88 percent frame width, or environment visible at diecast scale",
 };
 
 // Identity judge spec: finished frames compared against blockout + gate.
@@ -192,7 +191,7 @@ aim_y=0.0; cam_y=0.0
 for f in range(1, FRAMES + 1):
     t = (f - 1) / (FRAMES - 1)
     drive = 14 * t
-    dist = 6.9 - 0.45 * math.sin(math.pi * t)
+    dist = 8.4 - 0.5 * math.sin(math.pi * t)
     for i in range(3):
         vel[i] += random.gauss(0,0.0016) - walk[i]*0.045 - vel[i]*0.18
         walk[i] += vel[i]
@@ -202,10 +201,10 @@ for f in range(1, FRAMES + 1):
     amp = dist * 0.0075
     aim_y += (drive - aim_y) * 0.16
     cam_y += (drive - cam_y) * 0.11
-    aim = Vector((-0.25 + walk[0]*amp*2.2, aim_y - 0.55, 0.48 + walk[2]*amp*1.6))
+    aim = Vector((-0.25 + walk[0]*amp*2.2, aim_y - 0.55, 0.62 + walk[2]*amp*1.6))
     loc = Vector((-dist*math.sin(az) + walk[0]*amp,
                   cam_y - dist*math.cos(az) + walk[1]*amp,
-                  0.92 + walk[2]*amp))
+                  0.78 + walk[2]*amp))
     cam.location = loc
     q = (aim - loc).to_track_quat("-Z", "Y")
     qr = Quaternion((0,0,1), math.radians(max(-1.1, min(1.1, roll))))
