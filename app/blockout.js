@@ -64,6 +64,25 @@ export const BLOCKOUT_STEPS = [
   "Fallback when no driver render or VACE quota out: gated start frame into Wan image to video, same judge. Weaker control, labeled honestly in UI.",
 ];
 
+
+// Driver pair status (Dec 28 04:55 cycle): leg-1 driver complete
+// (480x832, 16fps, 80f, 5s, camera pass), leg-2 tunnel driver rendered
+// same camera math so both legs are ready the moment HF token/quota
+// lands. Match cut: leg-1 end composition equals leg-2 start.
+// Honest framing flaw seen full-frame Dec 28: car spans ~95% width at
+// leg-1 end with right taillight at the edge, large empty top/bottom
+// in portrait. VACE prompt must fill top with tunnel/street lights and
+// bottom with wet reflections, judge fails empty-space takes. Next
+// driver revision: aim lower + dist trim, re-render both legs together
+// or match cut breaks.
+export const DRIVER_PAIR = {
+  leg1: "diecast sill scale-grow 0.22 to 1.0, 80 frames, 5s, 480x832 16fps",
+  leg2: "wet tunnel drive-away, pillars and light strips stream past, 80 frames, 5s, same azimuth height distance",
+  stitch: "leg-1 last frame is leg-2 first frame reference, concat legs, no still padding, loop leg-2 end back to leg-1 hook framing",
+  fill: "tunnel lights fill top third, wet street reflections fill bottom third, car never floats in empty grey",
+  judge: "fail takes with empty top or bottom third, cropped taillight, or car under 60 percent frame width",
+};
+
 // Identity judge spec: finished frames compared against blockout + gate.
 export function blockoutJudgeSpec(car) {
   return `same exact ${car} as reference, rear three-quarter angle held like blockout, ` +
@@ -84,6 +103,7 @@ export function blockoutSpec(car, format = "model-to-real") {
         : "car drives forward, wheels rotate at ground speed, background planes stream past",
       render: "480x832 portrait, 16fps, driver.mp4 plus first.png last.png, plain background",
     },
+    driver_pair: DRIVER_PAIR,
     wan: {
       route: VACE_ROUTE.name, host: VACE_ROUTE.host, endpoint: VACE_ROUTE.ep,
       inputs: "prompt + gated start frame + end frame + blockout driver video",

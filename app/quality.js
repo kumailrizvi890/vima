@@ -1,7 +1,7 @@
 // Vima quality loop: reference gate, shot legs, judge gates, handheld finish.
 // Pure helpers so the loop is testable without a browser.
 import { blockoutSpec, blockoutJudgeSpec } from "./blockout";
-export { BLOCKOUT_STEPS, VACE_ROUTE } from "./blockout";
+export { BLOCKOUT_STEPS, VACE_ROUTE, DRIVER_PAIR } from "./blockout";
 
 export const HANDHELD_PROFILE =
   "natural imperfect handheld phone camera, slight shake, micro corrections, " +
