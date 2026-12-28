@@ -65,7 +65,19 @@ export const BLOCKOUT_STEPS = [
 ];
 
 
-// Driver pair status (Dec 28 05:55 cycle): reframed pair gate-verified.
+// Driver pair status (Dec 28 06:55 cycle): cabin sedan pass. Old
+// glass band read as a wide slab with a thin floating roof, tunnel
+// pillars floated in empty grey, one window upright hung cut-off at
+// leg-1 frame 1. Fix: narrower tapered glasshouse, thicker roof with
+// fastback rear slope, A/C pillars landing on the shoulder, rear
+// haunches, pillar plinths + wall panels + ceiling slab (shadow off
+// so the car stays lit), window uprights removed, sill alone is the scale cue.
+// Rendered both legs 80f and proof-sheet verified Dec 28 07:55 cycle:
+// upright gone, pillars grounded, match cut holds, but cabin STILL
+// reads slab/pickup at low camera own-eyes, bottom third leg-1 empty
+// grey. Not fixed: next pass raises roof silhouette clear of trunk
+// line and darkens glass vs clay before any VACE take is trusted.
+// Prior 05:55 reframed pair below.
 // Old pair flaw: car ~95% width at leg-1 end, right taillight at edge,
 // empty top/bottom portrait. Fix rendered both legs together so match
 // cut holds: dist 8.4m full / 2.13m diecast (car ~78% width, both
@@ -79,7 +91,9 @@ export const DRIVER_PAIR = {
   leg2: "wet tunnel drive-away, pillars and light strips stream past, 80 frames, 5s, same azimuth height distance",
   stitch: "leg-1 last frame is leg-2 first frame reference, concat legs, no still padding, loop leg-2 end back to leg-1 hook framing",
   fill: "lamp strips and buildings fill top third, lane dashes and wet reflections fill bottom third, car never floats in empty grey",
-  judge: "fail takes with empty top or bottom third, cropped taillight, car under 60 or over 88 percent frame width, or environment visible at diecast scale",
+  cabin: "tapered sedan glasshouse, fastback roof slope into trunk, A/C pillars land on shoulder, rear haunches over wheels, roof silhouette clears trunk line visibly at low camera, never slab cab or floating roof",
+  contact: "tunnel pillars land on plinths against wall panels under a ceiling slab, no cut-off window frame in the hook frame, nothing floats in empty grey",
+  judge: "fail takes with empty top or bottom third, cropped taillight, car under 60 or over 88 percent frame width, environment visible at diecast scale, slab cabin, floating roof, or floating pillars",
 };
 
 // Identity judge spec: finished frames compared against blockout + gate.

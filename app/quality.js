@@ -9,6 +9,7 @@ export const HANDHELD_PROFILE =
 
 export const IDENTITY_LOCK =
   "same exact car every frame, same color, same black wheels, same body, " +
+  "tapered sedan glasshouse with fastback roof slope into the trunk, " +
   "no wing or spoiler appearing, no parts morphing in, rear bumper with no license plate at all";
 
 export const QUALITY_NEGATIVES =
@@ -23,7 +24,8 @@ export const REFERENCE_GATE = {
   minScore: 60,
   must: ["rear three-quarter angle", "black wheels visible", "rainy windowsill", "diecast scale model"],
   reject: ["front view", "side profile only", "bright daylight", "text or watermark",
-    "gibberish plate letters", "studio or showroom background", "wing appearing"],
+    "gibberish plate letters", "studio or showroom background", "wing appearing",
+    "slab cabin or pickup cab", "floating roof", "floating pillars or cut-off window frame"],
 };
 
 // Expand a cars plan into transition leg + drive leg. Leg 2 starts from the
