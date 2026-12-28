@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://hokefesiifihlrzhhkbp.supabase.co";
@@ -1268,8 +1268,9 @@ User idea: ${text}`;
     let best = await referenceGateRound(shot, idx, "", 0, true, 0);
     if (best.score < REFERENCE_GATE.minScore && !best.picked) {
       setNotice(`Reference gate best ${best.score}/100 under ${REFERENCE_GATE.minScore} floor. Second candidate round with fix prompt...`);
-      const retry = await referenceGateRound(shot, idx,
-        ", rear three-quarter view, matte black paint, wet windowsill and rain glass clearly visible, glowing red taillights, whole car inside the frame", 424242, false, 1);
+      // Fix what actually failed: suffix built from round 1 vision flags,
+      // not one generic string for every failure mode.
+      const retry = await referenceGateRound(shot, idx, gateFixSuffix(best.flags), 424242, false, 1);
       if (retry.score > best.score) best = retry;
     }
     delete candidatePickRef.current[idx]; // pick was for those candidates only, never reuse next run/round
@@ -1299,9 +1300,12 @@ User idea: ${text}`;
       cands.push({ blob, score, url: URL.createObjectURL(blob) });
     }
     // Vision gate overrides heuristic when Gemini answers.
+    let visionOk = false;
+    const imgs = [];
+    const FLAG_KEYS = ["text", "plate", "wrongColor", "badAngle", "badScene", "cropped",
+      "weakComposition", "highAngle", "wing", "wrongWheels", "duplicateCar", "tooDark"];
     try {
       setAgentBusy("Reference gate: vision brain scoring candidates against rear three-quarter spec...");
-      const imgs = [];
       for (const c of cands) {
         const buf = new Uint8Array(await c.blob.arrayBuffer());
         let bin = ""; for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode(...buf.subarray(i, i + 8192));
@@ -1311,10 +1315,43 @@ User idea: ${text}`;
         body: JSON.stringify({ images: imgs, spec: shot.format ? carFormat(shot.format).gate : shot.image_prompt }) });
       const vd = await vr.json().catch(() => ({}));
       if (vr.ok && Array.isArray(vd.scores)) {
-        vd.scores.forEach((sc, i) => { if (cands[i]) { cands[i].heuristic = cands[i].score; cands[i].score = sc; } });
+        visionOk = true;
+        vd.scores.forEach((sc, i) => { if (cands[i]) {
+          cands[i].heuristic = cands[i].score; cands[i].score = sc;
+          cands[i].flags = Object.fromEntries(FLAG_KEYS.map((k) => [k, !!vd[k]?.[i]]));
+        } });
         setNotice(`Vision gate (${vd.model}): ${vd.why || "best candidate picked"}`);
       }
     } catch {}
+    if (!visionOk) {
+      // Heuristic pixels cannot see angle, scene, plate, or duplicates, yet
+      // a sharp night frame scores over the floor. Cap unverified frames
+      // under the floor so a vision outage cannot burn video quota on an
+      // unchecked take; explicit candidate pick still overrides.
+      cands.forEach((c) => { c.heuristic = c.score; c.score = Math.min(c.score, REFERENCE_GATE.minScore - 1); });
+      setNotice("Vision gate unavailable: heuristic scores capped under the floor, video quota protected. Click a candidate to override.");
+    }
+    // Solo confirm (Dec 27 22:55): batch grading inflated a one-taillight
+    // side-rear frame to 90; the same frame graded alone scored 30 with
+    // badAngle. Every at/above-floor candidate is re-gated alone and keeps
+    // the lower score, flags merged, before it can burn video quota.
+    if (visionOk) {
+      for (let i = 0; i < cands.length; i++) {
+        if (cands[i].score < REFERENCE_GATE.minScore) continue;
+        try {
+          setAgentBusy("Reference gate: solo confirm on passing candidate...");
+          const sr = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ images: [imgs[i]], spec: shot.format ? carFormat(shot.format).gate : shot.image_prompt }) });
+          const sd = await sr.json().catch(() => ({}));
+          if (sr.ok && Array.isArray(sd.scores)) {
+            if (sd.scores[0] < cands[i].score)
+              setNotice(`Solo confirm caught a batch-inflated candidate: ${cands[i].score} -> ${sd.scores[0]} (${sd.why || "re-gated alone"}).`);
+            cands[i].score = Math.min(cands[i].score, sd.scores[0]);
+            cands[i].flags = Object.fromEntries(FLAG_KEYS.map((k) => [k, !!(cands[i].flags?.[k] || sd[k]?.[0])]));
+          }
+        } catch {}
+      }
+    }
     const picked = applyPick ? candidatePickRef.current[idx] : null;
     if (picked == null) {
       // Zoom-check every candidate at/above floor, best first, until one

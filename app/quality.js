@@ -205,6 +205,30 @@ export function imageVariants(car) {
   ];
 }
 
+// Targeted round-2 fix suffix from vision gate flags (Dec 27 22:55).
+// Round 2 used one generic suffix regardless of why round 1 failed, so a
+// wrong-color round got angle words and a cropped round got paint words.
+// Positive-only phrasing: negation words prime Flux to draw the thing.
+export function gateFixSuffix(flags) {
+  const fixes = {
+    badAngle: "camera behind and to the left of the car, rear and left side both visible, both red taillights glowing",
+    badScene: "wet wooden windowsill and rain-covered window glass clearly visible, blurred city lights behind the glass, night",
+    wrongColor: "matte black paint, deep near-black body panels",
+    cropped: "whole car inside the frame with margin on every side",
+    weakComposition: "car large, filling the lower half of the frame",
+    highAngle: "camera low at windowsill height, level with the car",
+    wing: "smooth flat trunk lid, clean sedan rear",
+    wrongWheels: "gloss black wheels, black rims",
+    duplicateCar: "one single diecast car alone on the sill",
+    tooDark: "warm city light glow illuminating the sill, rain glass and car readable",
+    plate: "smooth clean rear bumper",
+    text: "clean unmarked car body and bumper",
+  };
+  const parts = Object.keys(fixes).filter((k) => flags?.[k]).map((k) => fixes[k]);
+  return parts.length ? `, ${parts.join(", ")}`
+    : ", rear three-quarter view, matte black paint, wet windowsill and rain glass clearly visible, glowing red taillights, whole car inside the frame";
+}
+
 // Transition match: last frame of leg 1 vs first frame of leg 2.
 // Histogram + luminance grid similarity. 100 = identical framing/color.
 export function transitionMatch(a, b, w, h) {
