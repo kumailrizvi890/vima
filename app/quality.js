@@ -77,7 +77,9 @@ export function scoreFramePixels(data, w, h) {
   const night = mean > 25 && mean < 115 ? 25 : mean <= 25 ? 12 : 5;
   const wheels = Math.min(20, (lowerDark / Math.max(1, lowerN)) * 45);
   const contrast = Math.min(15, (dark / n) * 30);
-  return Math.round(Math.min(sharp + night + wheels + contrast, sharp < 5 ? 35 : 100));
+  // Too-dark cap (Dec 27 20:55): square-crop candidate scored 85 while sill/
+  // rain/city were unreadable black. Mean luminance under 18 cannot pass.
+  return Math.round(Math.min(sharp + night + wheels + contrast, sharp < 5 ? 35 : 100, mean < 18 ? 40 : 100));
 }
 
 // Judge from sampled frames (arrays of RGBA). Gates: motion, angle
