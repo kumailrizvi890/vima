@@ -27,6 +27,20 @@ export const VACE_ROUTE = {
   note: "Free ZeroGPU space, 1.3B, portrait 480x832, driver video plus gated reference frame. Anonymous quota rejects jobs; needs the HF token from Backstage. Without quota or a driver render, Vima uses gated start frame reference instead.",
 };
 
+// Backup engine checked Dec 28 10:55: srijaydeshpande
+// motion_video_generator runs Wan2.1 VACE 14B but reference-images
+// only (1-3 refs, 17/33/49 frames, portrait 480x832, ZeroGPU). No
+// driver-video input, so it cannot follow the blockout; it is a
+// reference-to-video fallback for a 3s hook if quota exists, never
+// a substitute for the driver route. Same ZeroGPU quota pool.
+export const BACKUP_ROUTE = {
+  id: "vace14b-ref",
+  name: "Wan 2.1 VACE 14B reference-only backup",
+  host: "srijaydeshpande-motion-video-generator.hf.space",
+  size: "480*832", maxFrames: 49, driverInput: false, free: true,
+  note: "Reference images only, max 49 frames at 16fps, no driver video. Fallback hook only; blockout driver route stays primary.",
+};
+
 // Camera direction (realism skill + Cars winners, directed Dec 28).
 // ONE kind of real: UGC phone. Never 50mm cinematic words mixed with
 // handheld. Old driver faults fixed: 25deg azimuth read straight-rear
@@ -82,12 +96,12 @@ export const DRIVER_PAIR = {
   leg1: "diecast sill scale-grow 0.22 to 1.0, street environment rises in frames 20-54, 80 frames, 5s, 480x832 16fps",
   leg2: "wet tunnel drive-away, pillars and light strips stream past, 80 frames, 5s, same azimuth height distance",
   stitch: "leg-1 last frame is leg-2 first frame reference, concat legs, no still padding, loop leg-2 end back to leg-1 hook framing",
-  fill: "lamp strips and buildings fill top third, lane dashes and wet reflections fill bottom third, car never floats in empty grey",
+  fill: "grounded streetlamp poles with arms and heads plus lit-window buildings fill top third, thin dim lane dashes at x2.85 and narrow wet streaks fill bottom third, car never floats in empty grey, never floating lamp strips or plank dashes (Dec 28 10:55 gate)",
   cabin: "lofted sedan, continuous windshield roof fastback profile landing on trunk, dark glasshouse near body width, roof panel follows roofline, never stacked boxes, slab cab, pickup bed, or roof reading as spoiler",
-  rear: "tapered rear narrower and lower than haunch, curved bumper loft under trunk lip, wrap taillights around rear corners onto haunch, deep red not pink rectangles, dark diffuser and exhausts, never flat slab rear (Dec 28 09:55 surfacing pass)",
+  rear: "tapered rear narrower and lower than haunch, curved bumper loft under trunk lip, thin wrap taillights around rear corners onto haunch, deep red emission 0.55 gate-measured Dec 28 10:55 (1.6 blew salmon under AgX), dark diffuser and exhausts, never flat slab rear, B-pillar and door crease break the glass blob and blank flank, wider tires with rim discs",
   sillCue: "window frame uprights plus city bokeh backdrop behind diecast carry the scale cue in the hook, frame and backdrop sink fully under street frames 16-30 before camera reaches them (slow sink put a backdrop slab across frame 40, gate fail)",
   contact: "tunnel pillars land on plinths against wall panels under a ceiling slab, no cut-off window frame in the hook frame, nothing floats in empty grey",
-  judge: "fail takes with empty top or bottom third, cropped taillight or nose, car under 65 or over 88 percent frame width, flat slab rear, pink rectangle taillights, environment visible at diecast scale, slab cabin, pickup bed, roof as spoiler, floating roof, or floating pillars",
+  judge: "fail takes with empty top or bottom third, cropped taillight or nose, car under 65 or over 88 percent frame width, flat slab rear, salmon or pink rectangle taillights, floating lamp strips, plank-like foreground dashes, thin sliver wheels, glass-blob cabin, environment visible at diecast scale, slab cabin, pickup bed, roof as spoiler, floating roof, or floating pillars",
 };
 
 // Identity judge spec: finished frames compared against blockout + gate.
@@ -115,6 +129,7 @@ export function blockoutSpec(car, format = "model-to-real") {
       route: VACE_ROUTE.name, host: VACE_ROUTE.host, endpoint: VACE_ROUTE.ep,
       inputs: "prompt + gated start frame + end frame + blockout driver video",
       fallback: "gated start frame into Wan image to video when driver or quota missing",
+      backup: BACKUP_ROUTE.note,
     },
     judge: blockoutJudgeSpec(car),
     steps: BLOCKOUT_STEPS,
