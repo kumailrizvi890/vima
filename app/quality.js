@@ -1,5 +1,7 @@
 // Vima quality loop: reference gate, shot legs, judge gates, handheld finish.
 // Pure helpers so the loop is testable without a browser.
+import { blockoutSpec, blockoutJudgeSpec } from "./blockout";
+export { BLOCKOUT_STEPS, VACE_ROUTE } from "./blockout";
 
 export const HANDHELD_PROFILE =
   "natural imperfect handheld phone camera, slight shake, micro corrections, " +
@@ -37,6 +39,8 @@ export function expandLegs(plan, packId) {
     {
       ...first, leg: "transition", legOf: 0, label: "Leg 1: model to real transition",
       camera: "handheld", duration: 4, referenceGate: true,
+      blockout: blockoutSpec(subject, "model-to-real"),
+      judgeSpec: blockoutJudgeSpec(subject),
       format: "model-to-real",
       image_prompt: carFormat("model-to-real").image(subject),
       video_prompt: carFormat("model-to-real").video(subject),
@@ -44,6 +48,8 @@ export function expandLegs(plan, packId) {
     {
       ...(shots[1] || first), leg: "drive", legOf: 0, label: "Leg 2: wet tunnel drive",
       camera: "handheld", duration: 5, chainFromPrev: true,
+      blockout: blockoutSpec(subject, "tunnel-drive"),
+      judgeSpec: blockoutJudgeSpec(subject),
       image_prompt: carFormat("tunnel-drive").image(subject),
       format: "tunnel-drive",
       video_prompt: carFormat("tunnel-drive").video(subject),

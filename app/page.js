@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
 import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, transitionMatch, carFormat, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE } from "./quality";
 import { VimaLogo } from "./logo";
+import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://hokefesiifihlrzhhkbp.supabase.co";
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 const supabase = SB_ANON ? createClient(SB_URL, SB_ANON) : null;
@@ -1915,6 +1916,12 @@ Return ONLY valid JSON, no markdown:
     files.push(["audio-cue.txt", enc.encode(AUDIO_CUE_SLOT)]);
     files.push(["posting-checklist.txt", enc.encode((plan.checklist || []).map((c) => `[ ] ${c}`).join("\n"))]);
     files.push(["plan.json", enc.encode(JSON.stringify(plan, null, 2))]);
+    const blockoutShot = (plan.shots || []).find((s) => s.blockout);
+    if (blockoutShot) {
+      files.push(["blockout-spec.json", enc.encode(JSON.stringify(blockoutShot.blockout, null, 2))]);
+      files.push(["tripo-prompt.txt", enc.encode(blockoutShot.blockout.tripo_prompt)]);
+      files.push(["blender-blockout.py", enc.encode(blenderScript(blockoutShot.blockout.car))]);
+    }
     for (let i = 0; i < agentPack.done.length; i++) {
       const d = agentPack.done[i];
       files.push([`shot-${i + 1}.mp4`, new Uint8Array(await d.item.blob.arrayBuffer())]);
@@ -2648,6 +2655,7 @@ Return ONLY valid JSON, no markdown, no em dashes:
                       <div className="drow">
                         <span className="dchip">{shot.camera}</span><span className="dchip">{shot.emotion}</span>
                         <span className="dchip">{shot.duration || 4}s</span>
+                        {shot.blockout && <span className="dchip" title={VACE_ROUTE.note}>Tripo to Blender blockout to Wan VACE</span>}
                         {shotState[i]?.judge != null && <span className="dchip on">Judge {shotState[i].judge}/100</span>}
                         {shotState[i]?.judgeDetail && <span className="dchip">angle {shotState[i].judgeDetail.angle} · wheels {shotState[i].judgeDetail.wheel} · text risk {shotState[i].judgeDetail.textRisk}{shotState[i].judgeDetail.vision != null ? ` · vision ${shotState[i].judgeDetail.vision}` : ""}{shotState[i].judgeDetail.transition != null ? ` · match cut ${shotState[i].judgeDetail.transition}` : ""}{shotState[i].judgeDetail.loop != null ? ` · loop ${shotState[i].judgeDetail.loop}` : ""}{shotState[i].judgeDetail.fails?.length ? ` · fail ${shotState[i].judgeDetail.fails.join(", ")}` : " · gates pass"}</span>}
                       </div>
@@ -2674,6 +2682,10 @@ Return ONLY valid JSON, no markdown, no em dashes:
                     {agentBusy ? agentBusy : "Run agent: film every shot"} →</button>
                 </div>
                 <p className="dsmall">Approve gate: nothing generates until you approve. Quality loop: reference gate picks the start frame, legs match-cut, judge gates motion angle wheels and text, weak legs reroll up to 2 times, finish pass upscales 1080x1920 with grade and handheld shake.</p>
+                {agentPlan.shots.some((s) => s.blockout) && <div>
+                  <p className="dsmall">Identity pipeline: Tripo mesh, Blender clay blockout driver, Wan VACE follows driver depth, gated start frame locks look. {VACE_ROUTE.note}</p>
+                  {BLOCKOUT_STEPS.map((s) => <p key={s} className="dsmall">{s}</p>)}
+                </div>}
               </>}
               {agentPack && <div className="vnode vagentplan" style={{position:"relative",left:0,top:0,width:"100%"}}>
                 {nodeHead("preview", "Content pack", `${agentPack.done.length} clips`)}
