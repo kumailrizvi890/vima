@@ -28,7 +28,7 @@ export function tripoPrompt(car) {
 }
 
 export const BLOCKOUT_STEPS = [
-  "1 Tripo: generate car mesh from the Tripo prompt (or image to 3D from the gated start frame). Export GLB. Reject meshes with wrong wheels, wing, or plate geometry.",
+  "1 Tripo: generate car mesh from the Tripo prompt (or image to 3D from the gated start frame). Export GLB. Reject meshes with wrong wheels, wing, or plate geometry. No Tripo account: procedural sedan blockout renders the same driver (angle/motion only, proven Dec 28), identity still comes from the gated start frame.",
   "2 Blender: import GLB, scale to real car length, matte grey clay material, wheels as separate objects so they can spin.",
   "3 Blender blockout: animate exact shot, rear three-quarter held, car path, wheel rotation matched to ground speed, handheld camera shake keyframed, never smooth orbit.",
   "4 Render driver: 480x832, 16fps, grey clay on plain background, plus first and last frame stills. This driver carries motion and angle only, no look.",
@@ -81,7 +81,12 @@ scene = bpy.context.scene
 scene.render.fps = FPS
 scene.frame_start, scene.frame_end = 1, FRAMES
 scene.render.resolution_x, scene.render.resolution_y = 480, 832
-scene.render.engine = "BLENDER_EEVEE_NEXT"
+# EEVEE_NEXT only exists in Blender 4.2+; 4.0/4.1 call it BLENDER_EEVEE
+# and raise on the new name (verified Dec 28 cycle, Blender 4.0.2).
+try:
+    scene.render.engine = "BLENDER_EEVEE_NEXT"
+except Exception:
+    scene.render.engine = "BLENDER_EEVEE"
 scene.render.filepath = "//driver.mp4"
 scene.render.image_settings.file_format = "FFMPEG"
 scene.render.ffmpeg.format = "MPEG4"
@@ -133,8 +138,20 @@ track.track_axis = "TRACK_NEGATIVE_Z"; track.up_axis = "UP_Y"
 import random; random.seed(42)
 for f in range(1, FRAMES + 1, 4):
     t = (f - 1) / (FRAMES - 1)
-    cam.location = (3.4 + random.uniform(-0.06,0.06), 14*t - 5.2 + random.uniform(-0.06,0.06), 1.5 + random.uniform(-0.04,0.04))
+    # Behind-left, matching the gate fix wording (rear + left side, both
+    # taillights). +X put the camera on the right, contradicting the gate.
+    # Distance verified Dec 28 render: -3.3/-5.4 cropped the car and hid
+    # one taillight; -4.1/-7.4 keeps whole car + both taillights in frame.
+    cam.location = (-4.1 + random.uniform(-0.07,0.07), 14*t - 7.4 + random.uniform(-0.07,0.07), 1.65 + random.uniform(-0.05,0.05))
     cam.keyframe_insert("location", frame=f)
+# Sun BEFORE stills: it used to be added after, so first/last reference
+# stills rendered near-black while the driver video was lit (Dec 28).
+sun = bpy.data.lights.new("sun", "SUN"); sun.energy = 3
+so = bpy.data.objects.new("sun", sun); scene.collection.objects.link(so)
+so.rotation_euler = (math.radians(50), 0, math.radians(30))
+world = bpy.data.worlds.new("w"); scene.world = world
+world.use_nodes = True
+world.node_tree.nodes["Background"].inputs[0].default_value = (0.08, 0.09, 0.12, 1)
 # First/last stills for Wan start/end reference, then restore video output
 for f, name in ((1, "//first.png"), (FRAMES, "//last.png")):
     scene.frame_set(f)
@@ -144,10 +161,6 @@ for f, name in ((1, "//first.png"), (FRAMES, "//last.png")):
 scene.render.image_settings.file_format = "FFMPEG"
 scene.render.filepath = "//driver.mp4"
 scene.frame_set(1)
-# Sun for readable depth shading
-sun = bpy.data.lights.new("sun", "SUN"); sun.energy = 3
-so = bpy.data.objects.new("sun", sun); scene.collection.objects.link(so)
-so.rotation_euler = (math.radians(50), 0, math.radians(30))
 print("Vima blockout ready: render animation for driver.mp4, save frame 1 and last as stills")
 `;
 }
