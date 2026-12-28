@@ -25,7 +25,7 @@ export const REFERENCE_GATE = {
   must: ["rear three-quarter angle", "black wheels visible", "rainy windowsill", "diecast scale model"],
   reject: ["front view", "side profile only", "bright daylight", "text or watermark",
     "gibberish plate letters", "studio or showroom background", "wing appearing",
-    "slab cabin or pickup cab", "floating roof", "floating pillars or cut-off window frame"],
+    "slab cabin or pickup cab", "roof reading as spoiler or wing", "floating roof", "floating pillars or cut-off window frame"],
 };
 
 // Expand a cars plan into transition leg + drive leg. Leg 2 starts from the
