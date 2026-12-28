@@ -45,7 +45,7 @@ export function expandLegs(plan, packId) {
       // Format spec + blockout identity together: identity alone lost the
       // diecast/windowsill/transition criteria leg 1 must be judged on.
       judgeSpec: `${carFormat("model-to-real").judge}; identity lock: ${blockoutJudgeSpec(subject)}`,
-      format: "model-to-real",
+      format: "model-to-real", subject,
       image_prompt: carFormat("model-to-real").image(subject),
       video_prompt: carFormat("model-to-real").video(subject),
     },
@@ -186,6 +186,19 @@ export const CAR_FORMATS = {
   },
 };
 export function carFormat(id) { return CAR_FORMATS[id] || CAR_FORMATS["model-to-real"]; }
+
+// Start-frame prompt rotation (Dec 27 19:55 cycle): one prompt x 4 seeds
+// repeats the same failure mode; rotating three measured phrasings gives
+// each round independent chances. B = shipped, G = 1:18 scale cue +
+// giant droplets (65, top-down flaw), I = short minimal (92 gate lie,
+// side view). None is proven; diversity is the point. Positive-only.
+export function imageVariants(car) {
+  return [
+    carFormat("model-to-real").image(car),
+    `Vertical phone photo at night, 1:18 scale ${car} diecast model car on a wet wooden windowsill, giant rain droplets on the window glass beside the tiny car, blurred city lights behind glass, rear three-quarter view with both red taillights glowing, gloss black wheels, whole car centered in lower half, dark moody, shallow depth of field, photorealistic`,
+    `${car} diecast toy car on wet windowsill at night, rain on window glass, rear three-quarter view, both red taillights, black wheels, blurred city lights, vertical phone photo, photorealistic`,
+  ];
+}
 
 // Transition match: last frame of leg 1 vs first frame of leg 2.
 // Histogram + luminance grid similarity. 100 = identical framing/color.

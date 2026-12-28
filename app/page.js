@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, transitionMatch, carFormat, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://hokefesiifihlrzhhkbp.supabase.co";
@@ -1265,11 +1265,11 @@ User idea: ${text}`;
   // User can override by clicking a candidate thumbnail in the Agent UI.
   const candidatePickRef = useRef({});
   async function referenceGate(shot, idx) {
-    let best = await referenceGateRound(shot, idx, "", 0, true);
+    let best = await referenceGateRound(shot, idx, "", 0, true, 0);
     if (best.score < REFERENCE_GATE.minScore) {
       setNotice(`Reference gate best ${best.score}/100 under ${REFERENCE_GATE.minScore} floor. Second candidate round with fix prompt...`);
       const retry = await referenceGateRound(shot, idx,
-        ", rear three-quarter view, matte black paint, wet windowsill and rain glass clearly visible, glowing red taillights, whole car inside the frame", 424242);
+        ", rear three-quarter view, matte black paint, wet windowsill and rain glass clearly visible, glowing red taillights, whole car inside the frame", 424242, false, 1);
       if (retry.score > best.score) best = retry;
       if (best.score < REFERENCE_GATE.minScore)
         setNotice(`Reference gate warning: best start frame only ${best.score}/100 after two rounds, under ${REFERENCE_GATE.minScore} floor. Click a candidate to override or rerun.`);
@@ -1277,11 +1277,13 @@ User idea: ${text}`;
     delete candidatePickRef.current[idx]; // pick was for those candidates only, never reuse next run/round
     return best.blob;
   }
-  async function referenceGateRound(shot, idx, promptSuffix, seedBase, applyPick = false) {
+  async function referenceGateRound(shot, idx, promptSuffix, seedBase, applyPick = false, variantOffset = 0) {
     const cands = [];
     for (let c = 0; c < REFERENCE_GATE.candidates; c++) {
       setAgentBusy(`Reference gate: candidate ${c + 1} of ${REFERENCE_GATE.candidates}, rear three-quarter, black wheels, rainy windowsill...`);
-      const blob = await fetchAIImage(shot.image_prompt + promptSuffix, aspect, (x) => setAgentBusy(x), seedBase + 1000 + idx * 131 + c * 7919 + Math.floor(Math.random() * 500));
+      const variants = shot.format === "model-to-real" && shot.subject ? imageVariants(shot.subject) : null;
+      const candPrompt = (variants ? variants[(c + variantOffset) % variants.length] : shot.image_prompt) + promptSuffix;
+      const blob = await fetchAIImage(candPrompt, aspect, (x) => setAgentBusy(x), seedBase + 1000 + idx * 131 + c * 7919 + Math.floor(Math.random() * 500));
       let score = 0;
       try {
         const bmp = await createImageBitmap(blob);
