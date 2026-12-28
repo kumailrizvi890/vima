@@ -1,7 +1,7 @@
 // Vima quality loop: reference gate, shot legs, judge gates, handheld finish.
 // Pure helpers so the loop is testable without a browser.
 import { blockoutSpec, blockoutJudgeSpec } from "./blockout";
-export { BLOCKOUT_STEPS, VACE_ROUTE, BACKUP_ROUTE, DRIVER_PAIR } from "./blockout";
+export { BLOCKOUT_STEPS, VACE_ROUTE, BACKUP_ROUTE, KAGGLE_ROUTE, DRIVER_PAIR } from "./blockout";
 
 export const HANDHELD_PROFILE =
   "natural imperfect handheld phone camera, slight shake, micro corrections, " +
@@ -27,7 +27,9 @@ export const REFERENCE_GATE = {
     "gibberish plate letters", "studio or showroom background", "wing appearing",
     "slab cabin or pickup cab", "roof reading as spoiler or wing", "floating roof", "floating pillars or cut-off window frame",
     "car under 70 percent frame width", "empty bottom composition over 35 percent plain road",
-    "floating lamp heads", "plank-like foreground dashes", "pale grey slab rear instead of black body"],
+    "floating lamp heads", "chimney poles", "floating window squares above rooflines",
+    "plank-like foreground dashes", "pale grey slab rear instead of black body",
+    "cropped right taillight at hook or settle"],
 };
 
 // Expand a cars plan into transition leg + drive leg. Leg 2 starts from the
