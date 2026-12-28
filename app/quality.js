@@ -29,7 +29,7 @@ export const REFERENCE_GATE = {
     "car under 70 percent frame width", "empty bottom composition over 35 percent plain road",
     "floating lamp heads", "chimney poles", "floating window squares above rooflines",
     "plank-like foreground dashes", "pale grey slab rear instead of black body",
-    "cropped right taillight at hook or settle"],
+    "cropped right taillight at hook or settle", "silver or grey reference car", "license plate visible in reference", "top-down reference angle", "only one taillight visible", "provider watermark on reference"],
 };
 
 // Expand a cars plan into transition leg + drive leg. Leg 2 starts from the

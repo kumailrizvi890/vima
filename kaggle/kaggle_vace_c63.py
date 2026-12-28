@@ -1,0 +1,108 @@
+# Kaggle free T4 proof: Wan2.1 VACE 1.3B, depth control + gated reference.
+# No paid, no card. Kaggle settings: GPU T4 x2, Internet ON.
+# Inputs (dataset or /kaggle/working): leg1-driver.mp4, leg2-driver.mp4, ref.jpg
+# Install cell first:
+#   pip install -q "diffusers>=0.35" transformers accelerate imageio[ffmpeg] sentencepiece ftfy protobuf
+#
+# Dec 28 13:55 audit fixes over the first draft:
+# 1. Clay RGB driver + all-white mask is NOT a trained VACE control
+#    modality. VACE control-to-video is trained on depth/pose/sketch/
+#    grayscale/layout. So the driver is converted to a depth control
+#    video (Depth-Anything-V2 small, free) and THAT is the video input
+#    with an all-white (generate everywhere) mask, reference image
+#    carrying identity. Mask semantics: white = generate, black = keep.
+# 2. Fail-closed reference gate: the Dec 27 ref.jpg is silver with a
+#    plate, wrong side. Running it poisons identity. This script
+#    refuses to run until VIMA_REF_GATED=1, set only after a ref passes
+#    the gate (matte black, behind-left rear 3/4, both taillights,
+#    whole car, black wheels, no plate, no text, no watermark).
+# 3. 49 frames (4n+1), 480x832, fp16 (T4 has no bf16), VAE fp32 +
+#    tiling/slicing, model CPU offload (umt5-xxl is the big resident).
+#    81f peaks ~20GiB elsewhere, do not start 81f on a 16GB T4.
+# 4. Per-leg checkpoint: existing output is skipped, so a Kaggle
+#    session timeout never re-burns a finished leg.
+import os, glob, sys
+
+if os.environ.get("VIMA_REF_GATED") != "1":
+    sys.exit("REF GATE: set VIMA_REF_GATED=1 only with a gate-passed ref.jpg "
+             "(matte black, behind-left rear 3/4, both taillights, whole car, "
+             "black wheels, no plate/text/watermark). Dec 27 silver ref fails.")
+
+import torch
+from PIL import Image
+import imageio.v3 as iio
+
+assert torch.cuda.is_available(), "Enable Kaggle GPU T4 accelerator first"
+print("GPU:", torch.cuda.get_device_name(0))
+
+W, H, N, FPS = 480, 832, 49, 16
+OUT = "/kaggle/working" if os.path.isdir("/kaggle/working") else "."
+
+def find(name):
+    hits = glob.glob(f"/kaggle/input/**/{name}", recursive=True) + [name, f"{OUT}/{name}"]
+    for h in hits:
+        if os.path.exists(h):
+            return h
+    raise FileNotFoundError(name)
+
+def load_driver(path):
+    frames = list(iio.imiter(path))
+    idx = [round(i * (len(frames) - 1) / (N - 1)) for i in range(N)]
+    return [Image.fromarray(frames[i]).convert("RGB").resize((W, H)) for i in idx]
+
+def depth_control(frames, name):
+    """Driver -> depth control video frames, cached as mp4 for judging."""
+    from transformers import pipeline
+    est = pipeline("depth-estimation", model="depth-anything/Depth-Anything-V2-Small-hf",
+                   device=0, torch_dtype=torch.float16)
+    out = []
+    for f in frames:
+        d = est(f)["depth"].convert("L").resize((W, H))
+        out.append(d.convert("RGB"))
+    del est
+    torch.cuda.empty_cache()
+    iio.imwrite(f"{OUT}/{name}-depth-control.mp4",
+                [__import__("numpy").array(f) for f in out], fps=FPS, codec="libx264")
+    print(name, "depth control saved, judge it before trusting the leg")
+    return out
+
+from diffusers import AutoencoderKLWan, WanVACEPipeline
+from diffusers.utils import export_to_video
+
+MODEL = "Wan-AI/Wan2.1-VACE-1.3B-diffusers"
+vae = AutoencoderKLWan.from_pretrained(MODEL, subfolder="vae", torch_dtype=torch.float32)
+pipe = WanVACEPipeline.from_pretrained(MODEL, vae=vae, torch_dtype=torch.float16)
+pipe.enable_model_cpu_offload()
+pipe.vae.enable_tiling()
+pipe.vae.enable_slicing()
+
+ref = Image.open(find("ref.jpg")).convert("RGB").resize((W, H))
+NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view, "
+       "top-down view, orbit, gimbal glide, silver car, grey car, wing, spoiler, "
+       "warped wheels, extra wheels, morphing body, static frame")
+LEGS = [
+    ("leg1", "leg1-driver.mp4", 42,
+     "photoreal matte black Mercedes-AMG C63 S sedan diecast model on a rainy "
+     "windowsill growing seamlessly to a full size real car on a wet night street, "
+     "rear three-quarter from behind-left, both deep red taillights glowing, black "
+     "wheels, wet reflections, imperfect handheld phone video, slight shake"),
+    ("leg2", "leg2-driver.mp4", 43,
+     "photoreal matte black Mercedes-AMG C63 S sedan driving through a wet tunnel "
+     "at night, rear three-quarter from behind-left tracking, both deep red "
+     "taillights glowing, black wheels turning with road speed, light strips "
+     "streaming past, wet reflections, imperfect handheld phone video, slight shake"),
+]
+for name, driver, seed, prompt in LEGS:
+    dst = f"{OUT}/c63-{name}-vace.mp4"
+    if os.path.exists(dst):
+        print(name, "checkpoint exists, skipping")
+        continue
+    control = depth_control(load_driver(find(driver)), name)
+    mask = [Image.new("RGB", (W, H), (255, 255, 255)) for _ in control]  # white = generate
+    out = pipe(prompt=prompt, negative_prompt=NEG, video=control, mask=mask,
+               reference_images=[ref], height=H, width=W, num_frames=N,
+               num_inference_steps=30, guidance_scale=5.0,
+               generator=torch.Generator("cpu").manual_seed(seed)).frames[0]
+    export_to_video(out, dst, fps=FPS)
+    print(name, "done, peak GB", round(torch.cuda.max_memory_allocated() / 1e9, 2))
+print("PROOF DONE: judge both legs vs Porsche snow bar before any posting")

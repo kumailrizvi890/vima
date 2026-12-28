@@ -52,7 +52,7 @@ export const KAGGLE_ROUTE = {
   id: "vace-kaggle",
   name: "Wan 2.1 VACE 1.3B on free Kaggle T4",
   size: "480*832", driverInput: true, free: true, proven: false,
-  note: "Own quota, no ZeroGPU pool, no token paste. BF16 DiT 4.31GB or Q8 GGUF 2.32GB, fp8 text encoder offloaded. Feasible on paper Dec 28 12:55, notebook proof is the next step.",
+  note: "Own quota, no ZeroGPU pool, no token paste. Notebook kaggle/kaggle_vace_c63.ipynb ready Dec 28 13:55: depth control from driver (clay RGB plus all-white mask is not a trained VACE modality), gated reference identity, 49 frames 480x832 fp16, per-leg checkpoint, fail-closed ref gate. Blocked on gate-passed matte black ref and a Kaggle run, still unproven.",
 };
 
 // Camera direction (realism skill + Cars winners, directed Dec 28).
@@ -87,7 +87,7 @@ export const BLOCKOUT_STEPS = [
   "2 Blender: import GLB, scale to real car length, matte grey clay material, wheels as separate objects so they can spin.",
   "3 Blender blockout camera direction: UGC phone only, 30mm, behind-left rear three-quarter azimuth 37deg drift plus/minus 2.5deg never orbit, low taillight height 0.78m full scale and 0.16m diecast, whole car both taillights 70 to 85 percent frame width, distance 6.6m full and 1.75m diecast gate-measured, random-walk handheld shake per frame with roll and operator lag corrections, never uniform jitter, never perfect tracking, never gimbal. Leg 1 lean-in hook frames 1-16, scale grows 0.22 to 1.0 frames 16-64 while pull-back lags growth so car swells in frame, sill and window frame sink, settle overshoot 64-80. Leg 2 same angle height distance tunnel tracking, pillars stream past, ease-in then steady. Leg 1 end equals leg 2 start composition, match cut and loop. Gate sheets leg1+leg2 verified Dec 28 camera pass, whole car both taillights every sampled frame.",
   "4 Render driver: 480x832, 16fps, grey clay on plain background, plus first and last frame stills. Headless without libEGL, EEVEE aborts: Cycles CPU 12 samples no denoise renders the clay driver anywhere (proven Dec 28); PNG sequence plus ffmpeg avoids truncated mp4. This driver carries motion and angle only, no look.",
-  "5 Wan VACE: driver video plus gated start frame as identity reference, prompt carries wet night look. Depth preprocess inside VACE locks motion to blockout.",
+  "5 Wan VACE: driver converted to depth control video (trained VACE modality, clay RGB alone is not), all-white generate mask, gated start frame as identity reference, prompt carries wet night look. Kaggle notebook kaggle/kaggle_vace_c63.ipynb, fail-closed ref gate Dec 28 13:55.",
   "6 Judge identity vs blockout: angle, wheel position, color, no wing, no plate. Fail rerolls, never ships drift.",
   "Fallback when no driver render or VACE quota out: gated start frame into Wan image to video, same judge. Weaker control, labeled honestly in UI.",
 ];
