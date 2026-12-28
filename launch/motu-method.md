@@ -1,0 +1,13 @@
+# motu.io reel DhWCLBOBylf method (watched frame by frame Dec 27, 2026)
+- 25.8s, 1080x1920, filmed laptop screen in dark room, blue ring light reflection, persistent overlay: POV Claude is much better than after effects
+- Audio: licensed Timeless (The Weeknd, Playboi Carti), mean -14.8dB. Caption CTA: Comment Claude for skill. 9,822 views, 155 likes, 122 comments at check.
+- 0-1s blank white screen, hand enters: curiosity hook, nothing yet
+- 1-4s Gemini spark draws itself with orbit ring, letters type Gem, rainbow streak lines wipe: logo as motion, one introduction
+- 5-7s prompt bar types: Help me launch a coffee brand, send button appears: input is the story
+- 8-11s coffee cup hero, Show it. colored orbit rings wrap cup, brand halden appears on cup: object becomes brand
+- 12-16s product family assembles (bags, cup, red card), solo bag, card blur swipe: range proof fast
+- 17-21s products + spark float, laptop website Coffee for slow mornings, keyboard pan, big type, Ship it laptop + phone: deliverables proof
+- 22-24s devices shrink, app icons connect with lines to spark: ecosystem
+- 24-25.8s spark resolves to Gemini logo, tagline Show it. Shape it. Ship it. hold
+- Technique: Claude code motion (HTML/CSS/JS or Remotion style), no After Effects. Eased scale/translate, orbit rings, type-on, streak wipes, match cuts on object, one idea per beat, music carries pace, CTA in caption not film.
+- Vima adaptation: full-screen purple premium (no laptop frame), prompt typing, router orbit model names converge, canvas nodes real UI, judge score gate, legs timeline reroll, content pack phone, single logo introduction at end lowercase vima purple i dot, synth beat with every sound visualized (pulse rings, equalizer, streaks, ticks).
