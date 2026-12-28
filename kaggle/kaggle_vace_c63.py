@@ -115,12 +115,14 @@ LEGS = [
      "bright well exposed blue hour photoreal matte black Mercedes-AMG C63 S sedan diecast model on a rainy "
      "windowsill growing seamlessly to a full size real car on a wet night street, "
      "rear three-quarter from behind-left, both segmented deep red taillights glowing, black "
-     "wheels, streetlights, clear visible body panels, wet reflections, imperfect handheld phone video, slight shake"),
+     "wheels, streetlights, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
+     "and black wheels, imperfect handheld phone video, slight shake"),
     ("leg2", "leg2-driver.mp4", 43,
      "bright well exposed photoreal matte black Mercedes-AMG C63 S sedan driving through a brightly lit wet tunnel "
      "at night, rear three-quarter from behind-left tracking, both segmented deep red "
      "taillights glowing, black wheels turning with road speed, light strips "
-     "streaming past, streetlights, clear visible body panels, wet reflections, imperfect handheld phone video, slight shake"),
+     "streaming past, streetlights, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
+     "and black wheels, imperfect handheld phone video, slight shake"),
 ]
 for name, driver, seed, prompt in LEGS:
     if ONLY and name != ONLY:
