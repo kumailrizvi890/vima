@@ -37,8 +37,8 @@ export const CAMERA_DIRECTION = {
   lens: "30mm phone-main feel, vertical 9:16",
   angle: "behind-left rear three-quarter, azimuth 37deg off rear axis, drift plus/minus 2.5deg, never orbit",
   height: "low at taillight level, 0.78m full scale, 0.16m diecast scale, aim up so car sits lower-mid frame with foreground road below",
-  framing: "whole car in frame, both taillights visible with margin, nose room left, tail room right, car about 70 percent of frame width with both taillights margin",
-  distance: "7.4m full scale, 1.65m diecast (8.4m left car 55 percent width and bottom half empty; 6.9m cropped right taillight, both measured Dec 28), pull-back lags scale growth so the car swells in frame during the transition",
+  framing: "whole car in frame, both taillights visible with margin, nose room left, tail room right, car 70 to 85 percent of frame width gate-measured Dec 28 09:55 (diecast hook about 72, full scale about 82), never cropped at either edge",
+  distance: "6.6m full scale, 1.75m diecast, gate stills measured Dec 28 09:55 (7.4m left car about half frame width with empty thirds; 5.7m cropped nose and taillight at leg ends; 6.6m whole car both taillights every gate frame), pull-back lags scale growth so the car swells in frame during the transition, aim initialized at settled offset so frame 1 composition matches leg 2 start",
   handheld: "random-walk shake integrated per frame with damped correction, micro tremor, roll plus/minus 1.1deg, amplitude proportional to distance so both scales shake the same on screen",
   operator: "aim and camera trail the car with lag and correction overshoot, imperfect reframing, never perfect tracking, never gimbal glide",
   beats: "leg 1 lean-in hook frames 1-16, growth swell 16-64, settle overshoot 64-80; leg 2 gentle push mid-drive then settle; leg 1 end composition equals leg 2 start for match cut and loop",
@@ -57,7 +57,7 @@ export function tripoPrompt(car) {
 export const BLOCKOUT_STEPS = [
   "1 Tripo: generate car mesh from the Tripo prompt (or image to 3D from the gated start frame). Export GLB. Reject meshes with wrong wheels, wing, or plate geometry. No Tripo account: procedural sedan blockout renders the same driver (angle/motion only, proven Dec 28), identity still comes from the gated start frame.",
   "2 Blender: import GLB, scale to real car length, matte grey clay material, wheels as separate objects so they can spin.",
-  "3 Blender blockout camera direction: UGC phone only, 30mm, behind-left rear three-quarter azimuth 37deg drift plus/minus 2.5deg never orbit, low taillight height 0.78m full scale and 0.16m diecast, whole car both taillights about 78 percent frame width, distance 8.4m full and 2.13m diecast, random-walk handheld shake per frame with roll and operator lag corrections, never uniform jitter, never perfect tracking, never gimbal. Leg 1 lean-in hook frames 1-16, scale grows 0.22 to 1.0 frames 16-64 while pull-back lags growth so car swells in frame, sill and window frame sink, settle overshoot 64-80. Leg 2 same angle height distance tunnel tracking, pillars stream past, ease-in then steady. Leg 1 end equals leg 2 start composition, match cut and loop. Gate sheets leg1+leg2 verified Dec 28 camera pass, whole car both taillights every sampled frame.",
+  "3 Blender blockout camera direction: UGC phone only, 30mm, behind-left rear three-quarter azimuth 37deg drift plus/minus 2.5deg never orbit, low taillight height 0.78m full scale and 0.16m diecast, whole car both taillights 70 to 85 percent frame width, distance 6.6m full and 1.75m diecast gate-measured, random-walk handheld shake per frame with roll and operator lag corrections, never uniform jitter, never perfect tracking, never gimbal. Leg 1 lean-in hook frames 1-16, scale grows 0.22 to 1.0 frames 16-64 while pull-back lags growth so car swells in frame, sill and window frame sink, settle overshoot 64-80. Leg 2 same angle height distance tunnel tracking, pillars stream past, ease-in then steady. Leg 1 end equals leg 2 start composition, match cut and loop. Gate sheets leg1+leg2 verified Dec 28 camera pass, whole car both taillights every sampled frame.",
   "4 Render driver: 480x832, 16fps, grey clay on plain background, plus first and last frame stills. Headless without libEGL, EEVEE aborts: Cycles CPU 12 samples no denoise renders the clay driver anywhere (proven Dec 28); PNG sequence plus ffmpeg avoids truncated mp4. This driver carries motion and angle only, no look.",
   "5 Wan VACE: driver video plus gated start frame as identity reference, prompt carries wet night look. Depth preprocess inside VACE locks motion to blockout.",
   "6 Judge identity vs blockout: angle, wheel position, color, no wing, no plate. Fail rerolls, never ships drift.",
@@ -65,7 +65,9 @@ export const BLOCKOUT_STEPS = [
 ];
 
 
-// Driver pair status (Dec 28 08:55 cycle): lofted sedan pass. Stacked
+// Driver pair status (Dec 28 09:55 cycle): closer framing 6.6m/1.75m
+// gate-measured 70-85 percent width, rear surfacing taper/bumper/wrap
+// taillights, window frame scale cue. Prior 08:55: lofted sedan pass. Stacked
 // boxes read pickup/spoiler through three tweaks (inset cabin + flat
 // deck = bed, raised crown = wing, both own-eyes gate fails). Fix:
 // two lofts, lower body shoulder/haunch + cabin continuous windshield
@@ -82,8 +84,10 @@ export const DRIVER_PAIR = {
   stitch: "leg-1 last frame is leg-2 first frame reference, concat legs, no still padding, loop leg-2 end back to leg-1 hook framing",
   fill: "lamp strips and buildings fill top third, lane dashes and wet reflections fill bottom third, car never floats in empty grey",
   cabin: "lofted sedan, continuous windshield roof fastback profile landing on trunk, dark glasshouse near body width, roof panel follows roofline, never stacked boxes, slab cab, pickup bed, or roof reading as spoiler",
+  rear: "tapered rear narrower and lower than haunch, curved bumper loft under trunk lip, wrap taillights around rear corners onto haunch, deep red not pink rectangles, dark diffuser and exhausts, never flat slab rear (Dec 28 09:55 surfacing pass)",
+  sillCue: "window frame uprights plus city bokeh backdrop behind diecast carry the scale cue in the hook, frame and backdrop sink fully under street frames 16-30 before camera reaches them (slow sink put a backdrop slab across frame 40, gate fail)",
   contact: "tunnel pillars land on plinths against wall panels under a ceiling slab, no cut-off window frame in the hook frame, nothing floats in empty grey",
-  judge: "fail takes with empty top or bottom third, cropped taillight, car under 60 or over 88 percent frame width, environment visible at diecast scale, slab cabin, pickup bed, roof as spoiler, floating roof, or floating pillars",
+  judge: "fail takes with empty top or bottom third, cropped taillight or nose, car under 65 or over 88 percent frame width, flat slab rear, pink rectangle taillights, environment visible at diecast scale, slab cabin, pickup bed, roof as spoiler, floating roof, or floating pillars",
 };
 
 // Identity judge spec: finished frames compared against blockout + gate.
