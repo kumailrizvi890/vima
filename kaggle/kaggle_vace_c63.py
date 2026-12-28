@@ -28,6 +28,7 @@
 #    Gated ref audit: full-width neon light bar is wrong for C63, so
 #    prompt/negative now demand segmented deep-red taillights.
 import os, glob, sys
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF","expandable_segments:True")
 
 if os.environ.get("VIMA_REF_GATED") != "1":
     sys.exit("REF GATE: set VIMA_REF_GATED=1 only with a gate-passed ref.jpg "
@@ -57,7 +58,13 @@ def find(name):
 def load_driver(path):
     frames = list(iio.imiter(path))
     idx = [round(i * (len(frames) - 1) / (N - 1)) for i in range(N)]
-    return [Image.fromarray(frames[i]).convert("RGB").resize((W, H)) for i in idx]
+    out=[]
+    for i in idx:
+        im=Image.fromarray(frames[i]).convert("RGB")
+        w,h=im.size; cw,ch=int(w*0.86),int(h*0.86)
+        im=im.crop(((w-cw)//2,int(h*0.07),(w+cw)//2,int(h*0.07)+ch)).resize((W,H))
+        out.append(im)
+    return out
 
 def depth_control(frames, name):
     """Driver -> depth control video frames, cached as mp4 for judging."""
@@ -87,33 +94,38 @@ from diffusers import AutoencoderKLWan, WanVACEPipeline
 from diffusers.utils import export_to_video
 
 MODEL = "Wan-AI/Wan2.1-VACE-1.3B-diffusers"
-vae = AutoencoderKLWan.from_pretrained(MODEL, subfolder="vae", torch_dtype=torch.float32)
+vae = AutoencoderKLWan.from_pretrained(MODEL, subfolder="vae", torch_dtype=torch.float16)
 pipe = WanVACEPipeline.from_pretrained(MODEL, vae=vae, torch_dtype=torch.float16)
 pipe.enable_model_cpu_offload()
 pipe.vae.enable_tiling()
 pipe.vae.enable_slicing()
+pipe.enable_attention_slicing()
 
 ref = Image.open(find("ref.jpg")).convert("RGB").resize((W, H))
+import numpy as _np
+_a=_np.asarray(ref).astype(_np.float32)/255.0
+ref=Image.fromarray((_np.clip(_a**0.55*1.05,0,1)*255).astype("uint8"))  # v2 exposure lift, v1 mean luma 4/255
 NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view, "
        "top-down view, orbit, gimbal glide, silver car, grey car, wing, spoiler, "
        "warped wheels, extra wheels, morphing body, static frame, "
-       "full-width neon light bar, boxy clay buildings")
+       "full-width neon light bar, boxy clay buildings, underexposed, pitch black, "
+       "too dark, badge, emblem, hanging slabs, window frame")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 42,
-     "photoreal matte black Mercedes-AMG C63 S sedan diecast model on a rainy "
+     "bright well exposed blue hour photoreal matte black Mercedes-AMG C63 S sedan diecast model on a rainy "
      "windowsill growing seamlessly to a full size real car on a wet night street, "
      "rear three-quarter from behind-left, both segmented deep red taillights glowing, black "
-     "wheels, wet reflections, imperfect handheld phone video, slight shake"),
+     "wheels, streetlights, clear visible body panels, wet reflections, imperfect handheld phone video, slight shake"),
     ("leg2", "leg2-driver.mp4", 43,
-     "photoreal matte black Mercedes-AMG C63 S sedan driving through a wet tunnel "
+     "bright well exposed photoreal matte black Mercedes-AMG C63 S sedan driving through a brightly lit wet tunnel "
      "at night, rear three-quarter from behind-left tracking, both segmented deep red "
      "taillights glowing, black wheels turning with road speed, light strips "
-     "streaming past, wet reflections, imperfect handheld phone video, slight shake"),
+     "streaming past, streetlights, clear visible body panels, wet reflections, imperfect handheld phone video, slight shake"),
 ]
 for name, driver, seed, prompt in LEGS:
     if ONLY and name != ONLY:
         continue
-    dst = f"{OUT}/c63-{name}-vace.mp4"
+    dst = f"{OUT}/c63-{name}-vace-v2.mp4"
     if os.path.exists(dst):
         print(name, "checkpoint exists, skipping")
         continue
