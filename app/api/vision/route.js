@@ -43,7 +43,9 @@ export async function POST(req) {
       const m = text.match(/\{[\s\S]*\}/);
       if (r.ok && m) {
         const out = JSON.parse(m[0]);
-        if (plateCheck && typeof out.plate === "boolean") return Response.json({ ...out, model });
+        // Fail closed: a missing text flag reads as text present, never clean.
+        if (plateCheck && typeof out.plate === "boolean")
+          return Response.json({ ...out, text: typeof out.text === "boolean" ? out.text : true, model });
         if (Array.isArray(out.scores) || typeof out.score === "number") {
           if (clip && typeof out.score === "number") { // deterministic caps, lite model cannot pass morph/studio/static/text
             const d = out.dims || {}; let cap = 100;

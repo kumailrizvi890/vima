@@ -335,7 +335,9 @@ async function fetchAIImage(prompt, aspect, onStatus, seedIn) {
   // Request extra height: the watermark strip crop below removes 8%, and
   // cropping a true 9:16 frame left 576x942, so finish cover-crop cut the sill.
   const reqH = Math.round(h / 0.92);
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", cinematic, photorealistic, detailed")}?width=${w}&height=${reqH}&seed=${seed}&model=flux&nologo=true`;
+  // No cinematic/photorealistic suffix (Dec 27 23:55): empty realism words
+  // mixed cinematic language into UGC handheld prompts. Prompt carries it.
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ", detailed")}?width=${w}&height=${reqH}&seed=${seed}&model=flux&nologo=true`;
   for (let attempt = 0; attempt < 4; attempt++) {
     let r;
     try { r = await fetch(url); }
@@ -1320,6 +1322,13 @@ User idea: ${text}`;
           cands[i].heuristic = cands[i].score; cands[i].score = sc;
           cands[i].flags = Object.fromEntries(FLAG_KEYS.map((k) => [k, !!vd[k]?.[i]]));
         } });
+        // Fail closed (Dec 27 23:55): a short scores array left the
+        // unscored candidates on raw heuristic scores, which can clear
+        // the floor with angle/scene never checked. Cap them under it.
+        cands.forEach((c, i) => { if (typeof vd.scores[i] !== "number") {
+          c.heuristic = c.score; c.score = Math.min(c.score, REFERENCE_GATE.minScore - 1);
+          c.flags = c.flags || {};
+        } });
         setNotice(`Vision gate (${vd.model}): ${vd.why || "best candidate picked"}`);
       }
     } catch {}
@@ -1338,18 +1347,27 @@ User idea: ${text}`;
     if (visionOk) {
       for (let i = 0; i < cands.length; i++) {
         if (cands[i].score < REFERENCE_GATE.minScore) continue;
+        // Fail closed (Dec 27 23:55): solo confirm used to swallow its
+        // own errors and keep the batch score, so a vision hiccup let
+        // exactly the batch-inflated frame it exists to catch burn quota.
+        let confirmed = false;
         try {
           setAgentBusy("Reference gate: solo confirm on passing candidate...");
           const sr = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ images: [imgs[i]], spec: shot.format ? carFormat(shot.format).gate : shot.image_prompt }) });
           const sd = await sr.json().catch(() => ({}));
-          if (sr.ok && Array.isArray(sd.scores)) {
+          if (sr.ok && Array.isArray(sd.scores) && typeof sd.scores[0] === "number") {
+            confirmed = true;
             if (sd.scores[0] < cands[i].score)
               setNotice(`Solo confirm caught a batch-inflated candidate: ${cands[i].score} -> ${sd.scores[0]} (${sd.why || "re-gated alone"}).`);
             cands[i].score = Math.min(cands[i].score, sd.scores[0]);
             cands[i].flags = Object.fromEntries(FLAG_KEYS.map((k) => [k, !!(cands[i].flags?.[k] || sd[k]?.[0])]));
           }
         } catch {}
+        if (!confirmed) {
+          cands[i].score = Math.min(cands[i].score, REFERENCE_GATE.minScore - 1);
+          setNotice("Solo confirm unavailable: passing candidate capped under the floor, video quota protected. Click a candidate to override.");
+        }
       }
     }
     const picked = applyPick ? candidatePickRef.current[idx] : null;
@@ -1375,8 +1393,19 @@ User idea: ${text}`;
             setNotice(`Plate zoom check failed a candidate (${pd.why || "plate or text on bumper"}), capped at 40, checking next.`);
             continue;
           }
-          break; // clean bumper (or vision unavailable): this candidate stands
-        } catch { break; }
+          if (!pr.ok || typeof pd.plate !== "boolean" || typeof pd.text !== "boolean") {
+            // Fail closed (Dec 27 23:55): zoom check used to treat vision
+            // unavailable as a clean bumper. Unchecked is not clean.
+            top.score = Math.min(top.score, REFERENCE_GATE.minScore - 1);
+            setNotice("Plate zoom check unavailable: candidate capped under the floor, video quota protected. Click a candidate to override.");
+            continue;
+          }
+          break; // clean bumper confirmed: this candidate stands
+        } catch {
+          top.score = Math.min(top.score, REFERENCE_GATE.minScore - 1);
+          setNotice("Plate zoom check unavailable: candidate capped under the floor, video quota protected. Click a candidate to override.");
+          continue;
+        }
       }
     }
     const best = (picked != null && cands[picked]) ? cands[picked]
