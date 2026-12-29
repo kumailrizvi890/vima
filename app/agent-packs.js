@@ -96,6 +96,7 @@ export const SEED_PACKS = [
       "Judge gates: near-static takes reroll once with stronger motion. Weak hook rerolls before anything else.",
       "Caption: hook line, invite line, hashtags. Export: 9:16 reels, 16:9 YouTube, 1:1 feed, AI label on, cover frame is the hook.",
       "Free brains and engines by default for every user. Pro only with their key or credits.",
+      "EDITOR CREW (reel DhfqWZ6BjiU): while video generates, five bots visibly finish the edit: Cutter removes dead air and filler, Captions burns word by word karaoke, Motion adds number and graphic overlays, Sound places effects on beats, Reference watches the reference and matches style. Free routes only: silencedetect, faster-whisper, canvas motion, Openverse sounds. Show labeled bars ticking done and before/after numbers, never a blank spinner.",
     ].join("\n"),
     checklist: ["Hook frame clear", "Original aspect", "AI label ON", "Caption and hashtags pasted", "Seed comment pinned", "Verify full screen"],
     hashtags: ["#reels", "#creator", "#madewithvima"],

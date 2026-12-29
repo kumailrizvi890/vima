@@ -400,3 +400,20 @@ export function combineJudge(pixel, vision) {
     score, fails: [...new Set(fails)], pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${[...new Set(fails)].join(", ")}` : (vision.why || pixel.verdict) };
 }
+
+// Editor stack (reel DhfqWZ6BjiU, Dec 29): five visible bots finish the
+// edit while video generates. Free routes only, hard $0: ElevenLabs in
+// the reel maps to Openverse + earshot here, never a billed key.
+export const EDITOR_STACK = [
+  { id: "cutter", label: "Cutter", job: "dead air and filler cut", free: "ffmpeg silencedetect + word gaps" },
+  { id: "captions", label: "Captions", job: "word by word karaoke captions", free: "faster-whisper word timestamps" },
+  { id: "motion", label: "Motion", job: "number and graphic overlays", free: "canvas code motion render" },
+  { id: "sound", label: "Sound", job: "sound effects on action beats", free: "Openverse + Real Sound + earshot verify" },
+  { id: "reference", label: "Reference", job: "watch reference, note style, match it", free: "frames + transcript style sheet" },
+];
+export const EDITOR_RULES = [
+  "Show the crew working: labeled bar per bot, tick when its pass lands, never a blank spinner.",
+  "Before and after numbers on screen: duration cut, judge score climb, takes rerolled.",
+  "Captions karaoke: current word accent, top center, only where speech or hook needs it; zero-text formats override.",
+  "One prompt in, finished edit out. Tool names are crew labels, never homework for the user.",
+];
