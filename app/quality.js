@@ -158,7 +158,44 @@ export function judgeFrames(frames, w, h) {
     bandN++;
   }
   const bandDarkFrac = Math.round((bandDark / Math.max(1, bandN)) * 1000) / 1000;
+  // Stills-fake gate (Dec 28 22:55): a panned still passed every pixel
+  // gate (synthetic Ken Burns on ref: motion 53, angle 53, wheel 34).
+  // A translated still aligns away: best integer shift (-5..5 at judge
+  // resolution) leaves residual/base diff ~0.001 measured, vs 0.58+
+  // worst step on real clips (driver, v2 legs, Porsche bar 0.85+).
+  // Zoom stills overlap real (0.6-0.95) and stay vision's job.
+  const gray = frames.map((f) => {
+    const g = new Float32Array(w * h);
+    for (let i = 0, p = 0; p < w * h; i += 4, p++)
+      g[p] = 0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2];
+    return g;
+  });
+  const alignRatio = (a, b) => {
+    let base = 0;
+    for (let p = 0; p < w * h; p++) base += Math.abs(a[p] - b[p]);
+    base /= w * h;
+    if (base < 2) return null; // near-static handled by motion gate
+    let best = base;
+    for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+      if (!dx && !dy) continue;
+      let s = 0, n = 0;
+      for (let y = Math.max(0, dy); y < h + Math.min(0, dy); y++)
+        for (let x = Math.max(0, dx); x < w + Math.min(0, dx); x++) {
+          s += Math.abs(a[y * w + x] - b[(y - dy) * w + (x - dx)]); n++;
+        }
+      if (n) best = Math.min(best, s / n);
+    }
+    return best / base;
+  };
+  const ratios = [];
+  for (let i = 1; i < gray.length; i++) {
+    const r = alignRatio(gray[i - 1], gray[i]);
+    if (r !== null) ratios.push(r);
+  }
+  const alignResidual = ratios.length
+    ? Math.round((ratios.reduce((s, r) => s + r, 0) / ratios.length) * 1000) / 1000 : null;
   const fails = [];
+  if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if (bandDarkFrac > 0.55) fails.push("silhouette blacks");
   if (meanLuma < 30) fails.push(`crushed blacks underexposed (mean luma ${meanLuma})`);
   if (blueExcess > 22) fails.push(`oversaturated blue (blue excess ${blueExcess})`);
@@ -168,8 +205,8 @@ export function judgeFrames(frames, w, h) {
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || blueExcess > 22 || bandDarkFrac > 0.55) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, bandDarkFrac, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || blueExcess > 22 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, bandDarkFrac, alignResidual, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -310,6 +347,7 @@ export function transitionMatch(a, b, w, h) {
 export function rerollFix(judge) {
   const fixes = {
     "near-static": "strong continuous forward motion from first frame, car clearly moving, background streaming past",
+    "stills fake": "real video motion, wheels turning, reflections and background changing with parallax, never a panned or zoomed still image",
     "angle or color drift": "hold exact rear three-quarter angle and exact car color every frame, no angle change",
     "wheel zone still": "wheels clearly turning with road speed, black wheels readable, tire rotation visible",
     "possible text or watermark": "completely clean frame, zero text zero watermark zero logo zero plate letters",

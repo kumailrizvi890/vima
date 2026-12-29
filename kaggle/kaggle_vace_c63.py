@@ -256,7 +256,9 @@ for name, driver, seed, prompt in LEGS:
         continue
     # v5 name: black v4 outputs already sit in /kaggle/working, reusing
     # the v4 name would checkpoint-skip the rerun and return black legs.
-    dst = f"{OUT}/c63-{name}-vace-v5.mp4"
+    # VIMA_TAG (Dec 28 22:55): a guidance/seed rerun in the same session
+    # must not checkpoint-skip on the previous take's filename either.
+    dst = f"{OUT}/c63-{name}-vace-{os.environ.get('VIMA_TAG', 'v5')}.mp4"
     if os.path.exists(dst):
         print(name, "checkpoint exists, skipping")
         continue
@@ -270,11 +272,16 @@ for name, driver, seed, prompt in LEGS:
     def mean_luma(frames):
         import numpy as np
         return float(np.mean([np.asarray(f, dtype=np.float32).mean() for f in frames]))
-    out = gen(seed, 6.0)
+    # VIMA_GUIDANCE (Dec 28 22:55): if v5 roundtrip is healthy but the
+    # leg is still black, fault is transformer/guidance; rerun at 5.0
+    # via env + VIMA_TAG=v6g5 instead of editing code mid-session.
+    guidance = float(os.environ.get("VIMA_GUIDANCE", "6.0"))
+    print(name, "guidance", guidance, "seed", seed, flush=True)
+    out = gen(seed, guidance)
     luma = mean_luma(out)
     print(name, "take1 mean luma", round(luma, 1), flush=True)
     if luma < 30:  # exposure gate: leg1 v1 was 18.5, crushed black, auto-reroll once
-        out2 = gen(seed + 777, 6.5)
+        out2 = gen(seed + 777, guidance + 0.5)
         luma2 = mean_luma(out2)
         print(name, "take2 mean luma", round(luma2, 1), flush=True)
         if luma2 > luma:
