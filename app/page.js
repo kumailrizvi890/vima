@@ -2308,6 +2308,21 @@ Return ONLY valid JSON, no markdown, no em dashes:
   ];
   const routerSuggestion = routeShot(prompt);
 
+  const crewBusy = busy || agentBusy || filmBusy;
+  const crewStage = !crewBusy ? (result ? "Judge" : "Understand")
+    : /understand|reading|planning|studying|treatment/i.test(crewBusy) ? "Understand"
+    : /cast|image|reference|gate/i.test(crewBusy) ? "Cast"
+    : /judg|reroll|score/i.test(crewBusy) ? "Judge"
+    : /stitch|edit|assemble|export/i.test(crewBusy) ? "Edit" : "Film";
+  const CREW = [
+    ["Director","Understand","reads your idea","◉"],["Caster","Cast","locks the frame","◎"],
+    ["Camera","Film","moves the shot","▣"],["Engine","Film","films the take","⬢"],
+    ["Judge","Judge","scores every take","✓"],["Editor","Edit","cuts on the beat","✂"],
+    ["Sound","Edit","lays the music","♪"]];
+  const crewIdx = ["Understand","Cast","Film","Judge","Edit"].indexOf(crewStage);
+  const crewPct = progress > 0 ? progress : result && !crewBusy ? 100 : crewBusy ? 18 + crewIdx * 18 : 8;
+  const crewMedia = result || library[0];
+
   return (
     <main className="app">
       {view === "landing" && (<>
@@ -3021,6 +3036,43 @@ Return ONLY valid JSON, no markdown, no em dashes:
           </section>
           )}
         </div>
+        {tab === "generate" && (
+        <section className={`creweditor ${crewBusy ? "working" : ""}`} aria-label="Vima bot crew editor">
+          <div className="crewmonitor">
+            <div className="crewmonhead"><span><i className="crewrec" /> PROGRAM</span><b>{crewBusy ? crewStage.toUpperCase() : result ? "TAKE READY" : "CREW READY"}</b><span>{aspect} · {duration}s</span></div>
+            <div className="crewscreen">
+              {crewMedia ? (crewMedia.type === "image" ? <img src={crewMedia.url} alt="Current take" /> : <video src={crewMedia.url} autoPlay muted loop playsInline />)
+                : refUrl ? <img src={refUrl} alt="Reference frame" /> : <img src="/hero/desert.jpg" alt="Preview" />}
+              <div className="crewscan" /><div className="crewcorner tl" /><div className="crewcorner tr" /><div className="crewcorner bl" /><div className="crewcorner br" />
+              <div className="crewcaption">{crewBusy || (result ? "Judge passed the take. Edit it, vary it, or reroll." : prompt.slice(0, 92))}</div>
+            </div>
+            <div className="crewtransport"><button onClick={genAction} disabled={!!busy}>{crewBusy ? "●" : "▶"}</button><span>{crewStage}</span><div className="crewmeter">{Array.from({length:28}).map((_,i)=><i key={i} style={{height:`${22+((i*37)%70)}%`,animationDelay:`${i*45}ms`}} />)}</div><b>{Math.round(crewPct)}%</b></div>
+          </div>
+          <div className="crewside">
+            <div className="crewhead"><div><p>YOUR BOT CREW</p><h3>Watch them make it</h3></div><span className={crewBusy ? "live" : ""}>{crewBusy ? "LIVE" : "READY"}</span></div>
+            <div className="crewgrid">
+              {CREW.map(([name, st, job, icon], i) => {
+                const stIdx = ["Understand","Cast","Film","Judge","Edit"].indexOf(st);
+                const state = crewBusy ? (stIdx < crewIdx ? "done" : stIdx === crewIdx ? "active" : "wait") : result ? "done" : i === 0 ? "active" : "wait";
+                return <div key={name} className={`crewbot ${state}`} style={{animationDelay:`${i*120}ms`}}>
+                  <div className="crewavatar"><span>{icon}</span><i /></div>
+                  <div><b>{name}</b><small>{state === "active" ? job : state === "done" ? "done" : "standing by"}</small></div>
+                  <em>{state === "done" ? "✓" : state === "active" ? "•••" : ""}</em>
+                </div>; })}
+            </div>
+            <div className="crewlog">
+              <p><span>Director</span>{crewBusy || "Give me one prompt. We handle the rest."}</p>
+              <p><span>Judge</span>{result?.judge?.motion != null ? `Motion ${result.judge.motion}/100. ${result.judge.verdict || "Take saved."}` : "Weak takes reroll themselves."}</p>
+            </div>
+          </div>
+          <div className="crewtimeline" aria-label="Editor timeline">
+            <div className="crewruler">{Array.from({length:13}).map((_,i)=><span key={i}>{i}s</span>)}</div>
+            <div className="crewtrack video"><b>V1</b>{["Hook","Cast","Film","Judge","Loop"].map((x,i)=><div key={x} className={i <= crewIdx ? "on" : ""} style={{flex:[2,2,4,2,2][i]}}>{x}</div>)}</div>
+            <div className="crewtrack audio"><b>A1</b><div className="wave">{Array.from({length:72}).map((_,i)=><i key={i} style={{height:`${18+((i*29)%76)}%`}} />)}</div></div>
+            <div className="crewtrack text"><b>T1</b><div className="on" style={{flex:3}}>hook frame 1</div><div style={{flex:5}}>{prompt.slice(0,44)}</div><div style={{flex:4}}>cta hold</div></div>
+            <div className={`crewplayhead ${crewBusy ? "run" : ""}`} style={{left:`calc(44px + (100% - 56px) * ${crewPct / 100})`}} />
+          </div>
+        </section>)}
         {(error || notice) && <div className="dashstatus">
           {error && <p className="derr">{error}</p>}
           {notice && <p className="dok">{notice}</p>}
