@@ -222,9 +222,47 @@ export function judgeFrames(frames, w, h) {
     }
     return Math.round((best / base) * 1000) / 1000;
   })();
+  // Affine still gate (Dec 29 05:55): pan+zoom Ken Burns evaded both
+  // shift-only and center-zoom alignment (first-last zoom 0.97).
+  // First-vs-last scale+shift search (coarse then refine, stride 2)
+  // measured: pan+zoom stills 0.19 (1.12x) / 0.10 (1.20x) vs leg
+  // drivers 0.83/0.47 and Porsche bar 0.88. Under 0.35 hard fails.
+  // Rotated stills evade (0.81) and stay vision's job.
+  const affineRatio = (() => {
+    const a = gray[0], b = gray[gray.length - 1];
+    let base = 0;
+    for (let p = 0; p < w * h; p++) base += Math.abs(a[p] - b[p]);
+    base /= w * h;
+    if (base < 2) return null;
+    const cx = (w - 1) / 2, cy = (h - 1) / 2;
+    let best = base, bs = 1, bdx = 0, bdy = 0;
+    const scan = (scales, shifts) => {
+      for (const s of scales) for (const [dx, dy] of shifts) {
+        let sum = 0, n = 0;
+        for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+          const sx = cx + (x - cx - dx) / s, sy = cy + (y - cy - dy) / s;
+          const x0 = Math.floor(sx), y0 = Math.floor(sy);
+          if (x0 < 0 || x0 >= w - 1 || y0 < 0 || y0 >= h - 1) continue;
+          const fx = sx - x0, fy = sy - y0, i = y0 * w + x0;
+          const v = b[i] * (1 - fx) * (1 - fy) + b[i + 1] * fx * (1 - fy)
+            + b[i + w] * (1 - fx) * fy + b[i + w + 1] * fx * fy;
+          sum += Math.abs(a[y * w + x] - v); n++;
+        }
+        if (n > w * h * 0.125 && sum / n < best) { best = sum / n; bs = s; bdx = dx; bdy = dy; }
+      }
+    };
+    const coarse = [];
+    for (let dx = -10; dx <= 10; dx += 2) for (let dy = -10; dy <= 10; dy += 2) coarse.push([dx, dy]);
+    scan(Array.from({ length: 19 }, (_, k) => 0.8 + 0.025 * k), coarse);
+    const fine = [];
+    for (let dx = bdx - 2; dx <= bdx + 2; dx++) for (let dy = bdy - 2; dy <= bdy + 2; dy++) fine.push([dx, dy]);
+    scan(Array.from({ length: 9 }, (_, k) => bs - 0.02 + 0.005 * k), fine);
+    return Math.round((best / base) * 1000) / 1000;
+  })();
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
+  if (affineRatio !== null && affineRatio < 0.35 && !fails.includes("stills fake")) fails.push("stills fake");
   if (bandDarkFrac > 0.55) fails.push("silhouette blacks");
   if (meanLuma < 30) fails.push(`crushed blacks underexposed (mean luma ${meanLuma})`);
   if (blueExcess > 22) fails.push(`oversaturated blue (blue excess ${blueExcess})`);
@@ -235,7 +273,7 @@ export function judgeFrames(frames, w, h) {
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
   const score = (meanLuma < 30 || blueExcess > 22 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, bandDarkFrac, alignResidual, zoomRatio, score, fails, pass: fails.length === 0,
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, bandDarkFrac, alignResidual, zoomRatio, affineRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
