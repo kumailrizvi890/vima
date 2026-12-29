@@ -41,7 +41,7 @@ def bot(d,x,y,name,job,icon,state,t):
     if state=='done': tx(d,(x+352,y+66+bob),'✓',F(40),GRN)
     if state=='active': tx(d,(x+352,y+66+bob),'•••',F(34),LIL)
 
-for fi in range(N):
+for fi in range(int(os.environ.get('START',0)),int(os.environ.get('END',N))):
     t=fi/FPS; beat=math.exp(-((t*2)%1)*6)
     if t<2: # hook on beat
         im=clip('porsche',t+1,W,H); im=ImageEnhance.Brightness(im).enhance(.55)
@@ -94,6 +94,7 @@ for fi in range(N):
         lt=t-11; im=clip('montage',lt,W,H); d=ImageDraw.Draw(im,'RGBA')
         if lt<.9: tx(d,(540,300),'possibilities',F(100))
         if (lt%1.125)<.16: d.rectangle([0,0,W,H],fill=PUR+(70,))
+        d.rectangle([0,1510,W,1780],fill=(5,4,12,235))
         tx(d,(90,1660),'film. reel. ad. ugc.',F(66),WH,'lm')
     elif t<17.5: # judge + timeline
         lt=t-15.5; im=bg(t); im=card(im,'c63',lt,[90,360,520,1130]); im=card(im,'porsche',lt+3,[560,360,990,1130])
