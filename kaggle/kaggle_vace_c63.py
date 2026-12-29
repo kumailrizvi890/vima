@@ -544,7 +544,8 @@ for name, driver, seed, prompt in LEGS:
         # Save a + c side by side files for color A/B judging.
         for _tag, _dec in (("decodeA-manualnorm", dec_a),
                            ("decodeC-raw", dec_c),
-                           ("decodeAlpha05", dec_alpha)):
+                           ("decodeAlpha05", dec_alpha),
+                           ("decodeD-restandardised", dec_d)):
             if _dec is None:
                 continue
             try:
@@ -556,6 +557,29 @@ for name, driver, seed, prompt in LEGS:
                 print(name, "saved", _tag, flush=True)
             except Exception as e:
                 print(name, _tag, "save failed:", repr(e), flush=True)
+        # v14 (Dec 29 11:55 cycle): v13 forced manual-norm A was the
+        # worst decode (judge late luma 8.8, collapse ratio 0.093)
+        # while raw/alpha held late 25.6/24.0 and D probed luma 90.6
+        # unsaved. Pick final by late/mean luma ratio among decodes
+        # with mean luma >= 25, never by max luma alone.
+        def _stats(_dec):
+            if _dec is None:
+                return None
+            _v = ((_dec.float().clamp(-1, 1) + 1) * 127.5)
+            _per = _v.mean(dim=(0, 1, 3, 4))
+            _mean = float(_per.mean())
+            _late = float(_per[-max(1, len(_per) // 4):].mean())
+            return _mean, _late, (_late / _mean if _mean > 0 else 0)
+        _cands = [(t, d, _stats(d)) for t, d in
+                  (("A", dec_a), ("C", dec_c), ("alpha", dec_alpha),
+                   ("D", dec_d)) if _stats(d) and _stats(d)[0] >= 25]
+        if _cands:
+            _cands.sort(key=lambda c: c[2][2], reverse=True)
+            print(name, "DECODE pick", _cands[0][0],
+                  "mean/late/ratio", [round(x, 3) for x in _cands[0][2]],
+                  "all", [(c[0], [round(x, 1) for x in c[2][:2]],
+                           round(c[2][2], 3)) for c in _cands], flush=True)
+            chosen = _cands[0][1]
         return pipe.video_processor.postprocess_video(
             chosen.cpu(), output_type="pil")[0]
     def mean_luma(frames):
