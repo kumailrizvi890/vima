@@ -914,6 +914,14 @@ body{padding-bottom:0}
 .vedfilm button.sel{border-color:#ffd166}.vedfilm button.dropped img{filter:grayscale(1) sepia(1) hue-rotate(-45deg) saturate(3)}
 .vedwave{display:flex;gap:3px;align-items:stretch;margin-top:5px}.vedwave>div{flex:1;display:flex;align-items:center;gap:1.5px;height:34px;background:#04140d;border-radius:4px;padding:3px 6px}
 .vedwave i{flex:1;background:#22c55e;border-radius:2px;min-height:2px}
+.vedmotionlane{position:relative;flex:1;display:flex;gap:2px;align-items:stretch;background:#0a0916;border:1px solid #1d1838;border-radius:4px;padding:3px;min-height:22px;overflow:hidden}
+.vedmotionlane i{border-radius:3px;background:#17142c;transition:background .5s}
+.vedmotion.titles .vedmotionlane i.on{background:repeating-linear-gradient(90deg,#c4b5fd 0 6px,#8b7bff 6px 12px)}
+.vedmotion.light .vedmotionlane i.on{background:repeating-linear-gradient(90deg,#fde68a 0 6px,#f59e0b 6px 12px)}
+.vedmotion.color .vedmotionlane i.on{background:repeating-linear-gradient(90deg,#67e8f9 0 6px,#2563eb 6px 12px)}
+.vedmotion.sound .vedmotionlane i.on{background:repeating-linear-gradient(90deg,#86efac 0 6px,#16a34a 6px 12px)}
+.vedmotiontag{position:absolute;right:6px;top:50%;transform:translateY(-50%);font:700 9px ui-monospace,monospace;letter-spacing:.1em;color:#8f89b8;background:#0a0916cc;padding:1px 5px;border-radius:99px}
+.vedmotiontag.active{color:#fff}.vedmotiontag.done{color:#38f2a6}
 .vedplayhead{position:absolute;top:6px;bottom:6px;width:2px;background:#fff;box-shadow:0 0 10px #fff;transition:left .6s;pointer-events:none}
 .vedsteps{display:flex;gap:6px;padding:10px 12px;background:#080a14;flex-wrap:wrap}
 .vedsteps button{flex:1;min-width:104px;background:#121022;color:#a9a3cc;border:1px solid #2b2450;border-radius:10px;padding:9px;cursor:pointer;font:inherit;font-size:13px}

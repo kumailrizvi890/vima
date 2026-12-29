@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
@@ -2389,6 +2389,21 @@ Return ONLY valid JSON, no markdown, no em dashes:
           <button key={b.id} className={`${i === edSel ? "sel" : ""} ${b.dropped ? "dropped" : ""}`} style={{flex: Math.max(.5, b.dur - b.trimIn - b.trimOut)}} onClick={() => setEdSel(i)}>
             <img src={library[i]?.type === "image" ? library[i].url : b.img} alt="" /><span>{b.label} {Math.max(.5, b.dur - b.trimIn - b.trimOut).toFixed(1)}s{b.approved ? " ✓" : ""}</span>
           </button>))}</div>
+        {MOTION_AGENTS.map((ag, ai) => {
+          const fill = Math.max(0, Math.min(100, crewPct * 1.25 - ai * 9));
+          const state = fill >= 100 ? "done" : crewBusy ? "active" : "wait";
+          return (
+            <div key={ag.id} className={`vedtrack vedmotion ${ag.id}`}>
+              <b>{ag.track}</b>
+              <div className="vedmotionlane" title={`${ag.label} agent: ${ag.job}`}>
+                {Array.from({length: 24}).map((_, i) => (
+                  <i key={i} className={i / 24 * 100 < fill ? "on" : ""} style={{flex: 1 + ((i * 7 + ai * 3) % 3)}} />
+                ))}
+                <span className={`vedmotiontag ${state}`}>{ag.label} agent{state === "done" ? " ✓" : state === "active" ? " ···" : ""}</span>
+              </div>
+            </div>
+          );
+        })}
         <div className="vedwave"><b>VOICE</b><div>{Array.from({length:110}).map((_, i) => <i key={i} style={{height:`${16 + ((i * 37) % 80)}%`}} />)}</div></div>
         <div className="vedplayhead" style={{left:`calc(52px + (100% - 64px) * ${crewPct / 100})`}} />
       </div>

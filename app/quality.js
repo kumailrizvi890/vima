@@ -417,3 +417,19 @@ export const EDITOR_RULES = [
   "Captions karaoke: current word accent, top center, only where speech or hook needs it; zero-text formats override.",
   "One prompt in, finished edit out. Tool names are crew labels, never homework for the user.",
 ];
+
+// Motion agents (reel Dhgr4EbtuzA, Dec 29): one key, titles/light/color/
+// sound each get their own agent, empty timeline in, finished film out.
+// Each agent owns one visible timeline track that fills while generating.
+export const MOTION_AGENTS = [
+  { id: "titles", label: "Titles", track: "T1", job: "giant word per scene, hook and CTA type", free: "canvas code motion overlays" },
+  { id: "light", label: "Light", track: "L1", job: "glow, light streaks, vignette, exposure", free: "canvas grade + judge exposure gate" },
+  { id: "color", label: "Color", track: "C1", job: "grade, scopes, blue and silhouette check", free: "judge blueExcess + silhouette gates" },
+  { id: "sound", label: "Sound", track: "A1", job: "beat cuts, waveform, effects on action", free: "Openverse + Real Sound + earshot verify" },
+];
+export const MOTION_RULES = [
+  "Empty timeline first: sparse tracks readable in one frame, then density fills in seconds, never a progress bar alone.",
+  "One agent one layer: titles, light, color and sound tracks fill at their own pace while the preview flashes the finished film.",
+  "Editor disappears at the end: finished film full screen, logo hold, no export dialog.",
+  "Launch slogan assembles one giant word per real clip. Real clips only, never stills fake.",
+];
