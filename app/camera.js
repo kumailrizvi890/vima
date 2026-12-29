@@ -31,6 +31,11 @@ export const CAMERA_PROMPTS = {
   "cosmic-pullback": "continuous pull-back from close-up through the environment into space, subject shrinks to a point of light, planet revealed rotating with city lights spreading across the night side, ends holding on the planet",
   "cta-hold": "very slow push-in to a tight close-up then hold completely still for the final seconds, subject centered, background bokeh lights, clean negative space at lower left for text",
   "rule-reveal": "pull-back reveal timed to a spoken rule: start tight on the speaker, widen as each clause lands, environment element visibly reacts on the final word",
+  // Kill showcase grammar DhRcYJPA7q1 Descension (Dec 28): locked wide
+  // spotlight stage, animation does all work, POV replay is only move.
+  "kill-stage": "locked-off wide static camera, dark void studio, single circular spotlight pool on floor, full bodies in frame, monster already in contact with victim frame one, grab lift tear throw, remains flung out of the light, ends monster alone idle breathing in spotlight hold, no camera movement at all",
+  "victim-pov": "first-person victim point of view, monster torso fills frame, head lunges down toward camera, mouth and teeth fill the whole screen, victim arm blocks foreground, violent shake, cut to black as eaten",
+  "idle-hold": "locked static wide, subject alone in spotlight after action, slow breathing sway, empty black around, hold two full seconds, dread through stillness",
 };
 
 export function cameraPrompt(preset) {

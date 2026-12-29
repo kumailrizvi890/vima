@@ -205,6 +205,29 @@ export const CAR_FORMATS = {
 };
 export function carFormat(id) { return CAR_FORMATS[id] || CAR_FORMATS["model-to-real"]; }
 
+// Kill showcase formats, DhRcYJPA7q1 Descension (Dec 28). Level = rigged
+// animation grammar + hand foley, plain dummy victim, detailed monster.
+export const KILL_FORMATS = {
+  "kill-stage": {
+    label: "Monster kill showcase",
+    gate: "detailed wet spiked monster, plain blocky dummy victim, dark void, circular spotlight pool, full bodies, no text except segment label",
+    judge: "contact frame one no approach, grab then lift overhead limbs flailing, tear with parts separating as blocks, throw remains out of spotlight, monster alone idle hold, locked static wide camera, foley tear crunch beats on grab tear throw, no music",
+    video: (monster) => `${monster} in dark void studio single spotlight pool, locked wide static camera full bodies, already gripping a plain blocky dummy victim frame one, lifts victim overhead limbs flailing, violent shake tears body apart parts separating, flings remains out of the light, stands alone breathing idle hold, hand foley roar tear crunch, no music, no text`,
+  },
+  "kill-pov": {
+    label: "Victim POV kill",
+    gate: "monster face teeth close, first person, dark void, victim arm foreground",
+    judge: "POV scale explosion, head lunge, mouth teeth fill screen, shake, cut black, roar peak on lunge",
+    video: (monster) => `first person victim view, ${monster} torso fills frame in darkness, head lunges down mouth opening needle teeth fill whole screen, victim arm flails foreground, violent shake, cut to black, roar and tear foley, no music, no text`,
+  },
+};
+export const KILL_SEQUENCE = [
+  "Kill 1 single victim grab-lift-tear-throw 5s, idle hold.",
+  "Kill 1 POV same kill first-person, mouth fill, black.",
+  "Kill 2 two victims, lift-throw first, ground smash second, parts scatter.",
+  "Kill 3 helmet or head bite-off first, slower tear, head toss, final idle hold.",
+].join(" ");
+
 // Start-frame prompt rotation (Dec 27 19:55 cycle): one prompt x 4 seeds
 // repeats the same failure mode; rotating three measured phrasings gives
 // each round independent chances. B = shipped, G = 1:18 scale cue +
