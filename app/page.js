@@ -6,6 +6,7 @@ import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
 import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
+import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://hokefesiifihlrzhhkbp.supabase.co";
 const SB_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 const supabase = SB_ANON ? createClient(SB_URL, SB_ANON) : null;
@@ -29,6 +30,12 @@ const PRESETS = [
   ["aerial", "🦅", "Aerial Pullback", "drone reveal"],
   ["yoyo", "↩", "YoYo Zoom", "in-out pulse"],
   ["static", "▣", "Locked Off", "still, breathing"],
+  ["prop-pan", "💡", "Prop Pan", "pan to reacting prop"],
+  ["rack-focus", "◍", "Rack Focus", "focus shift to object"],
+  ["two-shot-push", "👥", "Two-Shot Push", "both stay framed"],
+  ["cosmic-pullback", "🌍", "Cosmic Pullback", "close-up to planet"],
+  ["cta-hold", "✦", "CTA Hold", "push in, hold for text"],
+  ["rule-reveal", "♟", "Rule Reveal", "widen on the rule"],
 ];
 const MODELS = [
   ["alibaba/happywan", "HappyWan, the reel's model", { "480p": 0.05, "720p": 0.1, "1080p": 0.2 }],
@@ -62,6 +69,12 @@ function transform(preset, rawT, intensity) {
     case "bullet": return { ...base, scale: 1.45, x: Math.sin(rawT * Math.PI) * 0.07 * k, rot: Math.sin(rawT * Math.PI) * 0.05 * k };
     case "aerial": return { ...base, scale: 1.9 - 0.75 * k * t, y: (-0.08 + 0.12 * t) * k };
     case "yoyo": return { ...base, scale: 1.2 + Math.sin(rawT * Math.PI * 2) * 0.28 * k };
+    case "prop-pan": return { ...base, scale: 1.35, x: (0.12 - 0.24 * t) * k };
+    case "rack-focus": return { ...base, scale: 1.25 + 0.15 * t, blur: Math.sin(t * Math.PI) * 2 };
+    case "two-shot-push": return { ...base, scale: 1.1 + 0.35 * k * t };
+    case "cosmic-pullback": return { ...base, scale: 1.9 - 0.85 * k * t * t, y: (-0.05 + 0.1 * t) * k };
+    case "cta-hold": return { ...base, scale: 1.15 + 0.3 * k * Math.min(1, t * 2) };
+    case "rule-reveal": return { ...base, scale: 1.65 - 0.45 * k * t };
     default: return { ...base, scale: 1.16 + Math.sin(rawT * Math.PI * 2) * 0.012 };
   }
 }
@@ -728,7 +741,7 @@ export default function Home() {
     }
     const shots = activeSpec?.shots?.length ? activeSpec.shots : [{ beat: prompt, video_prompt: prompt }];
     let fullPrompt = activeSpec?.video_prompt ||
-      `${prompt}. Camera movement: ${presetName.toLowerCase()}. Cinematic, smooth motion, high quality, no text, no captions, no watermark.`;
+      `${prompt}. Camera: ${cameraPrompt(preset)}. Real physical motion, environment reacts, no text, no captions, no watermark.`;
     if (emotion) fullPrompt += ` Emotion: ${emotion} at ${emotionLevel}% intensity, visible in face and body language.`;
     if (charName.trim()) fullPrompt += ` Lead character: ${charName.trim()}${charLock ? ", same identity and outfit throughout" : ""}.`;
     if (!voiceMute && voiceScript.trim()) fullPrompt += ` Spoken line in a ${voice.toLowerCase()} voice: "${voiceScript.trim()}".`;
@@ -827,7 +840,7 @@ export default function Home() {
     localStorage.setItem("mf-or-key", apiKey.trim());
     setBusy("Submitting to OpenRouter…"); setProgress(5);
     const presetName = PRESETS.find((p) => p[0] === preset)?.[2] || preset;
-    const fullPrompt = `${presetName} camera move. ${prompt}`;
+    const fullPrompt = `${prompt}. Camera: ${cameraPrompt(preset)}. No text, no watermark.`;
     try {
       const r = await fetch("/api/generate", {
         method: "POST",
@@ -865,7 +878,7 @@ export default function Home() {
 
   async function copyWanPrompt() {
     const presetName = PRESETS.find((p) => p[0] === preset)?.[2] || preset;
-    const text = `${presetName} camera move, ${duration} seconds, ${aspect}. ${prompt}`;
+    const text = `${prompt}. Camera: ${cameraPrompt(preset)}. ${duration} seconds, ${aspect}. No text, no watermark.`;
     try { await navigator.clipboard.writeText(text); setNotice("Directed prompt copied, paste it into the overflow/local studio with your photo."); if (mode === "flow") window.open("https://labs.google/fx/tools/flow", "_blank"); }
     catch { setNotice(text); }
     setError("");
@@ -1642,7 +1655,9 @@ User idea: ${text}`;
     "OPERATOR PLAYBOOK (always apply): Study the brief like a reference: subject, mood, platform, length, must-keep details. Never drop a user detail.",
     "Plan 3 to 5 shots with a hook in shot 1. One clear subject per shot. Real motion in every shot, never a still with zoom.",
     "Prompt craft: image_prompt is one detailed still first frame, no text. video_prompt is beat by beat physical motion, environment reacting, camera move named, ending state, no text, no watermark.",
-    "Camera language: dolly-in for intimacy, orbit for hero reveals, fpv for energy, aerial for scale, arc for product, handheld for UGC, static for loops.",
+    "Camera language: name the physical move, speed, what it reveals, where it ends. Never the empty film-look word. Dolly-in intimacy, pull-back rule reveal, prop-pan to a reacting object, rack-focus to glowing detail, arc to profile, two-shot push, cosmic pull-back for scale break, CTA hold with negative space lower left, handheld for UGC, static for loops.",
+    "Retention rule (lemon_carpet DhgljyToCUn): " + RETENTION_RULE,
+    "One-generation dialogue sequence: " + ONE_GENERATION_SEQUENCE,
     "Judge gates: motion, angle consistency, wheel-zone motion, text or watermark risk. Any fail rerolls that leg up to 2 times within quota, best take kept. Weak hook gets rerolled first.",
     "Reference gate: start frame must match the reference angle and details. Generate 3 candidates, score them, best wins, user can override.",
     "Shot legs: transitions are two legs, transition leg then drive leg, last frame of leg 1 is first frame of leg 2 for a match cut.",
