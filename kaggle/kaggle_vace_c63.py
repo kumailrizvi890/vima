@@ -212,9 +212,25 @@ if os.environ.get("VIMA_OFFLOAD") == "model":
 else:
     pipe.enable_sequential_cpu_offload()
 print("offload", os.environ.get("VIMA_OFFLOAD", "sequential"), flush=True)
-pipe.vae.enable_tiling()
-pipe.vae.enable_slicing()
-pipe.enable_attention_slicing()
+# v10 (Dec 29 02:55): v9 NO_CONTROL pure t2v AND v8 fp32 smoke both
+# still black luma 0.3, identical file. Conditioning and dtype are
+# ruled out; scheduler printed correct (UniPC flow_shift 3.0).
+# Untested gap: the VAE roundtrip preflight ran BEFORE tiling/slicing
+# were enabled and skipped latent normalisation on both sides, so
+# the pipeline decode path (z*std+mean, then tiled/sliced decode)
+# has never been verified. Print the normalisation config, allow
+# VIMA_NO_TILING=1 to disable tiling/slicing/attention-slicing, and
+# VIMA_DECODE_PROBE=1 (below) manually decodes the final latents.
+print("vae z_dim", getattr(pipe.vae.config, "z_dim", None),
+      "latents_mean", getattr(pipe.vae.config, "latents_mean", None),
+      "latents_std", getattr(pipe.vae.config, "latents_std", None),
+      flush=True)
+if os.environ.get("VIMA_NO_TILING") == "1":
+    print("tiling/slicing DISABLED via VIMA_NO_TILING", flush=True)
+else:
+    pipe.vae.enable_tiling()
+    pipe.vae.enable_slicing()
+    pipe.enable_attention_slicing()
 NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view, "
        "top-down view, orbit, gimbal glide, silver car, grey car, wing, spoiler, "
        "warped wheels, extra wheels, morphing body, static frame, "
@@ -357,7 +373,8 @@ for name, driver, seed, prompt in LEGS:
         _no_control = os.environ.get("VIMA_NO_CONTROL") == "1"
         if _no_control:
             print(name, "NO_CONTROL t2v smoke: video/mask/ref dropped", flush=True)
-        return pipe(prompt=prompt, negative_prompt=NEG,
+        _probe = os.environ.get("VIMA_DECODE_PROBE") == "1"
+        _res = pipe(prompt=prompt, negative_prompt=NEG,
                     video=None if _no_control else control,
                     mask=None if _no_control else mask,
                     reference_images=None if (_no_control or os.environ.get("VIMA_NO_REF") == "1") else [ref],
@@ -365,9 +382,67 @@ for name, driver, seed, prompt in LEGS:
                     num_inference_steps=int(os.environ.get(
                         "VIMA_STEPS", "10" if SMOKE else "30")),
                     guidance_scale=gs,
+                    output_type="latent" if _probe else "pil",
                     callback_on_step_end=_latent_cb,
                     callback_on_step_end_tensor_inputs=["latents"],
-                    generator=torch.Generator("cpu").manual_seed(sd), **kw).frames[0]
+                    generator=torch.Generator("cpu").manual_seed(sd), **kw)
+        if not _probe:
+            return _res.frames[0]
+        # v10 decode probe: ONE generation, three decodes of the same
+        # final latents. (a) manual z*std+mean = what the pipeline
+        # should do; (b) same with tiling/slicing disabled; (c) raw z
+        # with no normalisation. Visible (a/b) + black pipeline =
+        # pipeline decode bug in this diffusers build, and manual
+        # decode becomes the production path. All black = latents
+        # themselves carry no image, fault is upstream in sampling.
+        z = _res.frames
+        zf = z.detach().float()
+        print(name, "FINAL latent shape", tuple(z.shape),
+              "mean/std/min/max", round(float(zf.mean()), 3),
+              round(float(zf.std()), 3), round(float(zf.min()), 2),
+              round(float(zf.max()), 2), flush=True)
+        print(name, "FINAL latent per-channel mean",
+              [round(float(v), 2) for v in zf.mean(dim=(0, 2, 3, 4))],
+              flush=True)
+        print(name, "FINAL latent per-channel std",
+              [round(float(v), 2) for v in zf.std(dim=(0, 2, 3, 4))],
+              flush=True)
+        _mean = z.new_tensor(pipe.vae.config.latents_mean,
+                             dtype=torch.float32).view(1, -1, 1, 1, 1)
+        _std = z.new_tensor(pipe.vae.config.latents_std,
+                            dtype=torch.float32).view(1, -1, 1, 1, 1)
+        def _decode(tag, lat):
+            try:
+                pipe.vae.to("cuda")
+                with torch.no_grad():
+                    dec = pipe.vae.decode(
+                        lat.to("cuda", dtype=pipe.vae.dtype)).sample
+                luma = float(((dec.float().clamp(-1, 1) + 1) * 127.5).mean())
+                print(name, "DECODE PROBE", tag, "mean luma",
+                      round(luma, 1), flush=True)
+                return dec, luma
+            except Exception as e:
+                print(name, "DECODE PROBE", tag, "failed:", repr(e),
+                      flush=True)
+                return None, -1.0
+        dec_a, luma_a = _decode("a manual-norm tiling-as-is",
+                                zf.cpu() * _std.cpu() + _mean.cpu())
+        try:
+            pipe.vae.disable_tiling(); pipe.vae.disable_slicing()
+        except Exception as e:
+            print("disable tiling/slicing failed:", repr(e), flush=True)
+        dec_b, luma_b = _decode("b manual-norm no-tiling",
+                                zf.cpu() * _std.cpu() + _mean.cpu())
+        dec_c, luma_c = _decode("c raw-no-norm", zf.cpu())
+        best = max(((luma_a, dec_a), (luma_b, dec_b), (luma_c, dec_c)),
+                   key=lambda t: t[0])
+        print(name, "DECODE PROBE best luma", round(best[0], 1),
+              "a/b/c", round(luma_a, 1), round(luma_b, 1),
+              round(luma_c, 1), flush=True)
+        if best[1] is None:
+            raise RuntimeError("DECODE PROBE: all manual decodes failed")
+        return pipe.video_processor.postprocess_video(
+            best[1].cpu(), output_type="pil")[0]
     def mean_luma(frames):
         import numpy as np
         return float(np.mean([np.asarray(f, dtype=np.float32).mean() for f in frames]))
