@@ -188,6 +188,21 @@ elif _dtype_env != "fp16":
     sys.exit(f"VIMA_DTYPE must be fp16|fp32|bf16, got {_dtype_env!r}")
 print("dtypes transformer", pipe.transformer.dtype,
       "text_encoder", pipe.text_encoder.dtype, "vae", pipe.vae.dtype, flush=True)
+# v9 (Dec 29 01:55): scheduler was never set or printed. Official Wan
+# diffusers examples set UniPC flow_shift explicitly (3.0 for 480P,
+# 5.0 for 720P); if the repo default differs, sampling dynamics are
+# off-spec and invisible. Print the loaded config every run, and
+# VIMA_FLOW_SHIFT=<float> rebuilds the scheduler from its own config
+# with that shift (smoke-first A/B, default behaviour unchanged).
+print("scheduler", type(pipe.scheduler).__name__,
+      "flow_shift", getattr(pipe.scheduler.config, "flow_shift", None),
+      "prediction_type", getattr(pipe.scheduler.config, "prediction_type", None),
+      flush=True)
+if os.environ.get("VIMA_FLOW_SHIFT"):
+    from diffusers.schedulers.scheduling_unipc_multistep import UniPCMultistepScheduler
+    pipe.scheduler = UniPCMultistepScheduler.from_config(
+        pipe.scheduler.config, flow_shift=float(os.environ["VIMA_FLOW_SHIFT"]))
+    print("scheduler flow_shift set to", os.environ["VIMA_FLOW_SHIFT"], flush=True)
 # v6 (Dec 28 23:55): v5 run proved model_cpu_offload OOMs on T4 with the
 # fp32 VAE (96MiB requested, 94MiB free of 14.56GiB); the same leg only
 # completed under sequential offload. Sequential is the default now,
@@ -334,8 +349,18 @@ for name, driver, seed, prompt in LEGS:
         kw = {}
         if os.environ.get("VIMA_COND"):
             kw["conditioning_scale"] = float(os.environ["VIMA_COND"])
-        return pipe(prompt=prompt, negative_prompt=NEG, video=control, mask=mask,
-                    reference_images=None if os.environ.get("VIMA_NO_REF") == "1" else [ref],
+        # v9 isolation: VIMA_NO_CONTROL=1 drops video+mask+reference
+        # entirely (pure text-to-video smoke). Visible t2v + black
+        # VACE = conditioning path broken; black t2v too = base
+        # model/dtype/scheduler/version. One smoke run splits the
+        # suspect tree in half instead of guessing lever by lever.
+        _no_control = os.environ.get("VIMA_NO_CONTROL") == "1"
+        if _no_control:
+            print(name, "NO_CONTROL t2v smoke: video/mask/ref dropped", flush=True)
+        return pipe(prompt=prompt, negative_prompt=NEG,
+                    video=None if _no_control else control,
+                    mask=None if _no_control else mask,
+                    reference_images=None if (_no_control or os.environ.get("VIMA_NO_REF") == "1") else [ref],
                     height=H, width=W, num_frames=N,
                     num_inference_steps=int(os.environ.get(
                         "VIMA_STEPS", "10" if SMOKE else "30")),
