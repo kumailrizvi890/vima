@@ -549,6 +549,22 @@ export function rerollFix(judge) {
   return parts.length ? ` Fix: ${parts.join(", ")}.` : " Stronger motion, angle held, wheels turning, zero text.";
 }
 
+// Prompt lint (Dec 29 13:55): v13 leg1 prompt contradicted itself
+// (camera pulled back + margin vs car filling frame width) and stacked
+// night/dark words, so VACE drifted dark and cropped. Lint before any
+// quota burn: contradictory framing or dark stacking fails the prompt.
+export function promptLint(prompt) {
+  const p = String(prompt || "").toLowerCase(), fails = [];
+  const pulled = /pulled back|margin on (both|every)|whole car inside/.test(p);
+  const filling = /filling the (frame|lower)|fills the frame|frame width/.test(p);
+  if (pulled && filling) fails.push("contradictory framing");
+  const dark = (p.match(/\bnight\b|\bdark\b|\bblack\b/g) || []).length;
+  if (dark >= 5) fails.push(`dark word stacking ${dark}`);
+  if (/model|diecast/.test(p) && !/windowsill|window sill|sill/.test(p))
+    fails.push("diecast hook missing windowsill");
+  return { pass: fails.length === 0, fails, darkWords: dark };
+}
+
 // Merge pixel judge with vision judge (Gemini frames vs reference spec).
 // Vision is the realism authority; pixel gates stay hard fails.
 // Hard vision fails by dimension, shared by pixel+vision and vision-only.

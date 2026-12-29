@@ -259,12 +259,17 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        "washed out, pale roof, saturated red floor, red road, orange sky")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 4051,
-     "photoreal matte black debadged luxury sports sedan concept car at blue hour, bright blue-hour city glow, clearly lit body panels, deep blue-grey sky, smooth blank unmarked trunk panel and clean rear bumper on a wet "
-     "city street at night, whole car centered inside the frame with clear margin on both sides, camera pulled back, bright ambient city light on body panels, car large and close "
-     "filling the frame width, only a small strip of wet road below, bright city glow and lit windows behind, "
-     "rear three-quarter from behind-left, both segmented deep red taillights glowing, black "
-     "wheels, streetlights, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
-     "and black wheels, imperfect handheld phone video, slight shake"),
+     # v15 (Dec 29 13:55): v13 prompt contradicted itself (pulled back
+     # + margin vs filling frame width), stacked night words, and never
+     # named the diecast windowsill hook the driver opens on, so VACE
+     # erased the illusion and drifted dark/crop. One framing rule,
+     # blue hour once, hook named, facades textured not slabs.
+     "photoreal vertical phone video, a diecast scale model matte black luxury sports sedan on a rainy "
+     "windowsill seamlessly growing into the real full-size car on a wet city street at blue hour, "
+     "rear three-quarter from behind-left held throughout, whole car inside the frame with clear margin "
+     "on both sides, both segmented deep red taillights glowing, gloss black wheels, smooth blank "
+     "unmarked trunk and clean rear bumper, clearly lit body panels under bright city glow, detailed "
+     "apartment facades with varied lit windows behind, wet reflections, imperfect handheld shake"),
     ("leg2", "leg2-driver.mp4", 3043,
      "photoreal matte black debadged luxury sports sedan concept car, smooth blank unmarked trunk panel and clean rear bumper, whole car inside the frame with margin on both sides, driving through a lit wet tunnel "
      "at night, rear three-quarter from behind-left tracking, both segmented deep red "
