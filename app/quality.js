@@ -288,8 +288,8 @@ export function judgeFrames(frames, w, h) {
   // scale+shift+rotation search (coarse stride 3, staged refine
   // stride 2) measured: pan+zoom stills 0.19/0.10, rotated still
   // under 0.35, vs leg drivers 0.83/0.47 and Porsche bar 0.88.
-  // Under 0.35 hard fails. Perspective-warped stills stay vision's job.
-  const affineRatio = (() => {
+  // Under 0.35 hard fails. Perspective stills: warp gate below.
+  const affineFit = (() => {
     const a = gray[0], b = gray[gray.length - 1];
     let base = 0;
     for (let p = 0; p < w * h; p++) base += Math.abs(a[p] - b[p]);
@@ -328,12 +328,47 @@ export function judgeFrames(frames, w, h) {
     const fine = [];
     for (let dx = bdx - 3; dx <= bdx + 3; dx++) for (let dy = bdy - 3; dy <= bdy + 3; dy++) fine.push([dx, dy]);
     scan(Array.from({ length: 5 }, (_, k) => bs - 0.01 + 0.005 * k), fine, [bth], 2);
-    return Math.round((best / base) * 1000) / 1000;
+    return { ratio: Math.round((best / base) * 1000) / 1000, bs, bdx, bdy, bth, base };
+  })();
+  const affineRatio = affineFit ? affineFit.ratio : null;
+  // Warp-still gate (Dec 29 11:55): keystone/perspective stills evaded
+  // similarity alignment, and a global homography search at 64px judge
+  // resolution could not separate them (resampling blur, keystone 0.78
+  // vs real 0.60-0.83). Block-shift field does: median per-block
+  // best-shift residual/base, synthetic keystone still 0.376 vs real
+  // clips leg1 0.539 leg2 0.449 Porsche 0.611 v12 0.865. Under 0.40
+  // hard fails. Half-strength keystone (0.598) still evades: vision.
+  const warpRatio = (() => {
+    if (!affineFit) return null;
+    const a = gray[0], b = gray[gray.length - 1];
+    const ratios = [];
+    for (let by = 0; by < 8; by++) for (let bx = 0; bx < 8; bx++) {
+      let base = 0;
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+        const i = (by * 8 + y) * w + bx * 8 + x; base += Math.abs(a[i] - b[i]);
+      }
+      base /= 64; if (base < 3) continue;
+      let best = base;
+      for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
+        let s = 0, n = 0;
+        for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+          const X = bx * 8 + x + dx, Y = by * 8 + y + dy;
+          if (X < 0 || X >= w || Y < 0 || Y >= h) continue;
+          s += Math.abs(a[(by * 8 + y) * w + bx * 8 + x] - b[Y * w + X]); n++;
+        }
+        if (n > 40) best = Math.min(best, s / n);
+      }
+      ratios.push(best / base);
+    }
+    if (ratios.length < 16) return null;
+    ratios.sort((x, y) => x - y);
+    return Math.round(ratios[Math.floor(ratios.length / 2)] * 1000) / 1000;
   })();
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
   if (affineRatio !== null && affineRatio < 0.35 && !fails.includes("stills fake")) fails.push("stills fake");
+  if (warpRatio !== null && warpRatio < 0.40 && !fails.includes("stills fake")) fails.push("stills fake");
   if (bandDarkFrac > 0.55) fails.push("silhouette blacks");
   if (meanLuma < 30) fails.push(`crushed blacks underexposed (mean luma ${meanLuma})`);
   if (collapseRatio < 0.55 && lateLuma < 45) fails.push(`exposure collapse (late luma ${lateLuma}, ratio ${collapseRatio})`);
@@ -349,7 +384,7 @@ export function judgeFrames(frames, w, h) {
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
   const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, bandDarkFrac, alignResidual, zoomRatio, affineRatio, score, fails, pass: fails.length === 0,
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
