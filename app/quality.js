@@ -173,6 +173,33 @@ export function judgeFrames(frames, w, h) {
   }
   const warmExcess = Math.round((warmSum / Math.max(1, warmN)) * 10) / 10;
   const roadRedExcess = Math.round((roadRedSum / Math.max(1, roadRedN)) * 10) / 10;
+  // Light-bar + edge-crop gates (Dec 29 08:55): v10full legs kept a
+  // full-width neon light bar (C63 has segmented taillights) and the
+  // car cropped at frame edge, both passing every gate. At judge res
+  // bright-red run width: leg1 0.39, leg2 0.72, Porsche bar 0. Over
+  // 0.35 hard-fails. Edge dark fraction (outer 2 cols, car band):
+  // legs mean ~0.25, Porsche 0.02. Over 0.18 hard-fails (whole car
+  // with margin rule); tunnel pillars alone rarely fill the band.
+  let barRunFrac = 0, edgeDarkL = 0, edgeDarkR = 0, edgeN = 0;
+  for (const f of frames) {
+    for (let y = Math.floor(h * 0.2); y < Math.floor(h * 0.75); y++) {
+      let run = 0;
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        run = (f[i] > 60 && f[i] - f[i + 1] > 25 && f[i] - f[i + 2] > 25) ? run + 1 : 0;
+        if (run / w > barRunFrac) barRunFrac = run / w;
+      }
+    }
+    for (let y = y0; y < y1; y++) for (const x of [0, 1, w - 2, w - 1]) {
+      const i = (y * w + x) * 4;
+      if (0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2] < 30) {
+        if (x < 2) edgeDarkL++; else edgeDarkR++;
+      }
+      edgeN++;
+    }
+  }
+  barRunFrac = Math.round(barRunFrac * 1000) / 1000;
+  const edgeDarkFrac = Math.round(Math.max(edgeDarkL, edgeDarkR) / Math.max(1, edgeN / 2) * 1000) / 1000;
   // Stills-fake gate (Dec 28 22:55): a panned still passed every pixel
   // gate (synthetic Ken Burns on ref: motion 53, angle 53, wheel 34).
   // A translated still aligns away: best integer shift (-5..5 at judge
@@ -294,14 +321,16 @@ export function judgeFrames(frames, w, h) {
   if (blueExcess > 22) fails.push(`oversaturated blue (blue excess ${blueExcess})`);
   if (warmExcess > 14) fails.push(`warm color shift (warm excess ${warmExcess})`);
   if (roadRedExcess > 18) fails.push(`saturated red road (road red excess ${roadRedExcess})`);
+  if (barRunFrac > 0.35) fails.push(`full-width light bar (bar run ${barRunFrac})`);
+  if (edgeDarkFrac > 0.18) fails.push(`car cropped at frame edge (edge dark ${edgeDarkFrac})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, warmExcess, roadRedExcess, bandDarkFrac, alignResidual, zoomRatio, affineRatio, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, bandDarkFrac, alignResidual, zoomRatio, affineRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -458,6 +487,8 @@ export function rerollFix(judge) {
     "oversaturated blue": "neutral dusk color, warm streetlight mixed with cool night, never saturated blue wash",
     "warm color shift": "matte black car at night, deep blue-grey night sky, neutral color balance, never beige sky never burgundy paint never daytime",
     "saturated red road": "dark grey wet asphalt, only a faint red reflection under the taillights, neutral tunnel light",
+    "full-width light bar": "two separate segmented red taillights with dark trunk panel between them, never a continuous light bar across the rear",
+    "car cropped at frame edge": "whole car inside the frame with clear margin on every side, both taillights and nose visible, camera pulled back",
   };
   const parts = (judge?.fails || []).map((f) => fixes[f] || fixes[Object.keys(fixes).find((k) => f.startsWith(k))]).filter(Boolean);
   return parts.length ? ` Fix: ${parts.join(", ")}.` : " Stronger motion, angle held, wheels turning, zero text.";
