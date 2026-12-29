@@ -222,12 +222,13 @@ export function judgeFrames(frames, w, h) {
     }
     return Math.round((best / base) * 1000) / 1000;
   })();
-  // Affine still gate (Dec 29 05:55): pan+zoom Ken Burns evaded both
-  // shift-only and center-zoom alignment (first-last zoom 0.97).
-  // First-vs-last scale+shift search (coarse then refine, stride 2)
-  // measured: pan+zoom stills 0.19 (1.12x) / 0.10 (1.20x) vs leg
-  // drivers 0.83/0.47 and Porsche bar 0.88. Under 0.35 hard fails.
-  // Rotated stills evade (0.81) and stay vision's job.
+  // Similarity still gate (Dec 29 05:55 affine, 06:55 rotation added):
+  // pan+zoom Ken Burns evaded shift-only and center-zoom alignment,
+  // rotated stills evaded scale+shift (0.81). First-vs-last
+  // scale+shift+rotation search (coarse stride 3, staged refine
+  // stride 2) measured: pan+zoom stills 0.19/0.10, rotated still
+  // under 0.35, vs leg drivers 0.83/0.47 and Porsche bar 0.88.
+  // Under 0.35 hard fails. Perspective-warped stills stay vision's job.
   const affineRatio = (() => {
     const a = gray[0], b = gray[gray.length - 1];
     let base = 0;
@@ -235,28 +236,38 @@ export function judgeFrames(frames, w, h) {
     base /= w * h;
     if (base < 2) return null;
     const cx = (w - 1) / 2, cy = (h - 1) / 2;
-    let best = base, bs = 1, bdx = 0, bdy = 0;
-    const scan = (scales, shifts) => {
-      for (const s of scales) for (const [dx, dy] of shifts) {
-        let sum = 0, n = 0;
-        for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
-          const sx = cx + (x - cx - dx) / s, sy = cy + (y - cy - dy) / s;
-          const x0 = Math.floor(sx), y0 = Math.floor(sy);
-          if (x0 < 0 || x0 >= w - 1 || y0 < 0 || y0 >= h - 1) continue;
-          const fx = sx - x0, fy = sy - y0, i = y0 * w + x0;
-          const v = b[i] * (1 - fx) * (1 - fy) + b[i + 1] * fx * (1 - fy)
-            + b[i + w] * (1 - fx) * fy + b[i + w + 1] * fx * fy;
-          sum += Math.abs(a[y * w + x] - v); n++;
+    let best = base, bs = 1, bdx = 0, bdy = 0, bth = 0;
+    const scan = (scales, shifts, angles, stride) => {
+      for (const deg of angles) {
+        const th = deg * Math.PI / 180, cos = Math.cos(th), sin = Math.sin(th);
+        for (const s of scales) for (const [dx, dy] of shifts) {
+          let sum = 0, n = 0;
+          for (let y = 0; y < h; y += stride) for (let x = 0; x < w; x += stride) {
+            const u = (x - cx - dx) / s, v = (y - cy - dy) / s;
+            const sx = cx + u * cos + v * sin, sy = cy - u * sin + v * cos;
+            const x0 = Math.floor(sx), y0 = Math.floor(sy);
+            if (x0 < 0 || x0 >= w - 1 || y0 < 0 || y0 >= h - 1) continue;
+            const fx = sx - x0, fy = sy - y0, i = y0 * w + x0;
+            const val = b[i] * (1 - fx) * (1 - fy) + b[i + 1] * fx * (1 - fy)
+              + b[i + w] * (1 - fx) * fy + b[i + w + 1] * fx * fy;
+            sum += Math.abs(a[y * w + x] - val); n++;
+          }
+          if (n > w * h * 0.5 / (stride * stride) && sum / n < best) {
+            best = sum / n; bs = s; bdx = dx; bdy = dy; bth = deg;
+          }
         }
-        if (n > w * h * 0.125 && sum / n < best) { best = sum / n; bs = s; bdx = dx; bdy = dy; }
       }
     };
     const coarse = [];
-    for (let dx = -10; dx <= 10; dx += 2) for (let dy = -10; dy <= 10; dy += 2) coarse.push([dx, dy]);
-    scan(Array.from({ length: 19 }, (_, k) => 0.8 + 0.025 * k), coarse);
+    for (let dx = -8; dx <= 8; dx += 4) for (let dy = -8; dy <= 8; dy += 4) coarse.push([dx, dy]);
+    scan(Array.from({ length: 10 }, (_, k) => 0.8 + 0.05 * k), coarse,
+      [-8, -6, -4, -2, 0, 2, 4, 6, 8], 3);
+    // Staged refine: angle+scale at best shift, then shift+scale at best angle.
+    scan(Array.from({ length: 9 }, (_, k) => bs - 0.04 + 0.01 * k), [[bdx, bdy]],
+      Array.from({ length: 9 }, (_, k) => bth - 2 + 0.5 * k), 2);
     const fine = [];
-    for (let dx = bdx - 2; dx <= bdx + 2; dx++) for (let dy = bdy - 2; dy <= bdy + 2; dy++) fine.push([dx, dy]);
-    scan(Array.from({ length: 9 }, (_, k) => bs - 0.02 + 0.005 * k), fine);
+    for (let dx = bdx - 3; dx <= bdx + 3; dx++) for (let dy = bdy - 3; dy <= bdy + 3; dy++) fine.push([dx, dy]);
+    scan(Array.from({ length: 5 }, (_, k) => bs - 0.01 + 0.005 * k), fine, [bth], 2);
     return Math.round((best / base) * 1000) / 1000;
   })();
   const fails = [];
