@@ -45,7 +45,15 @@ import imageio.v3 as iio
 assert torch.cuda.is_available(), "Enable Kaggle GPU T4 accelerator first"
 print("GPU:", torch.cuda.get_device_name(0))
 
-W, H, N, FPS = 480, 832, 49, 16
+# v8 (Dec 29 00:55): v6g5 guidance 5.0 still pure black luma 0.3, so
+# guidance regression hypothesis is dead. Remaining suspects: fp16
+# transformer overflow (NaN latents, v7 diagnostics test this), diffusers
+# version drift (pip install is unpinned, versions now printed), or
+# conditioning. VIMA_SMOKE=1 = 9 frames, 320x576, 10 steps, one take:
+# a dtype/conditioning combo costs minutes, not a 77min two-take leg.
+SMOKE = os.environ.get("VIMA_SMOKE") == "1"
+W, H, N, FPS = (320, 576, 9, 16) if SMOKE else (480, 832, 49, 16)
+print("SMOKE", SMOKE, "WxHxN", W, H, N, flush=True)
 OUT = "/kaggle/working" if os.path.isdir("/kaggle/working") else "."
 
 def find(name):
@@ -155,7 +163,31 @@ except Exception as e:  # preflight must not kill a good run on shape/API drift
     except Exception:
         pass
 
+import diffusers, transformers
+print("versions torch", torch.__version__, "diffusers", diffusers.__version__,
+      "transformers", transformers.__version__, flush=True)
 pipe = WanVACEPipeline.from_pretrained(MODEL, vae=vae, torch_dtype=torch.float16)
+# v8 dtype lever: VIMA_DTYPE=fp32 casts ONLY the transformer (1.3B,
+# 5.2GB, sequential offload) to fp32, killing fp16 overflow range while
+# text encoder stays fp16; prompt embeds are cast to match. bf16 casts
+# transformer+text encoder (same memory, fp32 exponent range, T4
+# emulates bf16 so expect slow). Default fp16 = previous behaviour.
+_dtype_env = os.environ.get("VIMA_DTYPE", "fp16")
+if _dtype_env == "fp32":
+    pipe.transformer.to(torch.float32)
+    _orig_encode = pipe.encode_prompt
+    def _encode_fp32(*a, **k):
+        pe, npe = _orig_encode(*a, **k)
+        return (pe.to(torch.float32) if pe is not None else None,
+                npe.to(torch.float32) if npe is not None else None)
+    pipe.encode_prompt = _encode_fp32
+elif _dtype_env == "bf16":
+    pipe.transformer.to(torch.bfloat16)
+    pipe.text_encoder.to(torch.bfloat16)
+elif _dtype_env != "fp16":
+    sys.exit(f"VIMA_DTYPE must be fp16|fp32|bf16, got {_dtype_env!r}")
+print("dtypes transformer", pipe.transformer.dtype,
+      "text_encoder", pipe.text_encoder.dtype, "vae", pipe.vae.dtype, flush=True)
 # v6 (Dec 28 23:55): v5 run proved model_cpu_offload OOMs on T4 with the
 # fp32 VAE (96MiB requested, 94MiB free of 14.56GiB); the same leg only
 # completed under sequential offload. Sequential is the default now,
@@ -295,13 +327,22 @@ for name, driver, seed, prompt in LEGS:
                     "next lever is dtype, not guidance/ref")
         return kwargs
     def gen(sd, gs):
+        # v8 diagnostic toggles, smoke-first: VIMA_NO_REF=1 drops the
+        # reference image, VIMA_COND=<float> sets conditioning_scale.
+        # If latents are healthy but decode is black, these isolate
+        # conditioning vs dtype in one smoke run each.
+        kw = {}
+        if os.environ.get("VIMA_COND"):
+            kw["conditioning_scale"] = float(os.environ["VIMA_COND"])
         return pipe(prompt=prompt, negative_prompt=NEG, video=control, mask=mask,
-                    reference_images=[ref], height=H, width=W, num_frames=N,
-                    num_inference_steps=int(os.environ.get("VIMA_STEPS", "30")),
+                    reference_images=None if os.environ.get("VIMA_NO_REF") == "1" else [ref],
+                    height=H, width=W, num_frames=N,
+                    num_inference_steps=int(os.environ.get(
+                        "VIMA_STEPS", "10" if SMOKE else "30")),
                     guidance_scale=gs,
                     callback_on_step_end=_latent_cb,
                     callback_on_step_end_tensor_inputs=["latents"],
-                    generator=torch.Generator("cpu").manual_seed(sd)).frames[0]
+                    generator=torch.Generator("cpu").manual_seed(sd), **kw).frames[0]
     def mean_luma(frames):
         import numpy as np
         return float(np.mean([np.asarray(f, dtype=np.float32).mean() for f in frames]))
@@ -316,7 +357,7 @@ for name, driver, seed, prompt in LEGS:
     out = gen(seed, guidance)
     luma = mean_luma(out)
     print(name, "take1 mean luma", round(luma, 1), flush=True)
-    if luma < 30:  # exposure gate: leg1 v1 was 18.5, crushed black, auto-reroll once
+    if luma < 30 and not SMOKE:  # exposure gate reroll; smoke is one take only
         out2 = gen(seed + 777, guidance + 0.5)
         luma2 = mean_luma(out2)
         print(name, "take2 mean luma", round(luma2, 1), flush=True)
