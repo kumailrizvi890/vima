@@ -146,7 +146,20 @@ export function judgeFrames(frames, w, h) {
     blueSum += Math.max(0, f[i + 2] - Math.max(f[i], f[i + 1])); blueN++;
   }
   const blueExcess = Math.round((blueSum / Math.max(1, blueN)) * 10) / 10;
+  // Silhouette gate (Dec 28 21:55): mean luma alone passes a bright tunnel
+  // with a pure-black car (v2 leg2 silhouette, wheels lost). Car band
+  // (y 30-75%) dark fraction: ref 0.289, Porsche bar 0.018, failed legs
+  // 0.885+. Over 0.55 hard-fails even when mean luma passes.
+  let bandDark = 0, bandN = 0;
+  const y0 = Math.floor(h * 0.3), y1 = Math.floor(h * 0.75);
+  for (const f of frames) for (let y = y0; y < y1; y++) for (let x = 0; x < w; x += 2) {
+    const i = (y * w + x) * 4;
+    if (0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2] < 18) bandDark++;
+    bandN++;
+  }
+  const bandDarkFrac = Math.round((bandDark / Math.max(1, bandN)) * 1000) / 1000;
   const fails = [];
+  if (bandDarkFrac > 0.55) fails.push("silhouette blacks");
   if (meanLuma < 30) fails.push(`crushed blacks underexposed (mean luma ${meanLuma})`);
   if (blueExcess > 22) fails.push(`oversaturated blue (blue excess ${blueExcess})`);
   if (motion < 18) fails.push("near-static");
@@ -155,8 +168,8 @@ export function judgeFrames(frames, w, h) {
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || blueExcess > 22) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || blueExcess > 22 || bandDarkFrac > 0.55) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, bandDarkFrac, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -307,8 +320,11 @@ export function rerollFix(judge) {
     "loop break": "end framed exactly like opening frame for seamless loop",
     "transition break": "start exactly on the previous frame framing, same angle same color same position, seamless match cut",
     "flicker": "stable exposure, consistent lighting, no flicker no pulsing",
+    "silhouette blacks": "car body readable with rim light and panel reflections, wheels and arches visible, never pure black silhouette",
+    "crushed blacks": "brighter readable night exposure, lit wet street, car panels and wheels clearly visible",
+    "oversaturated blue": "neutral dusk color, warm streetlight mixed with cool night, never saturated blue wash",
   };
-  const parts = (judge?.fails || []).map((f) => fixes[f]).filter(Boolean);
+  const parts = (judge?.fails || []).map((f) => fixes[f] || fixes[Object.keys(fixes).find((k) => f.startsWith(k))]).filter(Boolean);
   return parts.length ? ` Fix: ${parts.join(", ")}.` : " Stronger motion, angle held, wheels turning, zero text.";
 }
 
