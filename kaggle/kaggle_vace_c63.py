@@ -434,11 +434,31 @@ for name, driver, seed, prompt in LEGS:
         dec_b, luma_b = _decode("b manual-norm no-tiling",
                                 zf.cpu() * _std.cpu() + _mean.cpu())
         dec_c, luma_c = _decode("c raw-no-norm", zf.cpu())
-        best = max(((luma_a, dec_a), (luma_b, dec_b), (luma_c, dec_c)),
-                   key=lambda t: t[0])
+        # v11 (Dec 29 03:55): (d) rescue decode. If sampling drifted the
+        # latent scale/offset (finite latents, black decode, healthy VAE
+        # roundtrip), restandardising each channel to the VAE config
+        # mean/std reveals whether an image is in there at wrong scale.
+        # Visible (d) only = sampler/scheduler scale fault, and the
+        # measured-vs-config stats printed above size the correction.
+        _cm = zf.mean(dim=(0, 2, 3, 4), keepdim=True).cpu()
+        _cs = zf.std(dim=(0, 2, 3, 4), keepdim=True).cpu().clamp(min=1e-4)
+        dec_d, luma_d = _decode(
+            "d restandardised-to-config",
+            (zf.cpu() - _cm) / _cs * _std.cpu() + _mean.cpu())
+        # Save final latents: every later decode idea (new diffusers pin,
+        # dtype, tiling) retests in ~1 GPU-min instead of regenerating.
+        try:
+            import numpy as _np2
+            _lat_path = f"{OUT}/c63-{name}-latents-{os.environ.get('VIMA_TAG', 'v5')}.npy"
+            _np2.save(_lat_path, zf.cpu().numpy())
+            print(name, "FINAL latents saved", _lat_path, flush=True)
+        except Exception as e:
+            print(name, "latent save failed:", repr(e), flush=True)
+        best = max(((luma_a, dec_a), (luma_b, dec_b), (luma_c, dec_c),
+                    (luma_d, dec_d)), key=lambda t: t[0])
         print(name, "DECODE PROBE best luma", round(best[0], 1),
-              "a/b/c", round(luma_a, 1), round(luma_b, 1),
-              round(luma_c, 1), flush=True)
+              "a/b/c/d", round(luma_a, 1), round(luma_b, 1),
+              round(luma_c, 1), round(luma_d, 1), flush=True)
         if best[1] is None:
             raise RuntimeError("DECODE PROBE: all manual decodes failed")
         return pipe.video_processor.postprocess_video(
