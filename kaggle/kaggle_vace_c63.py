@@ -80,7 +80,12 @@ def load_driver(path, leg="leg1"):
     cx, cy = CROP.get(leg, (0.5, 0.54)); out=[]
     for i in idx:
         im=Image.fromarray(frames[i]).convert("RGB")
-        w,h=im.size; cw,ch=int(w*0.74),int(h*0.74)
+        w,h=im.size
+        # v12 (Dec 29 07:55): v10full output cropped car at both edges;
+        # 0.74 depth left no margin for VACE drift. 0.84 proof-sheeted
+        # (crop-proof.jpg): whole car end frames, still ~85% width.
+        _frac=float(os.environ.get("VIMA_CROP","0.84"))
+        cw,ch=int(w*_frac),int(h*_frac)
         x0=min(max(int(w*cx)-cw//2,0),w-cw); y0=min(max(int(h*cy)-ch//2,0),h-ch)
         out.append(im.crop((x0,y0,x0+cw,y0+ch)).resize((W,H)))
     return out
@@ -125,7 +130,14 @@ ref = Image.open(find("ref.jpg")).convert("RGB").resize((W, H))
 import numpy as _np
 print("ref raw mean luma", round(float(_np.asarray(ref, dtype=_np.float32).mean()), 1), flush=True)
 _a=_np.asarray(ref).astype(_np.float32)/255.0
-ref=Image.fromarray((_np.clip(_a**0.42*1.08,0,1)*255).astype("uint8"))  # v2 exposure lift, v1 mean luma 4/255
+# v12: old gamma 0.42x1.08 lifted ref to luma 126.6, washed f0 and
+# pushed leg1 beige/burgundy (v10full judge). Gamma 0.62 + adaptive
+# scale to target luma 78 (proof ref-lift-proof.jpg, scale 0.93 on
+# gated ref): car stays matte black, night sky stays night.
+_b=_a**0.62
+_scale=float(_np.clip((78.0/255.0)/max(float(_b.mean()),1e-6),0.6,1.3))
+print("ref lift gamma0.62 adaptive scale",round(_scale,3),"target luma 78",flush=True)
+ref=Image.fromarray((_np.clip(_b*_scale,0,1)*255).astype("uint8"))
 _ref_luma = float(_np.asarray(ref, dtype=_np.float32).mean())
 print("ref lifted mean luma", round(_ref_luma, 1), flush=True)
 if _ref_luma < 10:
@@ -238,20 +250,22 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        "too dark, badge, emblem, hanging slabs, window frame, empty foreground, "
        "blue license plate, white license plate, registration plate, number plate, "
        "plate recess, brand emblem, trunk lettering, saturated blue sky, window pole, "
-       "vast empty road, distant small car, black sky, crushed blacks")
+       "vast empty road, distant small car, black sky, crushed blacks, "
+       "beige sky, daytime, daylight, maroon car, burgundy car, red car body, "
+       "washed out, pale roof, saturated red floor, red road, orange sky")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 3042,
-     "bright well exposed neutral dusk photoreal matte black debadged luxury sports sedan concept car, smooth blank unmarked trunk panel and clean rear bumper on a wet "
-     "city street at dusk, car large and close "
+     "photoreal matte black debadged luxury sports sedan concept car at night, deep blue-grey night sky, smooth blank unmarked trunk panel and clean rear bumper on a wet "
+     "city street at night, whole car inside the frame with margin on both sides, car large and close "
      "filling the frame width, only a small strip of wet road below, bright city glow and lit windows behind, "
      "rear three-quarter from behind-left, both segmented deep red taillights glowing, black "
      "wheels, streetlights, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
      "and black wheels, imperfect handheld phone video, slight shake"),
     ("leg2", "leg2-driver.mp4", 3043,
-     "bright well exposed photoreal matte black debadged luxury sports sedan concept car, smooth blank unmarked trunk panel and clean rear bumper, driving through a brightly lit wet tunnel "
+     "photoreal matte black debadged luxury sports sedan concept car, smooth blank unmarked trunk panel and clean rear bumper, whole car inside the frame with margin on both sides, driving through a lit wet tunnel "
      "at night, rear three-quarter from behind-left tracking, both segmented deep red "
      "taillights glowing, black wheels turning with road speed, light strips "
-     "streaming past, streetlights, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
+     "streaming past, dark grey wet asphalt with only a faint red reflection under the taillights, neutral tunnel light, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
      "and black wheels, imperfect handheld phone video, slight shake"),
 ]
 
@@ -272,7 +286,7 @@ def plate_scrub(frames):
         neutral = ((np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)) < 28) & (r > 65) & (r < 190)
         m = blue | neutral
         band = np.zeros_like(m)
-        band[int(H*.45):int(H*.60), int(W*.30):] = True
+        band[int(H*.50):int(H*.63), int(W*.30):] = True  # v12: .45 band caught taillight bar (32-60 hits/53f v10full)
         m &= band
         seen = set(zip(*np.where(m))) if m.any() else set()
         mask = np.zeros((H, W), dtype=np.uint8); hits = 0; boxes = []
@@ -319,6 +333,13 @@ def grade_v4(frame):
     a = lum + (a - lum) * 0.82            # global desat
     blue_excess = np.clip(a[..., 2] - np.maximum(a[...,0], a[...,1]), 0, None)
     a[..., 2] -= blue_excess * 0.35       # pull pure-blue sky toward neutral dusk
+    # v12: v10full leg2 floor was saturated red full-width. Pull red
+    # excess toward luma only in lower 38% (road), taillights sit
+    # above that band and keep their red.
+    red_excess = np.clip(a[..., 0] - np.maximum(a[...,1], a[...,2]), 0, None)
+    road = np.zeros(a.shape[:2], dtype=np.float32)
+    road[int(a.shape[0]*0.62):, :] = 1.0
+    a[..., 0] -= red_excess * 0.45 * road
     return Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
 
 
@@ -373,7 +394,11 @@ for name, driver, seed, prompt in LEGS:
         _no_control = os.environ.get("VIMA_NO_CONTROL") == "1"
         if _no_control:
             print(name, "NO_CONTROL t2v smoke: video/mask/ref dropped", flush=True)
-        _probe = os.environ.get("VIMA_DECODE_PROBE") == "1"
+        # v12: manual-norm decode is production, not probe-only.
+        # Pipeline decode was black; max-luma pick chose raw-no-norm
+        # (c) and shifted color warm/red. Force (a), save (a)+(c)
+        # for color A/B. VIMA_PIPELINE_DECODE=1 reverts for A/B.
+        _probe = os.environ.get("VIMA_PIPELINE_DECODE") != "1"
         _res = pipe(prompt=prompt, negative_prompt=NEG,
                     video=None if _no_control else control,
                     mask=None if _no_control else mask,
@@ -454,15 +479,28 @@ for name, driver, seed, prompt in LEGS:
             print(name, "FINAL latents saved", _lat_path, flush=True)
         except Exception as e:
             print(name, "latent save failed:", repr(e), flush=True)
-        best = max(((luma_a, dec_a), (luma_b, dec_b), (luma_c, dec_c),
-                    (luma_d, dec_d)), key=lambda t: t[0])
-        print(name, "DECODE PROBE best luma", round(best[0], 1),
+        print(name, "DECODE forced manual-norm a (never max-luma)",
               "a/b/c/d", round(luma_a, 1), round(luma_b, 1),
               round(luma_c, 1), round(luma_d, 1), flush=True)
-        if best[1] is None:
-            raise RuntimeError("DECODE PROBE: all manual decodes failed")
+        chosen = dec_a if dec_a is not None else dec_b
+        if chosen is None:
+            raise RuntimeError("DECODE: manual-norm a and b both failed")
+        # Save a + c side by side files for color A/B judging.
+        for _tag, _dec in (("decodeA-manualnorm", dec_a),
+                           ("decodeC-raw", dec_c)):
+            if _dec is None:
+                continue
+            try:
+                _frames = pipe.video_processor.postprocess_video(
+                    _dec.cpu(), output_type="pil")[0]
+                export_to_video(_frames,
+                                dst.replace(".mp4", f"-{_tag}.mp4"),
+                                fps=FPS)
+                print(name, "saved", _tag, flush=True)
+            except Exception as e:
+                print(name, _tag, "save failed:", repr(e), flush=True)
         return pipe.video_processor.postprocess_video(
-            best[1].cpu(), output_type="pil")[0]
+            chosen.cpu(), output_type="pil")[0]
     def mean_luma(frames):
         import numpy as np
         return float(np.mean([np.asarray(f, dtype=np.float32).mean() for f in frames]))
@@ -486,8 +524,11 @@ for name, driver, seed, prompt in LEGS:
     print(name, "EXPOSURE GATE", "PASS" if luma >= 30 else "FAIL", round(luma, 1))
     if luma < 5:
         print(name, "SYSTEMATIC BLACK: aborting remaining legs, check ref path/VAE dtype before rerun", flush=True)
+        export_to_video(out, dst.replace(".mp4", "-prescrub.mp4"), fps=FPS)
         export_to_video([grade_v4(f) for f in plate_scrub(out)], dst, fps=FPS)
         break
+    # v12: save pre-scrub so plate-scrub hits can be verified own-eyes
+    export_to_video(out, dst.replace(".mp4", "-prescrub.mp4"), fps=FPS)
     export_to_video([grade_v4(f) for f in plate_scrub(out)], dst, fps=FPS)
     print(name, "done, peak GB", round(torch.cuda.max_memory_allocated() / 1e9, 2))
 print("PROOF DONE: judge both legs vs Porsche snow bar before any posting")

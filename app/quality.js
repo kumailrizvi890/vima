@@ -158,6 +158,21 @@ export function judgeFrames(frames, w, h) {
     bandN++;
   }
   const bandDarkFrac = Math.round((bandDark / Math.max(1, bandN)) * 1000) / 1000;
+  // Warm/red gate (Dec 29 07:55): v10full leg1 decoded raw-no-norm and
+  // went burgundy/beige daytime, leg2 floor saturated red, yet every
+  // pixel gate passed (blueExcess negative reads as fine). Measured
+  // at judge res: leg1 warm r-b 30.1, leg2 roadRed 38.4, Porsche bar
+  // warm 3.1 roadRed 0.7, gated ref warm 3.5. Warm over 14 or road
+  // red excess (y>62%) over 18 hard-fails to reroll.
+  let warmSum = 0, warmN = 0, roadRedSum = 0, roadRedN = 0;
+  const roadY = Math.floor(h * 0.62);
+  for (const f of frames) for (let y = 0; y < h; y++) for (let x = 0; x < w; x += 2) {
+    const i = (y * w + x) * 4;
+    warmSum += f[i] - f[i + 2]; warmN++;
+    if (y >= roadY) { roadRedSum += Math.max(0, f[i] - Math.max(f[i + 1], f[i + 2])); roadRedN++; }
+  }
+  const warmExcess = Math.round((warmSum / Math.max(1, warmN)) * 10) / 10;
+  const roadRedExcess = Math.round((roadRedSum / Math.max(1, roadRedN)) * 10) / 10;
   // Stills-fake gate (Dec 28 22:55): a panned still passed every pixel
   // gate (synthetic Ken Burns on ref: motion 53, angle 53, wheel 34).
   // A translated still aligns away: best integer shift (-5..5 at judge
@@ -277,14 +292,16 @@ export function judgeFrames(frames, w, h) {
   if (bandDarkFrac > 0.55) fails.push("silhouette blacks");
   if (meanLuma < 30) fails.push(`crushed blacks underexposed (mean luma ${meanLuma})`);
   if (blueExcess > 22) fails.push(`oversaturated blue (blue excess ${blueExcess})`);
+  if (warmExcess > 14) fails.push(`warm color shift (warm excess ${warmExcess})`);
+  if (roadRedExcess > 18) fails.push(`saturated red road (road red excess ${roadRedExcess})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || blueExcess > 22 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, bandDarkFrac, alignResidual, zoomRatio, affineRatio, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, warmExcess, roadRedExcess, bandDarkFrac, alignResidual, zoomRatio, affineRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -439,6 +456,8 @@ export function rerollFix(judge) {
     "silhouette blacks": "car body readable with rim light and panel reflections, wheels and arches visible, never pure black silhouette",
     "crushed blacks": "brighter readable night exposure, lit wet street, car panels and wheels clearly visible",
     "oversaturated blue": "neutral dusk color, warm streetlight mixed with cool night, never saturated blue wash",
+    "warm color shift": "matte black car at night, deep blue-grey night sky, neutral color balance, never beige sky never burgundy paint never daytime",
+    "saturated red road": "dark grey wet asphalt, only a faint red reflection under the taillights, neutral tunnel light",
   };
   const parts = (judge?.fails || []).map((f) => fixes[f] || fixes[Object.keys(fixes).find((k) => f.startsWith(k))]).filter(Boolean);
   return parts.length ? ` Fix: ${parts.join(", ")}.` : " Stronger motion, angle held, wheels turning, zero text.";
