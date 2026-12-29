@@ -110,22 +110,60 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        "warped wheels, extra wheels, morphing body, static frame, "
        "full-width neon light bar, boxy clay buildings, underexposed, pitch black, "
        "too dark, badge, emblem, hanging slabs, window frame, empty foreground, "
+       "blue license plate, white license plate, registration plate, number plate, "
+       "plate recess, brand emblem, trunk lettering, "
        "vast empty road, distant small car, black sky, crushed blacks")
 LEGS = [
-    ("leg1", "leg1-driver.mp4", 1042,
-     "bright well exposed blue hour dusk photoreal matte black Mercedes-AMG C63 S sedan diecast model on a rainy "
+    ("leg1", "leg1-driver.mp4", 2042,
+     "bright well exposed blue hour dusk photoreal matte black debadged luxury sports sedan diecast concept model, smooth blank unmarked trunk panel and clean rear bumper on a rainy "
      "windowsill growing seamlessly to a full size real car on a wet street at dusk, car large and close "
      "filling the frame width, only a small strip of wet road below, bright city glow and lit windows behind, "
      "rear three-quarter from behind-left, both segmented deep red taillights glowing, black "
      "wheels, streetlights, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
      "and black wheels, imperfect handheld phone video, slight shake"),
-    ("leg2", "leg2-driver.mp4", 1043,
-     "bright well exposed photoreal matte black Mercedes-AMG C63 S sedan driving through a brightly lit wet tunnel "
+    ("leg2", "leg2-driver.mp4", 2043,
+     "bright well exposed photoreal matte black debadged luxury sports sedan concept car, smooth blank unmarked trunk panel and clean rear bumper, driving through a brightly lit wet tunnel "
      "at night, rear three-quarter from behind-left tracking, both segmented deep red "
      "taillights glowing, black wheels turning with road speed, light strips "
      "streaming past, streetlights, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
      "and black wheels, imperfect handheld phone video, slight shake"),
 ]
+
+def plate_scrub(frames):
+    """Finish pass: v2 invented a blue plate both legs despite ref+negative.
+    Detect bright blue plate rectangles in rear band, feather-fill panel tone.
+    Tested on v2: leg2 4/4 sampled, leg1 3/4 (small early plate)."""
+    import numpy as np
+    from PIL import ImageFilter
+    total=0; out=[]
+    for frame in frames:
+        a=np.asarray(frame).astype(np.int16); H,W,_=a.shape
+        r,g,b=a[...,0],a[...,1],a[...,2]
+        m=(b>90)&(b>r+35)&(b>=g-10)
+        band=np.zeros_like(m); band[int(H*.47):int(H*.585), int(W*.50):]=True; band[int(H*.50):int(H*.585), int(W*.32):]=True  # small-car frames plate sits left
+        m&=band
+        seen=np.zeros_like(m); mask=np.zeros((H,W),dtype=np.uint8); hits=0
+        ys,xs=np.where(m)
+        pts=set(zip(ys.tolist(),xs.tolist()))
+        while pts:
+            seed=pts.pop(); stack=[seed]; comp=[seed]
+            while stack:
+                y,x=stack.pop()
+                for nb in ((y+1,x),(y-1,x),(y,x+1),(y,x-1)):
+                    if nb in pts: pts.discard(nb); stack.append(nb); comp.append(nb)
+            cy=[c[0] for c in comp]; cx=[c[1] for c in comp]
+            bw,bh=max(cx)-min(cx)+1, max(cy)-min(cy)+1
+            if 70<=len(comp)<=2500 and 18<=bw<=100 and 8<=bh<=40 and bw/bh>1.5:
+                mask[max(0,min(cy)-2):min(H,max(cy)+3), max(0,min(cx)-3):min(W,max(cx)+4)]=255; hits+=1
+        total+=hits
+        if not hits: out.append(frame); continue
+        orig=np.asarray(frame).copy()
+        fill=np.asarray(Image.fromarray(orig).filter(ImageFilter.GaussianBlur(14))).astype(np.float32)*0.35
+        mk=np.asarray(Image.fromarray(mask).filter(ImageFilter.GaussianBlur(3))).astype(np.float32)[...,None]/255
+        out.append(Image.fromarray(np.clip(orig*(1-mk)+fill*mk,0,255).astype("uint8")))
+    print("plate scrub hits", total, "frames", len(frames), flush=True)
+    return out
+
 for name, driver, seed, prompt in LEGS:
     if ONLY and name != ONLY:
         continue
@@ -153,6 +191,6 @@ for name, driver, seed, prompt in LEGS:
         if luma2 > luma:
             out, luma = out2, luma2
     print(name, "EXPOSURE GATE", "PASS" if luma >= 30 else "FAIL", round(luma, 1))
-    export_to_video(out, dst, fps=FPS)
+    export_to_video(plate_scrub(out), dst, fps=FPS)
     print(name, "done, peak GB", round(torch.cuda.max_memory_allocated() / 1e9, 2))
 print("PROOF DONE: judge both legs vs Porsche snow bar before any posting")
