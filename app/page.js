@@ -36,6 +36,9 @@ const PRESETS = [
   ["cosmic-pullback", "🌍", "Cosmic Pullback", "close-up to planet"],
   ["cta-hold", "✦", "CTA Hold", "push in, hold for text"],
   ["rule-reveal", "♟", "Rule Reveal", "widen on the rule"],
+  ["kill-stage", "☠", "Kill Stage", "locked spotlight kill"],
+  ["victim-pov", "👁", "Victim POV", "mouth fills screen"],
+  ["idle-hold", "◯", "Idle Hold", "alone in spotlight"],
 ];
 const MODELS = [
   ["alibaba/happywan", "HappyWan, the reel's model", { "480p": 0.05, "720p": 0.1, "1080p": 0.2 }],
@@ -75,6 +78,9 @@ function transform(preset, rawT, intensity) {
     case "cosmic-pullback": return { ...base, scale: 1.9 - 0.85 * k * t * t, y: (-0.05 + 0.1 * t) * k };
     case "cta-hold": return { ...base, scale: 1.15 + 0.3 * k * Math.min(1, t * 2) };
     case "rule-reveal": return { ...base, scale: 1.65 - 0.45 * k * t };
+    case "kill-stage": return { ...base, scale: 1.02 };
+    case "victim-pov": return { ...base, scale: 1.05 + 0.85 * k * t * t, x: Math.sin(rawT * 31) * 0.012 * k, rot: Math.sin(rawT * 23) * 0.014 * k };
+    case "idle-hold": return { ...base, scale: 1.02, y: Math.sin(rawT * Math.PI * 2) * 0.004 };
     default: return { ...base, scale: 1.16 + Math.sin(rawT * Math.PI * 2) * 0.012 };
   }
 }
