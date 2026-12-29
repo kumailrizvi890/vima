@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
@@ -567,6 +567,7 @@ export default function Home() {
   const [edStep, setEdStep] = useState(4);
   const [edSel, setEdSel] = useState(0);
   const [edBeats, setEdBeats] = useState(() => { try { return JSON.parse(localStorage.getItem("vima-editor-beats") || "null"); } catch { return null; } });
+  const [edOriginal, setEdOriginal] = useState(() => { try { return JSON.parse(localStorage.getItem("vima-editor-original") || "null"); } catch { return null; } });
   const [edStyle, setEdStyle] = useState(() => { try { return JSON.parse(localStorage.getItem("vima-editor-style") || "null") || {name:"vima-edit",font:"Inter / mono labels",colors:"purple on near-black",captions:"word captions, zero text on car reels",motion:"beat cuts, overshoot pops, handheld"}; } catch { return {name:"vima-edit",font:"Inter",colors:"purple",captions:"word",motion:"beat cuts"}; } });
   const [user, setUser] = useState(null);
   const [authOpen, setAuthOpen] = useState(false);
@@ -2343,8 +2344,16 @@ Return ONLY valid JSON, no markdown, no em dashes:
   const patchBeat = (i, patch) => saveBeats(beats.map((b, j) => j === i ? { ...b, ...patch } : b));
   const edTotal = beats.filter(b => !b.dropped).reduce((a, b) => a + Math.max(.5, b.dur - b.trimIn - b.trimOut), 0);
   const edClock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}.${Math.floor((sec % 1) * 10)}`;
+  // Duplicate timeline (Dg0I7FGBEan): original locked, agent edits copy.
+  const edChanged = edOriginal ? beats.filter((b, i) => JSON.stringify(b) !== JSON.stringify(edOriginal[i])).length + Math.abs(beats.length - edOriginal.length) : 0;
+  const edDuplicate = () => { const snap = JSON.parse(JSON.stringify(beats));
+    setEdOriginal(snap); try { localStorage.setItem("vima-editor-original", JSON.stringify(snap)); } catch {}
+    setNotice("Duplicate timeline ready. Original locked, edits land on the copy."); };
+  const edRestore = () => { if (!edOriginal) return; saveBeats(JSON.parse(JSON.stringify(edOriginal)));
+    setNotice("Original timeline restored. Duplicate edits discarded."); };
   const edLog = [
     ["session", `vima-editor · ${edClock(edTotal)} · ${beats.length} beats`],
+    ["timeline", edOriginal ? `duplicate working · original locked · ${edChanged} changed` : "no duplicate yet, original unprotected"],
     ["transcript", crewBusy ? String(crewBusy).slice(0, 54) : "word timings ready"],
     ["drop", beats.filter(b => b.dropped).length ? `${beats.filter(b => b.dropped).length} false starts dropped` : "no false starts"],
     ["pause", "deliberate pauses kept, flagged"],
@@ -2379,6 +2388,13 @@ Return ONLY valid JSON, no markdown, no em dashes:
             const state = crewBusy ? (stIdx < crewIdx ? "done" : stIdx === crewIdx ? "active" : "wait") : result ? "done" : "wait";
             return <span key={name} className={`vedbot ${state}`} title={`${name}: ${st}`}>{icon} {name}</span>; })}</div>
         </div>
+      </div>
+
+      <div className="veddup" aria-label="Duplicate timeline safety">
+        <span className={edOriginal ? "lock on" : "lock"}>{edOriginal ? "🔒 ORIGINAL locked" : "ORIGINAL unprotected"}</span>
+        <span className="copy">{edOriginal ? `DUPLICATE working · ${edChanged} beat${edChanged === 1 ? "" : "s"} changed` : "Duplicate first, then say: remove pauses and repeat takes"}</span>
+        <button className="dchip on" onClick={edDuplicate}>{edOriginal ? "Re-duplicate" : "Duplicate timeline"}</button>
+        <button className="dchip" disabled={!edOriginal} onClick={edRestore}>Restore original</button>
       </div>
 
       <div className="vedtimeline" aria-label="Rough cut timeline">
@@ -2422,6 +2438,11 @@ Return ONLY valid JSON, no markdown, no em dashes:
           <div>raw<b>{library.length} takes</b></div><div>references<b>{refUrl ? "1 locked" : "canvas reference"}</b></div><div>B-roll<b>{sceneIds.length} in scene</b></div>
         </div>
         <p>Originals stay intact. Every edit works on a copy, cut list saved separately.</p>
+        <h3>MCP bridge · edit inside your editor</h3>
+        <div className="vedtools">
+          {MCP_BRIDGE.map(m => <div key={m.id}><b>{m.label}</b><span>{m.setup}</span><em>{m.cost}</em></div>)}
+        </div>
+        <p>DaVinci and Premiere connectors are free, the apps are paid. In Vima the same duplicate timeline flow is free, no card. Always duplicate before the agent touches a timeline.</p>
       </div>}
 
       {edStep === 2 && beats[edSel] && <div className="vedpanel">

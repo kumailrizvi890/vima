@@ -433,3 +433,20 @@ export const MOTION_RULES = [
   "Editor disappears at the end: finished film full screen, logo hold, no export dialog.",
   "Launch slogan assembles one giant word per real clip. Real clips only, never stills fake.",
 ];
+
+// MCP editor bridge (reel Dg0I7FGBEan @theaidop, Dec 29): Claude edits
+// inside DaVinci/Premiere via MCP, one spoken instruction, watch it cut.
+// Honest cost: Resolve Studio and Premiere are paid apps, connector free.
+// Vima free route: same duplicate-timeline safety built into the editor,
+// agent edits only the duplicate, original locked and restorable, $0.
+export const MCP_BRIDGE = [
+  { id: "davinci", label: "DaVinci Resolve", setup: "Claude desktop, then File, Setup AI Assistants, Claude, install extension, permission Always allow", cost: "Resolve Studio 21.1+ paid app, connector free" },
+  { id: "premiere", label: "Premiere Pro", setup: "Free MCP connector .mcpb from GitHub, double click into Claude, Window, Extensions, MCP Bridge, start", cost: "Premiere paid app, connector free" },
+  { id: "vima", label: "Vima editor", setup: "Duplicate timeline, say remove pauses and repeat takes, watch the duplicate cut", cost: "free, no card, original locked" },
+];
+export const MCP_RULES = [
+  "Duplicate timeline always: agent edits the copy, original stays locked and restorable in one tap.",
+  "One instruction, visible work: pauses and repeat takes dropped on the duplicate while user watches, never a blank spinner.",
+  "Permission explicit: Always allow only inside the duplicate, never on the original file.",
+  "Setup shown as numbered steps with app and version, cost named plainly, paid app never sold as free.",
+];

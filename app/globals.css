@@ -901,6 +901,8 @@ body{padding-bottom:0}
 .vedlog{padding:10px 14px;border-left:1px solid #1d1a33;background:#06080f}.vedlog p{margin:7px 0;font:11.5px ui-monospace,monospace;color:#a9a3cc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vedlog p span{display:inline-block;min-width:76px;color:#ff7aa2}.vedlog p.live{color:#fff}
 .vedbots{display:flex;flex-wrap:wrap;gap:5px;margin-top:12px}.vedbot{border:1px solid #2b2450;border-radius:99px;padding:4px 8px;font-size:11px;color:#77718f}.vedbot.active{color:#fff;border-color:#7c5cff;background:#2b1b66;box-shadow:0 0 16px #7c5cff66}.vedbot.done{color:#38f2a6;border-color:#14532d}
+.veddup{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 12px;background:#0a0716;border-bottom:1px solid #1d1a33;font:700 11px ui-monospace,monospace;letter-spacing:.06em}
+.veddup .lock{color:#ff7aa2}.veddup .lock.on{color:#38f2a6}.veddup .copy{color:#a9a3cc;flex:1;min-width:180px}
 .vedtimeline{position:relative;padding:8px 12px 10px;background:#04060b;border-bottom:1px solid #1d1a33}
 .vedruler{display:flex;gap:18px;align-items:center;margin-left:52px;color:#6d6794;font:10px ui-monospace,monospace}.vedruler span{color:#9d96c9;font-weight:700}.vedruler i{font-style:normal}.vedruler b{margin-left:auto;color:#cfd3ff}
 .vedtrack{display:flex;gap:3px;align-items:stretch;margin-top:5px}.vedtrack>b,.vedwave>b{width:46px;flex:0 0 46px;display:grid;place-items:center;color:#6d6794;font:700 9px ui-monospace,monospace;letter-spacing:.12em}
