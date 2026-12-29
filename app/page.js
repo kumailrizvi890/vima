@@ -563,7 +563,11 @@ export default function Home() {
   const [waitPlan, setWaitPlan] = useState("");
   const [owner, setOwner] = useState(() => typeof window !== "undefined" && localStorage.getItem("mf-owner") === "1");
   const [view, setView] = useState("landing"); // landing | app
-  const [tab, setTab] = useState("generate"); // generate | library (Agent lives inside Generate)
+  const [tab, setTab] = useState("generate"); // generate(canvas) | editor | library
+  const [edStep, setEdStep] = useState(4);
+  const [edSel, setEdSel] = useState(0);
+  const [edBeats, setEdBeats] = useState(() => { try { return JSON.parse(localStorage.getItem("vima-editor-beats") || "null"); } catch { return null; } });
+  const [edStyle, setEdStyle] = useState(() => { try { return JSON.parse(localStorage.getItem("vima-editor-style") || "null") || {name:"vima-edit",font:"Inter / mono labels",colors:"purple on near-black",captions:"word captions, zero text on car reels",motion:"beat cuts, overshoot pops, handheld"}; } catch { return {name:"vima-edit",font:"Inter",colors:"purple",captions:"word",motion:"beat cuts"}; } });
   const [user, setUser] = useState(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState("in");
@@ -2323,6 +2327,141 @@ Return ONLY valid JSON, no markdown, no em dashes:
   const crewPct = progress > 0 ? progress : result && !crewBusy ? 100 : crewBusy ? 18 + crewIdx * 18 : 8;
   const crewMedia = result || library[0];
 
+  // ---- Vima Editor: DhgQDg0uSC5 five steps, dense working editor ----
+  const edSeedBeats = (filmPlan?.shots?.length ? filmPlan.shots : agentPlan?.shots?.length ? agentPlan.shots : [
+    { label: "Hook", video_prompt: prompt, duration: 3 },
+    { label: "Cast", video_prompt: "Lock reference frame, same subject every beat", duration: 3 },
+    { label: "Film", video_prompt: "Real motion take, camera move with end state", duration: 4 },
+    { label: "Judge", video_prompt: "Score angle, wheels, realism, text. Reroll weak take", duration: 3 },
+    { label: "Loop", video_prompt: "CTA hold, loop back to hook frame", duration: 3 },
+  ]).map((sh, i) => ({ id: `b${String(i + 1).padStart(2, "0")}`, label: sh.label || `Beat ${i + 1}`,
+    line: sh.dialogue || sh.voiceover || sh.label || "", visual: sh.image_prompt || sh.video_prompt || prompt,
+    motion: sh.video_prompt || "", dur: Number(sh.duration) || 3, trimIn: 0, trimOut: 0,
+    dropped: false, approved: false, note: "", img: ["/hero/seattle.jpg","/hero/tokyo.jpg","/hero/desert.jpg","/hero/surfer.jpg","/hero/astronaut.jpg"][i % 5] }));
+  const beats = (Array.isArray(edBeats) && edBeats.length ? edBeats : edSeedBeats);
+  const saveBeats = (next) => { setEdBeats(next); try { localStorage.setItem("vima-editor-beats", JSON.stringify(next)); } catch {} };
+  const patchBeat = (i, patch) => saveBeats(beats.map((b, j) => j === i ? { ...b, ...patch } : b));
+  const edTotal = beats.filter(b => !b.dropped).reduce((a, b) => a + Math.max(.5, b.dur - b.trimIn - b.trimOut), 0);
+  const edClock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}.${Math.floor((sec % 1) * 10)}`;
+  const edLog = [
+    ["session", `vima-editor · ${edClock(edTotal)} · ${beats.length} beats`],
+    ["transcript", crewBusy ? String(crewBusy).slice(0, 54) : "word timings ready"],
+    ["drop", beats.filter(b => b.dropped).length ? `${beats.filter(b => b.dropped).length} false starts dropped` : "no false starts"],
+    ["pause", "deliberate pauses kept, flagged"],
+    ["join", beats.filter(b => !b.dropped).map(b => b.id).join("+")],
+    ["judge", result?.judge?.motion != null ? `motion ${result.judge.motion}/100 ${result.judge.verdict || ""}` : "weak takes reroll"],
+    ["cache", `${beats.filter(b => b.approved).length}/${beats.length} beats approved, cached by id`],
+  ];
+  const edDownload = (name, text) => { const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = name; a.click(); };
+  const ED_STEPS = [["01","Setup"],["02","Rough cut"],["03","Storyboard"],["04","Editor"],["05","Skill"]];
+  const editorUI = (
+    <section className={`veditor ${crewBusy ? "working" : ""}`} aria-label="Vima editor">
+      <div className="vedtop">
+        <div className="vedpreview">
+          {crewMedia ? (crewMedia.type === "image" ? <img src={crewMedia.url} alt="Preview" /> : <video src={crewMedia.url} autoPlay muted loop playsInline />)
+            : refUrl ? <img src={refUrl} alt="Reference" /> : <img src={beats[edSel]?.img || "/hero/seattle.jpg"} alt="Beat preview" />}
+          <span className="vedprevtag">{beats[edSel]?.id} · {beats[edSel]?.label}</span>
+          {crewBusy && <span className="vedpause">● {crewStage.toUpperCase()}</span>}
+        </div>
+        <div className="vedcode">
+          <div className="vedfile">EDIT_PLAN.py <span>agents · vima-editor</span><b>{crewBusy ? "LIVE" : "READY"}</b></div>
+          <pre>{`from vima_edit import session, cut, beats\n\ntake = session("vima-editor")\nwords = take.transcript()\n\n# retakes and false starts\n${beats.map((b, i) => `cut.${b.dropped ? "drop" : "keep"}(beats[${i}], "${b.id} ${b.label.toLowerCase()}")`).join("\n")}\nboard = beats.storyboard(reference="style")\neditor.render(only="${beats[edSel]?.id}")  # one beat, cached`}</pre>
+          <svg className="vedwires" viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true">
+            {beats.map((b, i) => <path key={b.id} className={i === edSel ? "sel" : ""} d={`M ${90 + i * 18} 8 C ${140 + i * 70} 90, ${80 + i * (520 / Math.max(1, beats.length))} 120, ${60 + (i + .5) * (540 / Math.max(1, beats.length))} 178`} />)}
+          </svg>
+        </div>
+        <div className="vedlog">
+          <div className="vedfile">EXECUTION LOG</div>
+          {edLog.map(([k, v], i) => <p key={k} className={crewBusy && i === 1 ? "live" : ""}><span>{k}</span>{v}</p>)}
+          <div className="vedbots">{CREW.map(([name, st, , icon]) => {
+            const stIdx = ["Understand","Cast","Film","Judge","Edit"].indexOf(st);
+            const state = crewBusy ? (stIdx < crewIdx ? "done" : stIdx === crewIdx ? "active" : "wait") : result ? "done" : "wait";
+            return <span key={name} className={`vedbot ${state}`} title={`${name}: ${st}`}>{icon} {name}</span>; })}</div>
+        </div>
+      </div>
+
+      <div className="vedtimeline" aria-label="Rough cut timeline">
+        <div className="vedruler"><span>TIMELINE · vima-editor</span>{[0,.25,.5,.75,1].map(f => <i key={f}>{edClock(edTotal * f)}</i>)}<b>CUT {edClock(edTotal)} · {beats.filter(b=>!b.dropped).length} clips · {Math.max(0, beats.filter(b=>!b.dropped).length - 1)} joins</b></div>
+        <div className="vedtrack beats"><b>BEATS</b>{beats.map((b, i) => <button key={b.id} className={`${i === edSel ? "sel" : ""} ${b.dropped ? "dropped" : ""}`} style={{flex: Math.max(.5, b.dur - b.trimIn - b.trimOut)}} onClick={() => { setEdSel(i); setEdStep(2); }}>{b.id}</button>)}</div>
+        <div className="vedtrack cuts"><b>CUTS</b>{beats.map((b, i) => <button key={b.id} className={i === edSel ? "sel" : ""} style={{flex: Math.max(.5, b.dur - b.trimIn - b.trimOut)}} onClick={() => setEdSel(i)}>{b.dropped ? `drop("${b.id}")` : `join(${b.id})`}</button>)}</div>
+        <div className="vedfilm">{beats.map((b, i) => (
+          <button key={b.id} className={`${i === edSel ? "sel" : ""} ${b.dropped ? "dropped" : ""}`} style={{flex: Math.max(.5, b.dur - b.trimIn - b.trimOut)}} onClick={() => setEdSel(i)}>
+            <img src={library[i]?.type === "image" ? library[i].url : b.img} alt="" /><span>{b.label} {Math.max(.5, b.dur - b.trimIn - b.trimOut).toFixed(1)}s{b.approved ? " ✓" : ""}</span>
+          </button>))}</div>
+        <div className="vedwave"><b>VOICE</b><div>{Array.from({length:110}).map((_, i) => <i key={i} style={{height:`${16 + ((i * 37) % 80)}%`}} />)}</div></div>
+        <div className="vedplayhead" style={{left:`calc(52px + (100% - 64px) * ${crewPct / 100})`}} />
+      </div>
+
+      <nav className="vedsteps" aria-label="Five editor steps">
+        {ED_STEPS.map(([n, nm], i) => <button key={n} className={edStep === i + 1 ? "on" : ""} onClick={() => setEdStep(i + 1)}><b>{n}</b>{nm}</button>)}
+      </nav>
+
+      {edStep === 1 && <div className="vedpanel">
+        <h3>01 Setup · four tools, three folders</h3>
+        <div className="vedtools">
+          {[["HyperFrames","Motion graphics","canvas code overlays"],["faster-whisper","Transcription","word timings"],["FFmpeg","Cut and join","browser stitch + export"],["Playwright","Check frames","judge frame gate"]].map(([n, j, free]) =>
+            <div key={n}><b>{n}</b><span>{j}</span><em>✓ {free}</em></div>)}
+        </div>
+        <div className="vedfolders">
+          <div>raw<b>{library.length} takes</b></div><div>references<b>{refUrl ? "1 locked" : "canvas reference"}</b></div><div>B-roll<b>{sceneIds.length} in scene</b></div>
+        </div>
+        <p>Originals stay intact. Every edit works on a copy, cut list saved separately.</p>
+      </div>}
+
+      {edStep === 2 && beats[edSel] && <div className="vedpanel">
+        <h3>02 Rough cut player · {beats[edSel].id} {beats[edSel].label}</h3>
+        <p>Drag the edges. Split, drop false starts, restore words. Deliberate pauses stay.</p>
+        <label>Trim in {beats[edSel].trimIn.toFixed(1)}s<input type="range" min="0" max={Math.max(0, beats[edSel].dur - beats[edSel].trimOut - .5)} step="0.1" value={beats[edSel].trimIn} onChange={e => patchBeat(edSel, {trimIn: Number(e.target.value)})} /></label>
+        <label>Trim out {beats[edSel].trimOut.toFixed(1)}s<input type="range" min="0" max={Math.max(0, beats[edSel].dur - beats[edSel].trimIn - .5)} step="0.1" value={beats[edSel].trimOut} onChange={e => patchBeat(edSel, {trimOut: Number(e.target.value)})} /></label>
+        <div className="drow">
+          <button className="dchip" onClick={() => { const b = beats[edSel]; const half = Math.max(.5, (b.dur - b.trimIn - b.trimOut) / 2);
+            saveBeats([...beats.slice(0, edSel), {...b, dur: b.trimIn + half, trimOut: 0}, {...b, id: `${b.id}b`, label: `${b.label} 2`, dur: half + b.trimOut, trimIn: 0}, ...beats.slice(edSel + 1)]); }}>Split beat</button>
+          <button className="dchip" onClick={() => patchBeat(edSel, {dropped: !beats[edSel].dropped})}>{beats[edSel].dropped ? "Restore" : "Drop false start"}</button>
+          <button className="dchip" onClick={() => saveBeats(edSeedBeats)}>Undo all cuts</button>
+          <button className="dchip on" onClick={() => setEdStep(3)}>Approve rough cut →</button>
+        </div>
+      </div>}
+
+      {edStep === 3 && <div className="vedpanel">
+        <h3>03 Storyboard · preview each beat, approve before animating</h3>
+        <div className="vedboard">{beats.map((b, i) => (
+          <article key={b.id} className={i === edSel ? "sel" : ""} onClick={() => setEdSel(i)}>
+            <img src={b.img} alt="" /><b>{b.id} {b.label}</b>
+            <input value={b.line} placeholder="Spoken line" onChange={e => patchBeat(i, {line: e.target.value})} />
+            <textarea rows={2} value={b.visual} placeholder="Proposed visual" onChange={e => patchBeat(i, {visual: e.target.value})} />
+            <textarea rows={2} value={b.motion} placeholder="What will move" onChange={e => patchBeat(i, {motion: e.target.value})} />
+            <label className="vedapprove"><input type="checkbox" checked={b.approved} onChange={e => patchBeat(i, {approved: e.target.checked})} /> Approved</label>
+          </article>))}</div>
+      </div>}
+
+      {edStep === 4 && beats[edSel] && <div className="vedpanel">
+        <h3>04 Editor · edit one beat, re-render only that beat</h3>
+        <div className="vednotes">
+          <div><b>Notes · {beats[edSel].id} @ {edClock(beats.slice(0, edSel).filter(b=>!b.dropped).reduce((a,b)=>a+Math.max(.5,b.dur-b.trimIn-b.trimOut),0))}</b>
+            <textarea rows={3} value={beats[edSel].note} placeholder="Make it mint. Tighter pause. Hold the taillights." onChange={e => patchBeat(edSel, {note: e.target.value})} /></div>
+          <div className="drow">
+            <button className="dchip on" disabled={!!busy} onClick={() => { setPrompt(beats[edSel].motion || beats[edSel].visual); setNotice(`Re-rendering only ${beats[edSel].id}. Other beats stay cached.`); genAction(); }}>Re-render {beats[edSel].id} only</button>
+            <button className="dchip" onClick={() => edDownload("vima-edit-plan.json", JSON.stringify({beats, total: edTotal, style: edStyle}, null, 2))}>Export cut list</button>
+            <button className="dchip" onClick={() => setTab("generate")}>Open Canvas</button>
+          </div>
+        </div>
+        <p>Stable beat IDs, cached takes, FFmpeg join, sync checked across every cut. One change never re-renders the whole video.</p>
+      </div>}
+
+      {edStep === 5 && <div className="vedpanel">
+        <h3>05 Save as a skill · reusable template</h3>
+        <div className="vedstyle">
+          {Object.keys(edStyle).map(k => <label key={k}>{k}<input value={edStyle[k]} onChange={e => { const next = {...edStyle, [k]: e.target.value}; setEdStyle(next); try { localStorage.setItem("vima-editor-style", JSON.stringify(next)); } catch {} }} /></label>)}
+        </div>
+        <div className="drow">
+          <button className="dchip on" onClick={() => edDownload("SKILL.md", `# ${edStyle.name}\nTrigger: /${edStyle.name} raw/take.mp4\n\n1. Setup: HyperFrames, faster-whisper, FFmpeg, Playwright. Folders raw, references, B-roll. Originals intact.\n2. Rough cut: word timings, keep hook and last complete take, drop false starts, draggable edges, approval gate.\n3. Storyboard: beats with line, still, motion. Anchor to opening words. Approval before animating.\n4. Editor: stable beat IDs, cached clips, timestamped notes, re-render only affected beats, join and check sync.\n5. Style: fonts ${edStyle.font}; colors ${edStyle.colors}; captions ${edStyle.captions}; motion ${edStyle.motion}.\n\nTest on a new clip and show the first rough cut.\n`)}>Download SKILL.md</button>
+          <button className="dchip" onClick={() => { saveBeats(edSeedBeats); setEdStep(2); setNotice("Skill loaded on a fresh cut. Review the rough cut first."); }}>Test on new clip</button>
+        </div>
+      </div>}
+    </section>
+  );
+
   return (
     <main className="app">
       {view === "landing" && (<>
@@ -2514,7 +2653,7 @@ Return ONLY valid JSON, no markdown, no em dashes:
       <div className="dash">
         <div className="dashtop">
           <nav className="dashtabs">
-            {[["generate","Canvas"],["library","Library"]].map(([id,nm])=>(
+            {[["generate","Canvas"],["editor","Editor"],["library","Library"]].map(([id,nm])=>(
               <button key={id} className={tab===id?"on":""} onClick={()=>setTab(id)}>{nm}</button>))}
           </nav>
           <span className="dashtopbtns"><button className={`dchip filmchip ${filmOpen?"on":""}`} onClick={() => filmOpen ? setFilmOpen(false) : openFilm()}>Film</button><button className={`dchip ${agentOpen?"on":""}`} onClick={() => { setTab("generate"); setFilmOpen(false); setAgentOpen(!agentOpen); }}>Vima Agent</button><button className="dchip" onClick={() => setBackstageOpen(true)}>Backstage</button><button className="vbtn small" disabled={!!busy} onClick={genAction}>{busy ? stage || "Working" : "Generate"} →</button></span>
@@ -2823,6 +2962,8 @@ Return ONLY valid JSON, no markdown, no em dashes:
               </div>}
             </div>
           </section>
+          ) : tab === "editor" ? (
+          <div className="vedwrap">{editorUI}</div>
           ) : tab === "library" ? (
           <section className="vlibwrap">
             <div className="dpanel" style={{marginTop:0}}>
@@ -3036,43 +3177,7 @@ Return ONLY valid JSON, no markdown, no em dashes:
           </section>
           )}
         </div>
-        {tab === "generate" && (
-        <section className={`creweditor ${crewBusy ? "working" : ""}`} aria-label="Vima bot crew editor">
-          <div className="crewmonitor">
-            <div className="crewmonhead"><span><i className="crewrec" /> PROGRAM</span><b>{crewBusy ? crewStage.toUpperCase() : result ? "TAKE READY" : "CREW READY"}</b><span>{aspect} · {duration}s</span></div>
-            <div className="crewscreen">
-              {crewMedia ? (crewMedia.type === "image" ? <img src={crewMedia.url} alt="Current take" /> : <video src={crewMedia.url} autoPlay muted loop playsInline />)
-                : refUrl ? <img src={refUrl} alt="Reference frame" /> : <img src="/hero/desert.jpg" alt="Preview" />}
-              <div className="crewscan" /><div className="crewcorner tl" /><div className="crewcorner tr" /><div className="crewcorner bl" /><div className="crewcorner br" />
-              <div className="crewcaption">{crewBusy || (result ? "Judge passed the take. Edit it, vary it, or reroll." : prompt.slice(0, 92))}</div>
-            </div>
-            <div className="crewtransport"><button onClick={genAction} disabled={!!busy}>{crewBusy ? "●" : "▶"}</button><span>{crewStage}</span><div className="crewmeter">{Array.from({length:28}).map((_,i)=><i key={i} style={{height:`${22+((i*37)%70)}%`,animationDelay:`${i*45}ms`}} />)}</div><b>{Math.round(crewPct)}%</b></div>
-          </div>
-          <div className="crewside">
-            <div className="crewhead"><div><p>YOUR BOT CREW</p><h3>Watch them make it</h3></div><span className={crewBusy ? "live" : ""}>{crewBusy ? "LIVE" : "READY"}</span></div>
-            <div className="crewgrid">
-              {CREW.map(([name, st, job, icon], i) => {
-                const stIdx = ["Understand","Cast","Film","Judge","Edit"].indexOf(st);
-                const state = crewBusy ? (stIdx < crewIdx ? "done" : stIdx === crewIdx ? "active" : "wait") : result ? "done" : i === 0 ? "active" : "wait";
-                return <div key={name} className={`crewbot ${state}`} style={{animationDelay:`${i*120}ms`}}>
-                  <div className="crewavatar"><span>{icon}</span><i /></div>
-                  <div><b>{name}</b><small>{state === "active" ? job : state === "done" ? "done" : "standing by"}</small></div>
-                  <em>{state === "done" ? "✓" : state === "active" ? "•••" : ""}</em>
-                </div>; })}
-            </div>
-            <div className="crewlog">
-              <p><span>Director</span>{crewBusy || "Give me one prompt. We handle the rest."}</p>
-              <p><span>Judge</span>{result?.judge?.motion != null ? `Motion ${result.judge.motion}/100. ${result.judge.verdict || "Take saved."}` : "Weak takes reroll themselves."}</p>
-            </div>
-          </div>
-          <div className="crewtimeline" aria-label="Editor timeline">
-            <div className="crewruler">{Array.from({length:13}).map((_,i)=><span key={i}>{i}s</span>)}</div>
-            <div className="crewtrack video"><b>V1</b>{["Hook","Cast","Film","Judge","Loop"].map((x,i)=><div key={x} className={i <= crewIdx ? "on" : ""} style={{flex:[2,2,4,2,2][i]}}>{x}</div>)}</div>
-            <div className="crewtrack audio"><b>A1</b><div className="wave">{Array.from({length:72}).map((_,i)=><i key={i} style={{height:`${18+((i*29)%76)}%`}} />)}</div></div>
-            <div className="crewtrack text"><b>T1</b><div className="on" style={{flex:3}}>hook frame 1</div><div style={{flex:5}}>{prompt.slice(0,44)}</div><div style={{flex:4}}>cta hold</div></div>
-            <div className={`crewplayhead ${crewBusy ? "run" : ""}`} style={{left:`calc(44px + (100% - 56px) * ${crewPct / 100})`}} />
-          </div>
-        </section>)}
+        {tab === "generate" && editorUI}
         {(error || notice) && <div className="dashstatus">
           {error && <p className="derr">{error}</p>}
           {notice && <p className="dok">{notice}</p>}
