@@ -49,9 +49,15 @@ W, H, N, FPS = 480, 832, 49, 16
 OUT = "/kaggle/working" if os.path.isdir("/kaggle/working") else "."
 
 def find(name):
-    hits = glob.glob(f"/kaggle/input/**/{name}", recursive=True) + [name, f"{OUT}/{name}"]
+    # v4 black-output guard (Dec 28 21:33): both legs luma 0.2-0.3 despite
+    # good depth controls. Suspect stale ref.jpg resolving from an older
+    # attached dataset: glob order over /kaggle/input is arbitrary and
+    # find() searched input BEFORE the pinned /kaggle/working copies.
+    # Working copies win now, and every resolved path is printed.
+    hits = [f"{OUT}/{name}", name] + sorted(glob.glob(f"/kaggle/input/**/{name}", recursive=True))
     for h in hits:
         if os.path.exists(h):
+            print("find", name, "->", h, os.path.getsize(h), "bytes", flush=True)
             return h
     raise FileNotFoundError(name)
 
@@ -228,6 +234,10 @@ for name, driver, seed, prompt in LEGS:
         if luma2 > luma:
             out, luma = out2, luma2
     print(name, "EXPOSURE GATE", "PASS" if luma >= 30 else "FAIL", round(luma, 1))
+    if luma < 5:
+        print(name, "SYSTEMATIC BLACK: aborting remaining legs, check ref path/VAE dtype before rerun", flush=True)
+        export_to_video([grade_v4(f) for f in plate_scrub(out)], dst, fps=FPS)
+        break
     export_to_video([grade_v4(f) for f in plate_scrub(out)], dst, fps=FPS)
     print(name, "done, peak GB", round(torch.cuda.max_memory_allocated() / 1e9, 2))
 print("PROOF DONE: judge both legs vs Porsche snow bar before any posting")
