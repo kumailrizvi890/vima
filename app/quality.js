@@ -129,14 +129,24 @@ export function judgeFrames(frames, w, h) {
     tot++;
   }
   const textRisk = Math.min(100, Math.round((hard / Math.max(1, tot)) * 420));
+  // Exposure gate (Dec 28 15:55): first VACE leg1 passed identity but mean
+  // luma 18.5/255, body/wheels unreadable crushed black vs Porsche bar.
+  // Sampled-frame mean luma under 30 hard-fails and forces a reroll.
+  let lumSum = 0, lumN = 0;
+  for (const f of frames) for (let i = 0; i < f.length; i += 16) {
+    lumSum += 0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2]; lumN++;
+  }
+  const meanLuma = Math.round((lumSum / Math.max(1, lumN)) * 10) / 10;
   const fails = [];
+  if (meanLuma < 30) fails.push(`crushed blacks underexposed (mean luma ${meanLuma})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
-  const score = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  return { motion, angle, wheel, textRisk, flicker, loop, score, fails, pass: fails.length === 0,
+  const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
+  const score = meanLuma < 30 ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 

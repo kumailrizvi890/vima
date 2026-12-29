@@ -104,20 +104,22 @@ pipe.enable_attention_slicing()
 ref = Image.open(find("ref.jpg")).convert("RGB").resize((W, H))
 import numpy as _np
 _a=_np.asarray(ref).astype(_np.float32)/255.0
-ref=Image.fromarray((_np.clip(_a**0.55*1.05,0,1)*255).astype("uint8"))  # v2 exposure lift, v1 mean luma 4/255
+ref=Image.fromarray((_np.clip(_a**0.42*1.08,0,1)*255).astype("uint8"))  # v2 exposure lift, v1 mean luma 4/255
 NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view, "
        "top-down view, orbit, gimbal glide, silver car, grey car, wing, spoiler, "
        "warped wheels, extra wheels, morphing body, static frame, "
        "full-width neon light bar, boxy clay buildings, underexposed, pitch black, "
-       "too dark, badge, emblem, hanging slabs, window frame")
+       "too dark, badge, emblem, hanging slabs, window frame, empty foreground, "
+       "vast empty road, distant small car, black sky, crushed blacks")
 LEGS = [
-    ("leg1", "leg1-driver.mp4", 42,
-     "bright well exposed blue hour photoreal matte black Mercedes-AMG C63 S sedan diecast model on a rainy "
-     "windowsill growing seamlessly to a full size real car on a wet night street, "
+    ("leg1", "leg1-driver.mp4", 1042,
+     "bright well exposed blue hour dusk photoreal matte black Mercedes-AMG C63 S sedan diecast model on a rainy "
+     "windowsill growing seamlessly to a full size real car on a wet street at dusk, car large and close "
+     "filling the frame width, only a small strip of wet road below, bright city glow and lit windows behind, "
      "rear three-quarter from behind-left, both segmented deep red taillights glowing, black "
      "wheels, streetlights, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
      "and black wheels, imperfect handheld phone video, slight shake"),
-    ("leg2", "leg2-driver.mp4", 43,
+    ("leg2", "leg2-driver.mp4", 1043,
      "bright well exposed photoreal matte black Mercedes-AMG C63 S sedan driving through a brightly lit wet tunnel "
      "at night, rear three-quarter from behind-left tracking, both segmented deep red "
      "taillights glowing, black wheels turning with road speed, light strips "
@@ -127,16 +129,30 @@ LEGS = [
 for name, driver, seed, prompt in LEGS:
     if ONLY and name != ONLY:
         continue
-    dst = f"{OUT}/c63-{name}-vace-v2.mp4"
+    dst = f"{OUT}/c63-{name}-vace-v3.mp4"
     if os.path.exists(dst):
         print(name, "checkpoint exists, skipping")
         continue
     control = depth_control(load_driver(find(driver)), name)
     mask = [Image.new("RGB", (W, H), (255, 255, 255)) for _ in control]  # white = generate
-    out = pipe(prompt=prompt, negative_prompt=NEG, video=control, mask=mask,
-               reference_images=[ref], height=H, width=W, num_frames=N,
-               num_inference_steps=30, guidance_scale=5.0,
-               generator=torch.Generator("cpu").manual_seed(seed)).frames[0]
+    def gen(sd, gs):
+        return pipe(prompt=prompt, negative_prompt=NEG, video=control, mask=mask,
+                    reference_images=[ref], height=H, width=W, num_frames=N,
+                    num_inference_steps=35, guidance_scale=gs,
+                    generator=torch.Generator("cpu").manual_seed(sd)).frames[0]
+    def mean_luma(frames):
+        import numpy as np
+        return float(np.mean([np.asarray(f, dtype=np.float32).mean() for f in frames]))
+    out = gen(seed, 6.0)
+    luma = mean_luma(out)
+    print(name, "take1 mean luma", round(luma, 1), flush=True)
+    if luma < 30:  # exposure gate: leg1 v1 was 18.5, crushed black, auto-reroll once
+        out2 = gen(seed + 777, 6.5)
+        luma2 = mean_luma(out2)
+        print(name, "take2 mean luma", round(luma2, 1), flush=True)
+        if luma2 > luma:
+            out, luma = out2, luma2
+    print(name, "EXPOSURE GATE", "PASS" if luma >= 30 else "FAIL", round(luma, 1))
     export_to_video(out, dst, fps=FPS)
     print(name, "done, peak GB", round(torch.cuda.max_memory_allocated() / 1e9, 2))
 print("PROOF DONE: judge both legs vs Porsche snow bar before any posting")
