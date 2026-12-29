@@ -105,17 +105,61 @@ from diffusers import AutoencoderKLWan, WanVACEPipeline
 from diffusers.utils import export_to_video
 
 MODEL = "Wan-AI/Wan2.1-VACE-1.3B-diffusers"
-vae = AutoencoderKLWan.from_pretrained(MODEL, subfolder="vae", torch_dtype=torch.float16)
+# v5 (Dec 28 20:55): header always said VAE fp32, code loaded fp16.
+# Wan VAE fp16 can overflow to black decode; v4 both legs luma 0.2-0.3
+# with good depth controls fits that (or stale ref, guarded in find()).
+# VAE fp32 by default now, VIMA_VAE_FP16=1 to A/B the old behaviour.
+VAE_DTYPE = torch.float16 if os.environ.get("VIMA_VAE_FP16") == "1" else torch.float32
+print("VAE dtype", VAE_DTYPE, flush=True)
+vae = AutoencoderKLWan.from_pretrained(MODEL, subfolder="vae", torch_dtype=VAE_DTYPE)
+
+ref = Image.open(find("ref.jpg")).convert("RGB").resize((W, H))
+import numpy as _np
+print("ref raw mean luma", round(float(_np.asarray(ref, dtype=_np.float32).mean()), 1), flush=True)
+_a=_np.asarray(ref).astype(_np.float32)/255.0
+ref=Image.fromarray((_np.clip(_a**0.42*1.08,0,1)*255).astype("uint8"))  # v2 exposure lift, v1 mean luma 4/255
+_ref_luma = float(_np.asarray(ref, dtype=_np.float32).mean())
+print("ref lifted mean luma", round(_ref_luma, 1), flush=True)
+if _ref_luma < 10:
+    sys.exit(f"REF TOO DARK after lift (luma {_ref_luma:.1f}): stale/wrong ref.jpg "
+             "resolved, check find() path above before burning a leg")
+
+# v5 preflight (~1 GPU-min): VAE roundtrip of the ref itself. If decode
+# comes back black here, dtype is the culprit and no 19-min leg is burned
+# finding out. Raw encode->decode skips pipeline latent normalisation on
+# both sides, so it is a consistent reconstruction test.
+try:
+    vae = vae.to("cuda")
+    _x = torch.from_numpy(_np.asarray(ref, dtype=_np.float32) / 127.5 - 1.0)
+    _x = _x.permute(2, 0, 1).unsqueeze(0).unsqueeze(2).repeat(1, 1, 5, 1, 1)
+    _x = _x.to("cuda", dtype=VAE_DTYPE)
+    with torch.no_grad():
+        _lat = vae.encode(_x).latent_dist.mode()
+        _dec = vae.decode(_lat).sample
+    _rt = float(((_dec.float().clamp(-1, 1) + 1) * 127.5).mean())
+    print("VAE roundtrip ref mean luma", round(_rt, 1),
+          "latent mean/std", round(float(_lat.float().mean()), 3),
+          round(float(_lat.float().std()), 3), flush=True)
+    del _x, _lat, _dec
+    vae = vae.to("cpu")
+    torch.cuda.empty_cache()
+    if _rt < 5:
+        sys.exit("VAE ROUNDTRIP BLACK: decode dtype broken, do not run legs; "
+                 "try toggling VIMA_VAE_FP16")
+except SystemExit:
+    raise
+except Exception as e:  # preflight must not kill a good run on shape/API drift
+    print("VAE roundtrip preflight skipped:", repr(e), flush=True)
+    try:
+        vae = vae.to("cpu"); torch.cuda.empty_cache()
+    except Exception:
+        pass
+
 pipe = WanVACEPipeline.from_pretrained(MODEL, vae=vae, torch_dtype=torch.float16)
 pipe.enable_model_cpu_offload()
 pipe.vae.enable_tiling()
 pipe.vae.enable_slicing()
 pipe.enable_attention_slicing()
-
-ref = Image.open(find("ref.jpg")).convert("RGB").resize((W, H))
-import numpy as _np
-_a=_np.asarray(ref).astype(_np.float32)/255.0
-ref=Image.fromarray((_np.clip(_a**0.42*1.08,0,1)*255).astype("uint8"))  # v2 exposure lift, v1 mean luma 4/255
 NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view, "
        "top-down view, orbit, gimbal glide, silver car, grey car, wing, spoiler, "
        "warped wheels, extra wheels, morphing body, static frame, "
@@ -210,7 +254,9 @@ def grade_v4(frame):
 for name, driver, seed, prompt in LEGS:
     if ONLY and name != ONLY:
         continue
-    dst = f"{OUT}/c63-{name}-vace-v4.mp4"
+    # v5 name: black v4 outputs already sit in /kaggle/working, reusing
+    # the v4 name would checkpoint-skip the rerun and return black legs.
+    dst = f"{OUT}/c63-{name}-vace-v5.mp4"
     if os.path.exists(dst):
         print(name, "checkpoint exists, skipping")
         continue
