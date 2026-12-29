@@ -156,7 +156,15 @@ except Exception as e:  # preflight must not kill a good run on shape/API drift
         pass
 
 pipe = WanVACEPipeline.from_pretrained(MODEL, vae=vae, torch_dtype=torch.float16)
-pipe.enable_model_cpu_offload()
+# v6 (Dec 28 23:55): v5 run proved model_cpu_offload OOMs on T4 with the
+# fp32 VAE (96MiB requested, 94MiB free of 14.56GiB); the same leg only
+# completed under sequential offload. Sequential is the default now,
+# VIMA_OFFLOAD=model restores the old behaviour for A/B.
+if os.environ.get("VIMA_OFFLOAD") == "model":
+    pipe.enable_model_cpu_offload()
+else:
+    pipe.enable_sequential_cpu_offload()
+print("offload", os.environ.get("VIMA_OFFLOAD", "sequential"), flush=True)
 pipe.vae.enable_tiling()
 pipe.vae.enable_slicing()
 pipe.enable_attention_slicing()
@@ -264,10 +272,35 @@ for name, driver, seed, prompt in LEGS:
         continue
     control = depth_control(load_driver(find(driver), name), name)
     mask = [Image.new("RGB", (W, H), (255, 255, 255)) for _ in control]  # white = generate
+    # v6 latent diagnostics: v5 roundtrip passed (125.7) yet both takes
+    # decoded luma 0.3, so black is born in generation, not decode.
+    # Print latent stats through denoising; NaN latents can only decode
+    # black, so fail fast instead of burning a full sequential-offload
+    # take (~38min) to learn nothing new.
+    def _latent_cb(_pipe, step, _timestep, kwargs):
+        lat = kwargs.get("latents")
+        if lat is not None and step in (0, 1, 4, 9, 19, 29):
+            lf = lat.detach().float()
+            nan_frac = float(torch.isnan(lf).float().mean())
+            print(name, "step", step, "latent mean/std/min/max",
+                  round(float(lf.nan_to_num().mean()), 3),
+                  round(float(lf.nan_to_num().std()), 3),
+                  round(float(lf.nan_to_num().min()), 2),
+                  round(float(lf.nan_to_num().max()), 2),
+                  "nan_frac", round(nan_frac, 4), flush=True)
+            if nan_frac > 0:
+                raise RuntimeError(
+                    f"LATENT NAN at step {step} (frac {nan_frac:.4f}): "
+                    "fp16 transformer overflow, decode would be black; "
+                    "next lever is dtype, not guidance/ref")
+        return kwargs
     def gen(sd, gs):
         return pipe(prompt=prompt, negative_prompt=NEG, video=control, mask=mask,
                     reference_images=[ref], height=H, width=W, num_frames=N,
-                    num_inference_steps=35, guidance_scale=gs,
+                    num_inference_steps=int(os.environ.get("VIMA_STEPS", "30")),
+                    guidance_scale=gs,
+                    callback_on_step_end=_latent_cb,
+                    callback_on_step_end_tensor_inputs=["latents"],
                     generator=torch.Generator("cpu").manual_seed(sd)).frames[0]
     def mean_luma(frames):
         import numpy as np
@@ -275,7 +308,10 @@ for name, driver, seed, prompt in LEGS:
     # VIMA_GUIDANCE (Dec 28 22:55): if v5 roundtrip is healthy but the
     # leg is still black, fault is transformer/guidance; rerun at 5.0
     # via env + VIMA_TAG=v6g5 instead of editing code mid-session.
-    guidance = float(os.environ.get("VIMA_GUIDANCE", "6.0"))
+    # Default 5.0/30 steps = the v1/v2 config, the only one that ever
+    # produced visible legs; 6.0/35 (v3+) produced pure black 0.1-0.3
+    # across v4+v5, six takes. Env still overrides for A/B.
+    guidance = float(os.environ.get("VIMA_GUIDANCE", "5.0"))
     print(name, "guidance", guidance, "seed", seed, flush=True)
     out = gen(seed, guidance)
     luma = mean_luma(out)
