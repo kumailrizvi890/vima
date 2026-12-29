@@ -137,16 +137,26 @@ export function judgeFrames(frames, w, h) {
     lumSum += 0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2]; lumN++;
   }
   const meanLuma = Math.round((lumSum / Math.max(1, lumN)) * 10) / 10;
+  // Blue-saturation gate (Dec 28 18:55): VACE leg1 v2 sky/road went pure
+  // saturated blue (mean blue excess 35-41) vs leg2 tunnel ~5 and the
+  // Porsche snow bar neutral dusk. Excess over 22 hard-fails to reroll;
+  // finish grade desat is a safety net, never the fix.
+  let blueSum = 0, blueN = 0;
+  for (const f of frames) for (let i = 0; i < f.length; i += 16) {
+    blueSum += Math.max(0, f[i + 2] - Math.max(f[i], f[i + 1])); blueN++;
+  }
+  const blueExcess = Math.round((blueSum / Math.max(1, blueN)) * 10) / 10;
   const fails = [];
   if (meanLuma < 30) fails.push(`crushed blacks underexposed (mean luma ${meanLuma})`);
+  if (blueExcess > 22) fails.push(`oversaturated blue (blue excess ${blueExcess})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = meanLuma < 30 ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || blueExcess > 22) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 

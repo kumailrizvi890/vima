@@ -55,15 +55,20 @@ def find(name):
             return h
     raise FileNotFoundError(name)
 
-def load_driver(path):
+CROP = {"leg1": (0.50, 0.54), "leg2": (0.46, 0.54)}  # cx, cy car centre
+def load_driver(path, leg="leg1"):
+    # v4 (Dec 28 18:55): 0.86 crop left car ~25% of frame height with 40%
+    # empty foreground and leg1 window frame in depth, VACE copied both.
+    # 0.74 car-centred crop verified on driver frames: whole car, larger,
+    # frame reduced to a thin edge strip. 0.68 cropped the nose, rejected.
     frames = list(iio.imiter(path))
     idx = [round(i * (len(frames) - 1) / (N - 1)) for i in range(N)]
-    out=[]
+    cx, cy = CROP.get(leg, (0.5, 0.54)); out=[]
     for i in idx:
         im=Image.fromarray(frames[i]).convert("RGB")
-        w,h=im.size; cw,ch=int(w*0.86),int(h*0.86)
-        im=im.crop(((w-cw)//2,int(h*0.07),(w+cw)//2,int(h*0.07)+ch)).resize((W,H))
-        out.append(im)
+        w,h=im.size; cw,ch=int(w*0.74),int(h*0.74)
+        x0=min(max(int(w*cx)-cw//2,0),w-cw); y0=min(max(int(h*cy)-ch//2,0),h-ch)
+        out.append(im.crop((x0,y0,x0+cw,y0+ch)).resize((W,H)))
     return out
 
 def depth_control(frames, name):
@@ -85,7 +90,7 @@ def depth_control(frames, name):
 LEGS_ALL = ["leg1", "leg2"]
 if os.environ.get("VIMA_DEPTH_ONLY") == "1":
     for name in ([ONLY] if ONLY else LEGS_ALL):
-        depth_control(load_driver(find(f"{name}-driver.mp4")), name)
+        depth_control(load_driver(find(f"{name}-driver.mp4"), name), name)
     print("DEPTH ONLY DONE: judge depth-control mp4s (car silhouette, "
           "scale growth, tunnel strips) before any VACE leg")
     sys.exit(0)
@@ -111,17 +116,17 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        "full-width neon light bar, boxy clay buildings, underexposed, pitch black, "
        "too dark, badge, emblem, hanging slabs, window frame, empty foreground, "
        "blue license plate, white license plate, registration plate, number plate, "
-       "plate recess, brand emblem, trunk lettering, "
+       "plate recess, brand emblem, trunk lettering, saturated blue sky, window pole, "
        "vast empty road, distant small car, black sky, crushed blacks")
 LEGS = [
-    ("leg1", "leg1-driver.mp4", 2042,
-     "bright well exposed blue hour dusk photoreal matte black debadged luxury sports sedan diecast concept model, smooth blank unmarked trunk panel and clean rear bumper on a rainy "
-     "windowsill growing seamlessly to a full size real car on a wet street at dusk, car large and close "
+    ("leg1", "leg1-driver.mp4", 3042,
+     "bright well exposed neutral dusk photoreal matte black debadged luxury sports sedan concept car, smooth blank unmarked trunk panel and clean rear bumper on a wet "
+     "city street at dusk, car large and close "
      "filling the frame width, only a small strip of wet road below, bright city glow and lit windows behind, "
      "rear three-quarter from behind-left, both segmented deep red taillights glowing, black "
      "wheels, streetlights, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
      "and black wheels, imperfect handheld phone video, slight shake"),
-    ("leg2", "leg2-driver.mp4", 2043,
+    ("leg2", "leg2-driver.mp4", 3043,
      "bright well exposed photoreal matte black debadged luxury sports sedan concept car, smooth blank unmarked trunk panel and clean rear bumper, driving through a brightly lit wet tunnel "
      "at night, rear three-quarter from behind-left tracking, both segmented deep red "
      "taillights glowing, black wheels turning with road speed, light strips "
@@ -129,49 +134,81 @@ LEGS = [
      "and black wheels, imperfect handheld phone video, slight shake"),
 ]
 
+# v4 finish (Dec 28 18:55, tested on v2 frames): old blur*0.35 fill left
+# a visible grey-blue plate rectangle. Ring-median near-black panel fill
+# + grain reads as trunk panel; neutral-rectangle detection catches grey
+# plates too, solidity check spares wheel/exhaust highlights. Grade tames
+# leg1 oversaturated blue (excess 35-41) without killing taillight red.
 def plate_scrub(frames):
-    """Finish pass: v2 invented a blue plate both legs despite ref+negative.
-    Detect bright blue plate rectangles in rear band, feather-fill panel tone.
-    Tested on v2: leg2 4/4 sampled, leg1 3/4 (small early plate)."""
     import numpy as np
-    from PIL import ImageFilter
-    total=0; out=[]
+    from PIL import Image, ImageFilter
+    total = 0; out = []
+    rng = np.random.default_rng(7)
     for frame in frames:
-        a=np.asarray(frame).astype(np.int16); H,W,_=a.shape
-        r,g,b=a[...,0],a[...,1],a[...,2]
-        m=(b>90)&(b>r+35)&(b>=g-10)
-        band=np.zeros_like(m); band[int(H*.47):int(H*.585), int(W*.50):]=True; band[int(H*.50):int(H*.585), int(W*.32):]=True  # small-car frames plate sits left
-        m&=band
-        seen=np.zeros_like(m); mask=np.zeros((H,W),dtype=np.uint8); hits=0
-        ys,xs=np.where(m)
-        pts=set(zip(ys.tolist(),xs.tolist()))
+        a = np.asarray(frame).astype(np.int16); H, W, _ = a.shape
+        r, g, b = a[..., 0], a[..., 1], a[..., 2]
+        blue = (b > 80) & (b > r + 30)
+        neutral = ((np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)) < 28) & (r > 65) & (r < 190)
+        m = blue | neutral
+        band = np.zeros_like(m)
+        band[int(H*.45):int(H*.60), int(W*.30):] = True
+        m &= band
+        seen = set(zip(*np.where(m))) if m.any() else set()
+        mask = np.zeros((H, W), dtype=np.uint8); hits = 0; boxes = []
+        pts = {(int(y), int(x)) for y, x in seen}
         while pts:
-            seed=pts.pop(); stack=[seed]; comp=[seed]
+            seed = pts.pop(); stack = [seed]; comp = [seed]
             while stack:
-                y,x=stack.pop()
-                for nb in ((y+1,x),(y-1,x),(y,x+1),(y,x-1)):
-                    if nb in pts: pts.discard(nb); stack.append(nb); comp.append(nb)
-            cy=[c[0] for c in comp]; cx=[c[1] for c in comp]
-            bw,bh=max(cx)-min(cx)+1, max(cy)-min(cy)+1
-            if 70<=len(comp)<=2500 and 18<=bw<=100 and 8<=bh<=40 and bw/bh>1.5:
-                mask[max(0,min(cy)-2):min(H,max(cy)+3), max(0,min(cx)-3):min(W,max(cx)+4)]=255; hits+=1
-        total+=hits
-        if not hits: out.append(frame); continue
-        orig=np.asarray(frame).copy()
-        fill=np.asarray(Image.fromarray(orig).filter(ImageFilter.GaussianBlur(14))).astype(np.float32)*0.35
-        mk=np.asarray(Image.fromarray(mask).filter(ImageFilter.GaussianBlur(3))).astype(np.float32)[...,None]/255
-        out.append(Image.fromarray(np.clip(orig*(1-mk)+fill*mk,0,255).astype("uint8")))
-    print("plate scrub hits", total, "frames", len(frames), flush=True)
+                y, x = stack.pop()
+                for nb in ((y+1, x), (y-1, x), (y, x+1), (y, x-1)):
+                    if nb in pts:
+                        pts.discard(nb); stack.append(nb); comp.append(nb)
+            cy = [c[0] for c in comp]; cx = [c[1] for c in comp]
+            bw, bh = max(cx)-min(cx)+1, max(cy)-min(cy)+1
+            if 60 <= len(comp) <= 3000 and 16 <= bw <= 110 and 7 <= bh <= 42 and bw/max(bh,1) > 1.4 and len(comp) >= 0.5*bw*bh:
+                y0, y1 = max(0, min(cy)-2), min(H, max(cy)+3)
+                x0, x1 = max(0, min(cx)-3), min(W, max(cx)+4)
+                mask[y0:y1, x0:x1] = 255; hits += 1; boxes.append((y0, y1, x0, x1))
+        total += hits
+        if not hits:
+            out.append(frame); continue
+        orig = np.asarray(frame).astype(np.float32)
+        fill = orig.copy()
+        for (y0, y1, x0, x1) in boxes:
+            # ring around plate = trunk panel tone (exclude taillight red)
+            ry0, ry1 = max(0, y0-14), min(H, y1+10)
+            rx0, rx1 = max(0, x0-16), min(W, x1+16)
+            ring = orig[ry0:ry1, rx0:rx1].reshape(-1, 3)
+            keep = ring[(ring[:, 0] < 90)]  # drop red taillight pixels
+            tone = np.median(keep if len(keep) > 50 else ring, axis=0)
+            tone = np.clip(tone * 0.8, 0, 60)  # panel is near-black, never grey
+            grain = rng.normal(0, 3.5, (y1-y0, x1-x0, 1))
+            fill[y0:y1, x0:x1] = np.clip(tone + grain, 0, 255)
+        mk = np.asarray(Image.fromarray(mask).filter(ImageFilter.GaussianBlur(2.5))).astype(np.float32)[..., None] / 255
+        out.append(Image.fromarray(np.clip(orig*(1-mk) + fill*mk, 0, 255).astype("uint8")))
+    print("plate scrub v4 hits", total, "frames", len(frames))
     return out
+
+def grade_v4(frame):
+    import numpy as np
+    from PIL import Image
+    """Tame oversaturated blue (leg1 v2) without killing taillight red."""
+    a = np.asarray(frame).astype(np.float32)
+    lum = (0.299*a[...,0] + 0.587*a[...,1] + 0.114*a[...,2])[..., None]
+    a = lum + (a - lum) * 0.82            # global desat
+    blue_excess = np.clip(a[..., 2] - np.maximum(a[...,0], a[...,1]), 0, None)
+    a[..., 2] -= blue_excess * 0.35       # pull pure-blue sky toward neutral dusk
+    return Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
+
 
 for name, driver, seed, prompt in LEGS:
     if ONLY and name != ONLY:
         continue
-    dst = f"{OUT}/c63-{name}-vace-v3.mp4"
+    dst = f"{OUT}/c63-{name}-vace-v4.mp4"
     if os.path.exists(dst):
         print(name, "checkpoint exists, skipping")
         continue
-    control = depth_control(load_driver(find(driver)), name)
+    control = depth_control(load_driver(find(driver), name), name)
     mask = [Image.new("RGB", (W, H), (255, 255, 255)) for _ in control]  # white = generate
     def gen(sd, gs):
         return pipe(prompt=prompt, negative_prompt=NEG, video=control, mask=mask,
@@ -191,6 +228,6 @@ for name, driver, seed, prompt in LEGS:
         if luma2 > luma:
             out, luma = out2, luma2
     print(name, "EXPOSURE GATE", "PASS" if luma >= 30 else "FAIL", round(luma, 1))
-    export_to_video(plate_scrub(out), dst, fps=FPS)
+    export_to_video([grade_v4(f) for f in plate_scrub(out)], dst, fps=FPS)
     print(name, "done, peak GB", round(torch.cuda.max_memory_allocated() / 1e9, 2))
 print("PROOF DONE: judge both legs vs Porsche snow bar before any posting")
