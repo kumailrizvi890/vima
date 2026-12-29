@@ -84,7 +84,7 @@ def load_driver(path, leg="leg1"):
         # v12 (Dec 29 07:55): v10full output cropped car at both edges;
         # 0.74 depth left no margin for VACE drift. 0.84 proof-sheeted
         # (crop-proof.jpg): whole car end frames, still ~85% width.
-        _frac=float(os.environ.get("VIMA_CROP","0.84"))
+        _frac=float(os.environ.get("VIMA_CROP","0.90"))  # v13: 0.84 still cropped (edge .61)
         cw,ch=int(w*_frac),int(h*_frac)
         x0=min(max(int(w*cx)-cw//2,0),w-cw); y0=min(max(int(h*cy)-ch//2,0),h-ch)
         out.append(im.crop((x0,y0,x0+cw,y0+ch)).resize((W,H)))
@@ -135,8 +135,12 @@ _a=_np.asarray(ref).astype(_np.float32)/255.0
 # scale to target luma 78 (proof ref-lift-proof.jpg, scale 0.93 on
 # gated ref): car stays matte black, night sky stays night.
 _b=_a**0.62
-_scale=float(_np.clip((78.0/255.0)/max(float(_b.mean()),1e-6),0.6,1.3))
-print("ref lift gamma0.62 adaptive scale",round(_scale,3),"target luma 78",flush=True)
+# v13 (Dec 29 10:55): v12 target 78 stacked with night prompt + dark
+# negatives and exposure collapsed (f0 76 -> late 28, decodeA late
+# 4.1). Judge target 100-110; VIMA_REF_LUMA overrides for A/B.
+_ref_target=float(os.environ.get("VIMA_REF_LUMA","105"))
+_scale=float(_np.clip((_ref_target/255.0)/max(float(_b.mean()),1e-6),0.6,1.6))
+print("ref lift gamma0.62 adaptive scale",round(_scale,3),"target luma",_ref_target,flush=True)
 ref=Image.fromarray((_np.clip(_b*_scale,0,1)*255).astype("uint8"))
 _ref_luma = float(_np.asarray(ref, dtype=_np.float32).mean())
 print("ref lifted mean luma", round(_ref_luma, 1), flush=True)
@@ -246,16 +250,16 @@ else:
 NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view, "
        "top-down view, orbit, gimbal glide, silver car, grey car, wing, spoiler, "
        "warped wheels, extra wheels, morphing body, static frame, "
-       "full-width neon light bar, boxy clay buildings, underexposed, pitch black, "
-       "too dark, badge, emblem, hanging slabs, window frame, empty foreground, "
+       "full-width neon light bar, boxy clay buildings, "
+       "badge, emblem, hanging slabs, window frame, empty foreground, "
        "blue license plate, white license plate, registration plate, number plate, "
        "plate recess, brand emblem, trunk lettering, saturated blue sky, window pole, "
-       "vast empty road, distant small car, black sky, crushed blacks, "
+       "vast empty road, distant small car, "
        "beige sky, daytime, daylight, maroon car, burgundy car, red car body, "
        "washed out, pale roof, saturated red floor, red road, orange sky")
 LEGS = [
-    ("leg1", "leg1-driver.mp4", 3042,
-     "photoreal matte black debadged luxury sports sedan concept car at night, deep blue-grey night sky, smooth blank unmarked trunk panel and clean rear bumper on a wet "
+    ("leg1", "leg1-driver.mp4", 4051,
+     "photoreal matte black debadged luxury sports sedan concept car at blue hour, bright blue-hour city glow, clearly lit body panels, deep blue-grey sky, smooth blank unmarked trunk panel and clean rear bumper on a wet "
      "city street at night, whole car centered inside the frame with clear margin on both sides, camera pulled back, bright ambient city light on body panels, car large and close "
      "filling the frame width, only a small strip of wet road below, bright city glow and lit windows behind, "
      "rear three-quarter from behind-left, both segmented deep red taillights glowing, black "
@@ -447,9 +451,32 @@ for name, driver, seed, prompt in LEGS:
                       round(luma, 1), flush=True)
                 return dec, luma
             except Exception as e:
+                # v13: sequential-offload meta-tensor killed every
+                # in-pipeline decode in v12; fresh fp32 VAE decoded
+                # fine. Fall back per-decode so a/c/alpha all save.
                 print(name, "DECODE PROBE", tag, "failed:", repr(e),
-                      flush=True)
-                return None, -1.0
+                      "fresh-VAE fallback", flush=True)
+                try:
+                    _fresh = AutoencoderKLWan.from_pretrained(
+                        MODEL, subfolder="vae",
+                        torch_dtype=torch.float32).to("cuda")
+                    try:
+                        _fresh.enable_tiling(); _fresh.enable_slicing()
+                    except Exception:
+                        pass
+                    with torch.no_grad():
+                        dec = _fresh.decode(lat.to(
+                            "cuda", dtype=torch.float32)).sample
+                    del _fresh
+                    torch.cuda.empty_cache()
+                    luma = float(((dec.float().clamp(-1, 1) + 1) * 127.5).mean())
+                    print(name, "DECODE PROBE", tag, "fresh mean luma",
+                          round(luma, 1), flush=True)
+                    return dec, luma
+                except Exception as e2:
+                    print(name, "DECODE PROBE", tag, "fresh failed:",
+                          repr(e2), flush=True)
+                    return None, -1.0
         dec_a, luma_a = _decode("a manual-norm tiling-as-is",
                                 zf.cpu() * _std.cpu() + _mean.cpu())
         try:
@@ -506,9 +533,18 @@ for name, driver, seed, prompt in LEGS:
                   flush=True)
             del _fresh
             torch.cuda.empty_cache()
+        # v13 alpha probe: v12 manual-norm (alpha=1) crushed late
+        # frames (late luma 4.1) while raw (alpha=0) carried detail
+        # at late 28.8 with color shift. Save alpha=0.5 midpoint
+        # decode in the same session so exposure choice is judged
+        # from files, not another 32-min generation.
+        dec_alpha, _luma_alpha = _decode(
+            "alpha0.5 midpoint",
+            zf.cpu() * (_std.cpu() * 0.5) + (_mean.cpu() * 0.5))
         # Save a + c side by side files for color A/B judging.
         for _tag, _dec in (("decodeA-manualnorm", dec_a),
-                           ("decodeC-raw", dec_c)):
+                           ("decodeC-raw", dec_c),
+                           ("decodeAlpha05", dec_alpha)):
             if _dec is None:
                 continue
             try:
@@ -531,7 +567,7 @@ for name, driver, seed, prompt in LEGS:
     # Default 5.0/30 steps = the v1/v2 config, the only one that ever
     # produced visible legs; 6.0/35 (v3+) produced pure black 0.1-0.3
     # across v4+v5, six takes. Env still overrides for A/B.
-    guidance = float(os.environ.get("VIMA_GUIDANCE", "5.0"))
+    guidance = float(os.environ.get("VIMA_GUIDANCE", "3.8"))  # v13: 5.0 over-followed night prompt
     print(name, "guidance", guidance, "seed", seed, flush=True)
     out = gen(seed, guidance)
     luma = mean_luma(out)

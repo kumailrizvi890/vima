@@ -137,6 +137,24 @@ export function judgeFrames(frames, w, h) {
     lumSum += 0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2]; lumN++;
   }
   const meanLuma = Math.round((lumSum / Math.max(1, lumN)) * 10) / 10;
+  // Exposure-collapse gate (Dec 29 10:55): v12 leg1 starts readable
+  // (f0 luma 76) then collapses (late-half 28, ratio 0.38; decodeA
+  // late 4.1) while mean luma 38 passed the exposure gate. Porsche
+  // bar ratio 0.87, v10full legs 0.97/0.90. Late-half/first under
+  // 0.55 with late luma under 45 hard-fails: a take that dies
+  // mid-shot is not saved by a bright first frame.
+  const frameLumas = frames.map((f) => {
+    let s = 0, n = 0;
+    for (let i = 0; i < f.length; i += 16) {
+      s += 0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2]; n++;
+    }
+    return s / Math.max(1, n);
+  });
+  const lateFrames = frameLumas.slice(Math.floor(frameLumas.length / 2));
+  const lateLuma = Math.round((lateFrames.reduce((s, v) => s + v, 0)
+    / Math.max(1, lateFrames.length)) * 10) / 10;
+  const collapseRatio = frameLumas[0] > 1
+    ? Math.round((lateLuma / frameLumas[0]) * 1000) / 1000 : 1;
   // Blue-saturation gate (Dec 28 18:55): VACE leg1 v2 sky/road went pure
   // saturated blue (mean blue excess 35-41) vs leg2 tunnel ~5 and the
   // Porsche snow bar neutral dusk. Excess over 22 hard-fails to reroll;
@@ -318,6 +336,7 @@ export function judgeFrames(frames, w, h) {
   if (affineRatio !== null && affineRatio < 0.35 && !fails.includes("stills fake")) fails.push("stills fake");
   if (bandDarkFrac > 0.55) fails.push("silhouette blacks");
   if (meanLuma < 30) fails.push(`crushed blacks underexposed (mean luma ${meanLuma})`);
+  if (collapseRatio < 0.55 && lateLuma < 45) fails.push(`exposure collapse (late luma ${lateLuma}, ratio ${collapseRatio})`);
   if (blueExcess > 22) fails.push(`oversaturated blue (blue excess ${blueExcess})`);
   if (warmExcess > 14) fails.push(`warm color shift (warm excess ${warmExcess})`);
   if (roadRedExcess > 18) fails.push(`saturated red road (road red excess ${roadRedExcess})`);
@@ -329,8 +348,8 @@ export function judgeFrames(frames, w, h) {
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, bandDarkFrac, alignResidual, zoomRatio, affineRatio, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, bandDarkFrac, alignResidual, zoomRatio, affineRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -484,6 +503,7 @@ export function rerollFix(judge) {
     "flicker": "stable exposure, consistent lighting, no flicker no pulsing",
     "silhouette blacks": "car body readable with rim light and panel reflections, wheels and arches visible, never pure black silhouette",
     "crushed blacks": "brighter readable night exposure, lit wet street, car panels and wheels clearly visible",
+    "exposure collapse": "bright blue-hour city glow held from first frame to last, clearly lit body panels and wheels in every frame, stable exposure never darkening mid-shot",
     "oversaturated blue": "neutral dusk color, warm streetlight mixed with cool night, never saturated blue wash",
     "warm color shift": "matte black car at night, deep blue-grey night sky, neutral color balance, never beige sky never burgundy paint never daytime",
     "saturated red road": "dark grey wet asphalt, only a faint red reflection under the taillights, neutral tunnel light",
