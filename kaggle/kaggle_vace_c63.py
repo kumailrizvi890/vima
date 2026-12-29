@@ -256,7 +256,7 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
 LEGS = [
     ("leg1", "leg1-driver.mp4", 3042,
      "photoreal matte black debadged luxury sports sedan concept car at night, deep blue-grey night sky, smooth blank unmarked trunk panel and clean rear bumper on a wet "
-     "city street at night, whole car inside the frame with margin on both sides, car large and close "
+     "city street at night, whole car centered inside the frame with clear margin on both sides, camera pulled back, bright ambient city light on body panels, car large and close "
      "filling the frame width, only a small strip of wet road below, bright city glow and lit windows behind, "
      "rear three-quarter from behind-left, both segmented deep red taillights glowing, black "
      "wheels, streetlights, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
@@ -484,7 +484,28 @@ for name, driver, seed, prompt in LEGS:
               round(luma_c, 1), round(luma_d, 1), flush=True)
         chosen = dec_a if dec_a is not None else dec_b
         if chosen is None:
-            raise RuntimeError("DECODE: manual-norm a and b both failed")
+            # v13 (Dec 29 08:55): v12 leg1 latents healthy (mean -0.091
+            # std 1.285) but every in-pipeline decode hit meta-tensor
+            # under sequential offload; recovery with a fresh fp32 VAE
+            # on CUDA decoded luma 35.1. Build that in: never lose a
+            # 32-min generation to offload state again.
+            print(name, "DECODE fresh-VAE fallback (meta/offload)", flush=True)
+            _fresh = AutoencoderKLWan.from_pretrained(
+                MODEL, subfolder="vae", torch_dtype=torch.float32).to("cuda")
+            try:
+                _fresh.enable_tiling(); _fresh.enable_slicing()
+            except Exception:
+                pass
+            with torch.no_grad():
+                chosen = _fresh.decode(
+                    (zf.cpu() * _std.cpu() + _mean.cpu()).to(
+                        "cuda", dtype=torch.float32)).sample
+            dec_a = chosen
+            print(name, "DECODE PROBE fresh mean luma",
+                  round(float(((chosen.float().clamp(-1, 1) + 1) * 127.5).mean()), 1),
+                  flush=True)
+            del _fresh
+            torch.cuda.empty_cache()
         # Save a + c side by side files for color A/B judging.
         for _tag, _dec in (("decodeA-manualnorm", dec_a),
                            ("decodeC-raw", dec_c)):
