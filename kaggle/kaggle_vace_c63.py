@@ -263,7 +263,11 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        "vast empty road, distant small car, "
        "towering buildings, buildings filling the frame, giant facades, black gap, dark dip, "
        "beige sky, daytime, daylight, maroon car, burgundy car, red car body, "
-       "washed out, pale roof, saturated red floor, red road, orange sky, second car, duplicate car, traffic")
+       "washed out, pale roof, saturated red floor, red road, orange sky, second car, duplicate car, traffic, "
+       # v19 (Dec 29 19:55): v18 depth vertical planes rendered as giant
+       # mirror/glass slabs in every decode. Name them out.
+       "mirror panel, glass panel, reflective slab, billboard, blank screen, glass monolith, "
+       "purple reflections, magenta reflections, black band under car")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 4051,
      # v15 (Dec 29 13:55): v13 prompt contradicted itself (pulled back
@@ -610,7 +614,20 @@ for name, driver, seed, prompt in LEGS:
             _per = _v.mean(dim=(0, 1, 3, 4))
             _mean = float(_per.mean())
             _late = float(_per[-max(1, len(_per) // 4):].mean())
-            return _mean, _late, (_late / _mean if _mean > 0 else 0)
+            # v19: penalise decodes the judge hard-fails (black sill
+            # band late, purple reflections). v18 A bottomDark 0.607
+            # shipped over C 0.06 on ratio alone. Penalty in ratio
+            # units; A keeps only a small colour-correct bonus below.
+            _late_v = _v[:, :, -max(1, _v.shape[2] // 2):]
+            _luma = 0.299 * _late_v[:, 0] + 0.587 * _late_v[:, 1] + 0.114 * _late_v[:, 2]
+            _bd = float((_luma[:, :, int(_luma.shape[2] * 0.81):] < 25).float().mean())
+            _r, _g, _b = _late_v[:, 0], _late_v[:, 1], _late_v[:, 2]
+            _pu = float(((_r > 60) & (_b > 60) &
+                         (_g < 0.75 * torch.minimum(_r, _b))).float().mean())
+            _pen = max(0.0, _bd - 0.08) * 2.0 + max(0.0, _pu - 0.008) * 10.0
+            print("decode stats bottomDark", round(_bd, 3),
+                  "purple", round(_pu, 3), "penalty", round(_pen, 3), flush=True)
+            return _mean, _late, ((_late / _mean if _mean > 0 else 0) - _pen)
         _cands = [(t, d, _stats(d)) for t, d in
                   (("A", dec_a), ("C", dec_c), ("alpha", dec_alpha),
                    ("alpha025", dec_a25), ("alpha075", dec_a75),
@@ -623,7 +640,7 @@ for name, driver, seed, prompt in LEGS:
             # only wins with a decisive ratio advantage over 0.05.
             _a = next((c for c in _cands if c[0] == "A"), None)
             _cands.sort(key=lambda c: c[2][2], reverse=True)
-            if _a and _cands[0][0] != "A" and _cands[0][2][2] - _a[2][2] <= 0.05:
+            if _a and _cands[0][0] != "A" and _cands[0][2][2] - _a[2][2] <= 0.02:
                 print(name, "DECODE pick override to A (raw margin",
                       round(_cands[0][2][2] - _a[2][2], 3), "<= 0.05)", flush=True)
                 _cands = [_a] + [c for c in _cands if c[0] != "A"]
