@@ -288,7 +288,10 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        # v26/v27: scanline grid + soft car; v27 floating car (depth misalign).
        "floating car, car hovering above street, scanlines, mesh grid overlay, soft focus, blurry car, "
        # v30 (Dec 30 09:55): v24 near-static (motion 2.1 vs driver 8.5).
-       "near-static, frozen motion, static camera, grey sky void")
+       "near-static, frozen motion, static camera, grey sky void, "
+       # v31 (Dec 30 10:55): v24 exposure flicker + no tail pair.
+       "flickering exposure, pulsing brightness, one taillight only, "
+       "single continuous light bar")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 4051,
      # v15 (Dec 29 13:55): v13 prompt contradicted itself (pulled back
@@ -930,6 +933,41 @@ for name, driver, seed, prompt in LEGS:
           "PASS" if not (_sky_sat < 12 and _sky_luma > 75) else "FAIL",
           "skySat", round(_sky_sat, 1), "skyLuma", round(_sky_luma, 1),
           "(ref 34/46, v24 7/100)", flush=True)
+    # v31 flicker + tail-pair gates (Dec 30 10:55): app judge names
+    # flicker / one-taillight but kaggle gates did not, so a leg could
+    # pass every kaggle gate and still pulse or merge tails into one
+    # bar. Measured 240x426: v24 stepStd 0.90 altFrac 0.49, tail
+    # clusters 0; driver 0.48/0.37, clusters 3; gated ref clusters 2
+    # (both tails sit right of centre in rear 3/4, so count separated
+    # red column clusters in the tail band, never left/right halves).
+    def _flicker_tails(frames):
+        import numpy as np
+        lums = [float(np.asarray(f, dtype=np.float32).mean()) for f in frames]
+        steps = np.diff(lums)
+        step_std = float(steps.std()) if len(steps) else 0.0
+        alt = float(np.mean(np.sign(steps[1:]) != np.sign(steps[:-1]))) if len(steps) > 2 else 0.0
+        counts = []
+        for f in frames[len(frames) // 2:]:
+            a = np.asarray(f).astype(np.int16); H, W = a.shape[:2]
+            red = (a[..., 0] > 90) & (a[..., 0] - a[..., 1] > 50) & (a[..., 0] - a[..., 2] > 40)
+            col = red[int(H * 0.35):int(H * 0.72)].mean(axis=0) > 0.01
+            n, run = 0, 0
+            for v in col:
+                run = run + 1 if v else 0
+                if not v and run == 0:
+                    pass
+                if v and run == 3:
+                    n += 1
+            counts.append(n)
+        counts.sort()
+        return step_std, alt, counts[len(counts) // 2] if counts else 0
+    _step_std, _alt, _tail_clusters = _flicker_tails(out)
+    print(name, "FLICKER GATE",
+          "PASS" if (_step_std <= 0.75 and _alt <= 0.45) else "FAIL",
+          "stepStd", round(_step_std, 2), "altFrac", round(_alt, 2),
+          "(driver 0.48/0.37, v24 0.90/0.49)", flush=True)
+    print(name, "TAIL PAIR GATE", "PASS" if _tail_clusters >= 2 else "FAIL",
+          "clusters", _tail_clusters, "(ref 2, driver 3, v24 0)", flush=True)
     if luma < 5:
         print(name, "SYSTEMATIC BLACK: aborting remaining legs, check ref path/VAE dtype before rerun", flush=True)
         export_to_video(out, dst.replace(".mp4", "-prescrub.mp4"), fps=FPS)
