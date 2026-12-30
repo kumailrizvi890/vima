@@ -285,8 +285,8 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        # v25 (Dec 30 02:55): v24 grey sky, pale pink taillights, grey plate
        # blob invented on trunk despite scrub (only ~12 luma over panel).
        "grey overcast sky, pale pink taillights, grey plate rectangle, plate holder, washed first frame, "
-       # v26 (Dec 30 04:55): v24 sky void + scanline grid + soft car.
-       "vast empty sky, scanlines, mesh grid overlay, soft focus, blurry car")
+       # v26/v27: scanline grid + soft car; v27 floating car (depth misalign).
+       "floating car, car hovering above street, scanlines, mesh grid overlay, soft focus, blurry car")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 4051,
      # v15 (Dec 29 13:55): v13 prompt contradicted itself (pulled back
@@ -310,7 +310,7 @@ LEGS = [
      # v20 (Dec 29 21:55): ref buildings vs void depth vs skyline prompt
      # made VACE invent slabs. Ref/depth/prompt now all open sky, low
      # horizon only, no sill slab (white depth band removed offline).
-     "light tracing the roofline and rear fender, car dominant in frame with horizon in the upper third, deep blue hour sky above, only a low "
+     "light tracing the roofline and rear fender, car anchored in the lower center with roof near the middle of frame and wheels planted on the wet street in the lower third, deep blue hour sky filling the upper half, only a low "
      "dark horizon line far behind the car, no buildings, smooth wet street foreground, "
      "exposure held bright through the whole transition, wet reflections, imperfect handheld shake"),
     ("leg2", "leg2-driver.mp4", 3043,
@@ -475,6 +475,23 @@ for name, driver, seed, prompt in LEGS:
         if not (0.38 <= _w0 <= 0.62 and 0.60 <= _w1 <= 0.88 and _bot <= 120):
             sys.exit(f"DEPTH SCALE GATE: car core {_w0:.2f}->{_w1:.2f} bottom {_bot:.0f} "
                      "does not match prompt fill-width reveal, rebuild depth (v24), do not burn")
+        # v27 (Dec 30 05:55): v26 depth shifted up 15% to cut sky void,
+        # but that broke ref alignment: depth car bottom 0.57 vs ref
+        # wheels ~0.72, car floats, prompt horizon-upper-third fought
+        # both. Ref roof ~0.48, wheels ~0.72. Depth bright bbox must
+        # sit on the street like the ref, fail closed before burn.
+        def _bbox_y(_f):
+            _a = _np.asarray(_f.convert("L"), dtype=_np.float32)
+            _ys, _xs = _np.where(_a > 100)
+            return (float(_ys.min())/H, float(_ys.max())/H) if len(_ys) else (0.0, 0.0)
+        _t0, _b0 = _bbox_y(control[0]); _t1, _b1 = _bbox_y(control[-1])
+        print(name, "depth car bboxY first/last", round(_t0,3), round(_b0,3),
+              round(_t1,3), round(_b1,3), flush=True)
+        if not (0.50 <= _t0 <= 0.62 and 0.66 <= _b0 <= 0.78
+                and 0.44 <= _t1 <= 0.56 and 0.68 <= _b1 <= 0.80):
+            sys.exit(f"DEPTH ALIGN GATE: car bboxY {_t0:.2f}-{_b0:.2f} -> {_t1:.2f}-{_b1:.2f} "
+                     "does not match ref roof ~0.48 wheels ~0.72 (floating/misaligned "
+                     "depth like v26), rebuild depth, do not burn")
     mask = [Image.new("RGB", (W, H), (255, 255, 255)) for _ in control]  # white = generate
     # v6 latent diagnostics: v5 roundtrip passed (125.7) yet both takes
     # decoded luma 0.3, so black is born in generation, not decode.
