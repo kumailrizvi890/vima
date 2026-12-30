@@ -616,7 +616,17 @@ for name, driver, seed, prompt in LEGS:
                    ("alpha025", dec_a25), ("alpha075", dec_a75),
                    ("D", dec_d)) if _stats(d) and _stats(d)[0] >= 25]
         if _cands:
+            # v17 lesson: raw C won pick by ratio 1.028 vs A 1.008, a
+            # 0.02 margin, and shipped grainy halftone + purple
+            # reflections + washed taillights; A own-eyes cleaner.
+            # Manual-norm A is the color-correct decode: raw/alpha
+            # only wins with a decisive ratio advantage over 0.05.
+            _a = next((c for c in _cands if c[0] == "A"), None)
             _cands.sort(key=lambda c: c[2][2], reverse=True)
+            if _a and _cands[0][0] != "A" and _cands[0][2][2] - _a[2][2] <= 0.05:
+                print(name, "DECODE pick override to A (raw margin",
+                      round(_cands[0][2][2] - _a[2][2], 3), "<= 0.05)", flush=True)
+                _cands = [_a] + [c for c in _cands if c[0] != "A"]
             print(name, "DECODE pick", _cands[0][0],
                   "mean/late/ratio", [round(x, 3) for x in _cands[0][2]],
                   "all", [(c[0], [round(x, 1) for x in c[2][:2]],
