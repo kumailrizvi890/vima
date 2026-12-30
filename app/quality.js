@@ -380,6 +380,42 @@ export function judgeFrames(frames, w, h) {
   }
   redYs.sort((a, b) => a - b);
   const redY = redYs.length ? Math.round(redYs[Math.floor(redYs.length / 2)] * 1000) / 1000 : null;
+  // Second-car gate (Dec 29 16:55): v15 grew a second car right of frame
+  // late. Its taillights form a bright-red column run separated from the
+  // main car, >=25% of main red count, median Y offset >0.04 (farther
+  // car sits higher). Legit paired taillights share Y within ~0.02, so
+  // they never trip it. Median over late frames.
+  const dupRatios = [];
+  for (const f of frames.slice(Math.floor(frames.length / 2))) {
+    const bins = new Map();
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (f[i] > 60 && f[i] - f[i + 1] > 25 && f[i] - f[i + 2] > 25) {
+        const b = Math.floor(x / Math.max(1, w / 60));
+        if (!bins.has(b)) bins.set(b, []);
+        bins.get(b).push(y / h);
+      }
+    }
+    const runs = []; let cur = [];
+    for (const b of [...bins.keys()].sort((a, c) => a - c)) {
+      if (cur.length && b - cur[cur.length - 1] > 2) { runs.push(cur); cur = []; }
+      cur.push(b);
+    }
+    if (cur.length) runs.push(cur);
+    const stats = runs.map((r) => {
+      const ys = r.flatMap((b) => bins.get(b)).sort((a, c) => a - c);
+      return { n: ys.length, yMed: ys[Math.floor(ys.length / 2)] };
+    }).filter((r) => r.n > w * h * 0.0005).sort((a, c) => c.n - a.n);
+    if (stats.length >= 2) {
+      const sameCar = stats.filter((r) => Math.abs(r.yMed - stats[0].yMed) <= 0.04)
+        .reduce((sum, r) => sum + r.n, 0);
+      const dup = stats.filter((r) => Math.abs(r.yMed - stats[0].yMed) > 0.04)
+        .reduce((mx, r) => Math.max(mx, r.n), 0);
+      dupRatios.push(dup / Math.max(1, sameCar));
+    } else dupRatios.push(0);
+  }
+  dupRatios.sort((a, b) => a - b);
+  const dupRedRatio = dupRatios.length ? Math.round(dupRatios[Math.floor(dupRatios.length / 2)] * 1000) / 1000 : 0;
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -394,14 +430,15 @@ export function judgeFrames(frames, w, h) {
   if (barRunFrac > 0.35) fails.push(`full-width light bar (bar run ${barRunFrac})`);
   if (edgeDarkFrac > 0.18) fails.push(`car cropped at frame edge (edge dark ${edgeDarkFrac})`);
   if (redY !== null && redY < 0.58) fails.push(`empty foreground subject too high (redY ${redY})`);
+  if (dupRedRatio > 0.25) fails.push(`second car duplicate taillights (dupRed ${dupRedRatio})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -561,6 +598,7 @@ export function rerollFix(judge) {
     "saturated red road": "dark grey wet asphalt, only a faint red reflection under the taillights, neutral tunnel light",
     "full-width light bar": "two separate segmented red taillights with dark trunk panel between them, never a continuous light bar across the rear",
     "car cropped at frame edge": "whole car inside the frame with clear margin on every side, both taillights and nose visible, camera pulled back",
+    "second car duplicate taillights": "one single car alone in frame, empty wet street beside it, no other vehicle, no second set of taillights",
     "empty foreground subject too high": "car low in frame filling lower half, taillights in lower third, only a short strip of wet road below the wheels, buildings and sky above",
   };
   const parts = (judge?.fails || []).map((f) => fixes[f] || fixes[Object.keys(fixes).find((k) => f.startsWith(k))]).filter(Boolean);
