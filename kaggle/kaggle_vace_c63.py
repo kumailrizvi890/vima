@@ -291,7 +291,10 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        "near-static, frozen motion, static camera, grey sky void, "
        # v31 (Dec 30 10:55): v24 exposure flicker + no tail pair.
        "flickering exposure, pulsing brightness, one taillight only, "
-       "single continuous light bar")
+       "single continuous light bar, "
+       # v33 (Dec 30 12:55): never stills fake, name the Ken Burns modes.
+       "animated still photo, ken burns pan, zooming photograph, "
+       "frozen background, sliding photograph")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 4051,
      # v15 (Dec 29 13:55): v13 prompt contradicted itself (pulled back
@@ -998,6 +1001,65 @@ for name, driver, seed, prompt in LEGS:
           round(_purple, 4), flush=True)
     print(name, "TEXT GATE", "PASS" if _text_hard <= 0.01 else "FAIL",
           round(_text_hard, 4), "(Porsche snow 0.0044)", flush=True)
+    # v33 stills-fake gate (Dec 30 12:55): app judge hard-fails a
+    # panned/zoomed still (alignResidual <0.35, zoomRatio <0.45) but
+    # kaggle named neither, so a Ken Burns take could pass all 13
+    # gates (motion gate even rewards a pan). Ported at 64x64 gray,
+    # every 4th frame. Measured: align v24 1.000 driver 0.724
+    # Porsche 0.883 pan-still 0.000; zoom v24 0.963 driver 0.908
+    # Porsche 0.973. None (first==last) fails closed.
+    def _stills(frames):
+        import numpy as np
+        small = [np.asarray(f.convert("L").resize((64, 64)),
+                            dtype=np.float32) for f in frames[::4]]
+        ratios = []
+        for a, b in zip(small, small[1:]):
+            base = float(np.abs(a - b).mean())
+            if base < 2:
+                continue
+            best = base
+            for dy in range(-5, 6):
+                for dx in range(-5, 6):
+                    if not dx and not dy:
+                        continue
+                    ya, yb = max(0, dy), max(0, -dy)
+                    xa, xb = max(0, dx), max(0, -dx)
+                    hh, ww = 64 - abs(dy), 64 - abs(dx)
+                    best = min(best, float(np.abs(
+                        a[ya:ya + hh, xa:xa + ww]
+                        - b[yb:yb + hh, xb:xb + ww]).mean()))
+            ratios.append(best / base)
+        align = sum(ratios) / len(ratios) if ratios else None
+        a, b = small[0], small[-1]
+        base = float(np.abs(a - b).mean())
+        zoom = None
+        if base >= 2:
+            ys, xs = np.mgrid[0:64, 0:64].astype(np.float32)
+            best = base
+            for s in np.arange(0.8, 1.251, 0.01):
+                sx = 31.5 + (xs - 31.5) / s
+                sy = 31.5 + (ys - 31.5) / s
+                x0 = np.floor(sx).astype(int)
+                y0 = np.floor(sy).astype(int)
+                ok = (x0 >= 0) & (x0 < 63) & (y0 >= 0) & (y0 < 63)
+                fx, fy = sx - x0, sy - y0
+                x0c, y0c = np.clip(x0, 0, 62), np.clip(y0, 0, 62)
+                v = (b[y0c, x0c] * (1 - fx) * (1 - fy)
+                     + b[y0c, x0c + 1] * fx * (1 - fy)
+                     + b[y0c + 1, x0c] * (1 - fx) * fy
+                     + b[y0c + 1, x0c + 1] * fx * fy)
+                if ok.sum() > 2048:
+                    best = min(best, float(np.abs(a - v)[ok].mean()))
+            zoom = best / base
+        return align, zoom
+    _align, _zoom = _stills(out)
+    _stills_ok = (_align is not None and _align >= 0.35
+                  and _zoom is not None and _zoom >= 0.45)
+    print(name, "STILLS GATE", "PASS" if _stills_ok else "FAIL",
+          "align", round(_align, 3) if _align is not None else None,
+          "zoom", round(_zoom, 3) if _zoom is not None else None,
+          "(driver 0.724/0.908, Porsche 0.883/0.973, pan-still 0.000)",
+          flush=True)
     _gates = {"exposure": luma >= 30, "grid": _grid <= 0.6,
               "sharpness": _grad >= 3.0, "plate": _plate == 0,
               "tail": _tail >= 0.005, "reflection": _ground >= 0.01,
@@ -1006,7 +1068,7 @@ for name, driver, seed, prompt in LEGS:
               "flicker": _step_std <= 0.75 and _alt <= 0.45,
               "tail-pair": _tail_clusters >= 2,
               "collapse": _collapse >= 0.55, "purple": _purple <= 0.008,
-              "text": _text_hard <= 0.01}
+              "text": _text_hard <= 0.01, "stills-fake": _stills_ok}
     _failed = [k for k, v in _gates.items() if not v]
     print(name, "GATE SUMMARY", f"{len(_gates) - len(_failed)}/{len(_gates)} PASS",
           "FAILED:", ",".join(_failed) if _failed else "none",
