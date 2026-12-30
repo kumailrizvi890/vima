@@ -262,7 +262,7 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        "plate recess, brand emblem, trunk lettering, saturated blue sky, window pole, "
        "vast empty road, distant small car, "
        "beige sky, daytime, daylight, maroon car, burgundy car, red car body, "
-       "washed out, pale roof, saturated red floor, red road, orange sky")
+       "washed out, pale roof, saturated red floor, red road, orange sky, second car, duplicate car, traffic")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 4051,
      # v15 (Dec 29 13:55): v13 prompt contradicted itself (pulled back
@@ -270,14 +270,14 @@ LEGS = [
      # named the diecast windowsill hook the driver opens on, so VACE
      # erased the illusion and drifted dark/crop. One framing rule,
      # blue hour once, hook named, facades textured not slabs.
-     "photoreal vertical phone video, a diecast scale model matte black luxury sports sedan on a rainy "
+     "same exact matte black sedan identity every frame, photoreal vertical phone video, a diecast scale model matte black luxury sports sedan on a rainy "
      "windowsill seamlessly growing into the real full-size car on a wet city street at blue hour, "
      "rear three-quarter from behind-left held throughout, whole car inside the frame with clear margin "
      "on both sides, both segmented deep red taillights glowing, gloss black wheels, smooth blank "
      "unmarked trunk and clean rear bumper, clearly lit body panels under bright city glow, detailed "
      "apartment facades with varied lit windows behind, wet reflections, imperfect handheld shake"),
     ("leg2", "leg2-driver.mp4", 3043,
-     "photoreal matte black debadged luxury sports sedan concept car, smooth blank unmarked trunk panel and clean rear bumper, whole car inside the frame with margin on both sides, driving through a lit wet tunnel "
+     "same exact matte black sedan identity every frame, photoreal matte black debadged luxury sports sedan concept car, smooth blank unmarked trunk panel and clean rear bumper, whole car inside the frame with margin on both sides, driving through a lit wet tunnel "
      "at night, rear three-quarter from behind-left tracking, both segmented deep red "
      "taillights glowing, black wheels turning with road speed, light strips "
      "streaming past, dark grey wet asphalt with only a faint red reflection under the taillights, neutral tunnel light, clear visible body panels, wet reflections, visible ambient city light, readable body panels "
@@ -552,10 +552,15 @@ for name, driver, seed, prompt in LEGS:
         dec_alpha, _luma_alpha = _decode(
             "alpha0.5 midpoint",
             zf.cpu() * (_std.cpu() * 0.5) + (_mean.cpu() * 0.5))
+        # v16 alpha sweep: judge exposure/color tradeoff from same latents.
+        dec_a25, _ = _decode("alpha0.25", zf.cpu()*(_std.cpu()*0.25)+(_mean.cpu()*0.25))
+        dec_a75, _ = _decode("alpha0.75", zf.cpu()*(_std.cpu()*0.75)+(_mean.cpu()*0.75))
         # Save a + c side by side files for color A/B judging.
         for _tag, _dec in (("decodeA-manualnorm", dec_a),
                            ("decodeC-raw", dec_c),
                            ("decodeAlpha05", dec_alpha),
+                           ("decodeAlpha025", dec_a25),
+                           ("decodeAlpha075", dec_a75),
                            ("decodeD-restandardised", dec_d)):
             if _dec is None:
                 continue
@@ -583,6 +588,7 @@ for name, driver, seed, prompt in LEGS:
             return _mean, _late, (_late / _mean if _mean > 0 else 0)
         _cands = [(t, d, _stats(d)) for t, d in
                   (("A", dec_a), ("C", dec_c), ("alpha", dec_alpha),
+                   ("alpha025", dec_a25), ("alpha075", dec_a75),
                    ("D", dec_d)) if _stats(d) and _stats(d)[0] >= 25]
         if _cands:
             _cands.sort(key=lambda c: c[2][2], reverse=True)

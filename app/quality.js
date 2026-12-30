@@ -667,3 +667,11 @@ export const MCP_RULES = [
   "Permission explicit: Always allow only inside the duplicate, never on the original file.",
   "Setup shown as numbered steps with app and version, cost named plainly, paid app never sold as free.",
 ];
+
+export const GENERATION_PLAN = {
+  driver: "v16 asymmetric crop cy0.42 height0.84 width0.90, whole car, redY 0.58-0.63",
+  identity: "same exact matte black sedan, segmented tails, black wheels, blank trunk, no second car",
+  decode: "alpha sweep 0/0.25/0.5/0.75/1 plus restandardised, pick collapse ratio with mean luma>=25",
+  enginesFree: ["Kaggle VACE 1.3B depth", "HF ZeroGPU Wan2.2 Lightning token", "Wan2.2 TI2V-5B Kaggle", "LTX/FramePack fallback"],
+  loraSmoke: "100 steps Wan2.1-1.3B rank16 Kaggle T4, then base-vs-LoRA judge before serving",
+};
