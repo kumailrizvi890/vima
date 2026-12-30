@@ -69,7 +69,12 @@ def find(name):
             return h
     raise FileNotFoundError(name)
 
-CROP = {"leg1": (0.50, 0.54), "leg2": (0.46, 0.54)}  # cx, cy car centre
+# v16 (Dec 29 15:55): symmetric crop centred cy=0.54 preserved the
+# driver's ~45% empty road (v15 late redY 0.49 vs ref 0.78). Crop
+# window shifted up (cy 0.42, height frac 0.84, width frac stays
+# 0.90 for edge margin; 7% vertical stretch) puts taillights near
+# redY 0.63 with a short road strip below the wheels.
+CROP = {"leg1": (0.50, 0.42), "leg2": (0.46, 0.42)}  # cx, cy crop centre
 def load_driver(path, leg="leg1"):
     # v4 (Dec 28 18:55): 0.86 crop left car ~25% of frame height with 40%
     # empty foreground and leg1 window frame in depth, VACE copied both.
@@ -85,7 +90,8 @@ def load_driver(path, leg="leg1"):
         # 0.74 depth left no margin for VACE drift. 0.84 proof-sheeted
         # (crop-proof.jpg): whole car end frames, still ~85% width.
         _frac=float(os.environ.get("VIMA_CROP","0.90"))  # v13: 0.84 still cropped (edge .61)
-        cw,ch=int(w*_frac),int(h*_frac)
+        _fracy=float(os.environ.get("VIMA_CROPY","0.84"))
+        cw,ch=int(w*_frac),int(h*_fracy)
         x0=min(max(int(w*cx)-cw//2,0),w-cw); y0=min(max(int(h*cy)-ch//2,0),h-ch)
         out.append(im.crop((x0,y0,x0+cw,y0+ch)).resize((W,H)))
     return out

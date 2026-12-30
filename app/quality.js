@@ -364,6 +364,22 @@ export function judgeFrames(frames, w, h) {
     ratios.sort((x, y) => x - y);
     return Math.round(ratios[Math.floor(ratios.length / 2)] * 1000) / 1000;
   })();
+  // Empty-foreground gate (Dec 29 15:55): v15 exposure finally passed
+  // but taillights sat mid-frame (late red-Y median 0.49, driver 0.53)
+  // leaving ~45% empty road below, vs gated ref red-Y 0.78. Symmetric
+  // driver crop preserved it. Late-half bright-red median Y under
+  // 0.58 hard-fails when enough red exists to locate the car.
+  const redYs = [];
+  for (const f of frames.slice(Math.floor(frames.length / 2))) {
+    const ys = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (f[i] > 60 && f[i] - f[i + 1] > 25 && f[i] - f[i + 2] > 25) ys.push(y / h);
+    }
+    if (ys.length > w * h * 0.0005) { ys.sort((a, b) => a - b); redYs.push(ys[Math.floor(ys.length / 2)]); }
+  }
+  redYs.sort((a, b) => a - b);
+  const redY = redYs.length ? Math.round(redYs[Math.floor(redYs.length / 2)] * 1000) / 1000 : null;
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -377,14 +393,15 @@ export function judgeFrames(frames, w, h) {
   if (roadRedExcess > 18) fails.push(`saturated red road (road red excess ${roadRedExcess})`);
   if (barRunFrac > 0.35) fails.push(`full-width light bar (bar run ${barRunFrac})`);
   if (edgeDarkFrac > 0.18) fails.push(`car cropped at frame edge (edge dark ${edgeDarkFrac})`);
+  if (redY !== null && redY < 0.58) fails.push(`empty foreground subject too high (redY ${redY})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -544,6 +561,7 @@ export function rerollFix(judge) {
     "saturated red road": "dark grey wet asphalt, only a faint red reflection under the taillights, neutral tunnel light",
     "full-width light bar": "two separate segmented red taillights with dark trunk panel between them, never a continuous light bar across the rear",
     "car cropped at frame edge": "whole car inside the frame with clear margin on every side, both taillights and nose visible, camera pulled back",
+    "empty foreground subject too high": "car low in frame filling lower half, taillights in lower third, only a short strip of wet road below the wheels, buildings and sky above",
   };
   const parts = (judge?.fails || []).map((f) => fixes[f] || fixes[Object.keys(fixes).find((k) => f.startsWith(k))]).filter(Boolean);
   return parts.length ? ` Fix: ${parts.join(", ")}.` : " Stronger motion, angle held, wheels turning, zero text.";
