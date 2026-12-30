@@ -326,6 +326,66 @@ LEGS = [
 # + grain reads as trunk panel; neutral-rectangle detection catches grey
 # plates too, solidity check spares wheel/exhaust highlights. Grade tames
 # leg1 oversaturated blue (excess 35-41) without killing taillight red.
+
+# Plate-blob gate + scrub v5 (Dec 30 07:55): v24 leg1 invented a grey
+# plate rectangle between the taillights late (frame 52 comp 1189px,
+# 54x36, solidity 0.61) and plate_scrub missed it: in the grey daytime
+# scene its neutral mask merged the plate into the background component
+# (17.8k neutral px in band vs ref 412), so the size/solidity filter
+# rejected the whole thing. Anchor on the taillights instead: find the
+# segmented tail pair, look only in the gap between them at tail height,
+# and call a compact bright-neutral rectangle there a plate. Measured:
+# v24 f52 hits, gated ref manual zone no hit (largest comp solidity
+# 0.22, height 0.013H), driver renders no hit (panel edge aspect 6.9),
+# Porsche bar skips (no segmented tail pair). Early faint plate
+# (v24 f26-46, solidity under 0.4) still evades: gate uses late frames.
+def plate_blob(a):
+    import numpy as np
+    H, W, _ = a.shape
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    luma = 0.299 * r + 0.587 * g + 0.114 * b
+    sat = np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)
+    red = (r > 50) & (r - g > 15) & (r - b > 15)
+    col = red[int(H * .45):int(H * .68)].sum(0)
+    xs = np.where(col > 4)[0]
+    if len(xs) < 10:
+        return None
+    gap, gx0, gx1 = max((xs[i + 1] - xs[i], xs[i], xs[i + 1])
+                        for i in range(len(xs) - 1))
+    if gap < W * .06:
+        return None  # continuous light bar or no pair: cannot anchor
+    ys = np.where(red[:, xs])[0]
+    ys = ys[(ys > H * .4) & (ys < H * .75)]
+    if not len(ys):
+        return None
+    ty = int(np.median(ys))
+    y0, y1 = max(0, ty - int(H * .01)), min(H, ty + int(H * .055))
+    x0, x1 = gx0 + 4, gx1 - 4
+    if x1 - x0 < 20 or y1 - y0 < 12:
+        return None
+    zl, zs = luma[y0:y1, x0:x1], sat[y0:y1, x0:x1]
+    panel = np.percentile(zl, 25)
+    bright = (zl > panel + 12) & (zs < 32)
+    pts = {(int(y), int(x)) for y, x in zip(*np.where(bright))}
+    best = None
+    while pts:
+        seed = pts.pop(); stack = [seed]; comp = [seed]
+        while stack:
+            y, x = stack.pop()
+            for nb in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if nb in pts:
+                    pts.discard(nb); stack.append(nb); comp.append(nb)
+        cy = [c[0] for c in comp]; cx = [c[1] for c in comp]
+        bw, bh = max(cx) - min(cx) + 1, max(cy) - min(cy) + 1
+        if (len(comp) >= 400 * W * H / (480 * 832)
+                and .07 <= bw / W <= .18 and .025 <= bh / H <= .06
+                and 1.2 <= bw / bh <= 4.5 and len(comp) >= 0.5 * bw * bh):
+            cand = (y0 + min(cy), y0 + max(cy) + 1,
+                    x0 + min(cx), x0 + max(cx) + 1, len(comp))
+            if best is None or cand[4] > best[4]:
+                best = cand
+    return best
+
 def plate_scrub(frames):
     import numpy as np
     from PIL import Image, ImageFilter
@@ -333,6 +393,25 @@ def plate_scrub(frames):
     rng = np.random.default_rng(7)
     for frame in frames:
         a = np.asarray(frame).astype(np.int16); H, W, _ = a.shape
+        # v5: tail-gap plate blob fill (see plate_blob). The component
+        # pass below cannot see it in a grey scene; fill its bbox with
+        # dark panel tone + grain, feathered, tails untouched.
+        _blob = plate_blob(a)
+        if _blob:
+            by0, by1, bx0, bx1, _area = _blob
+            orig0 = np.asarray(frame).astype(np.float32)
+            ring = orig0[max(0, by0 - 14):by1 + 10, max(0, bx0 - 16):bx1 + 16].reshape(-1, 3)
+            keep = ring[ring[:, 0] < 90]
+            tone = np.clip(np.median(keep if len(keep) > 50 else ring, axis=0) * 0.8, 0, 60)
+            fill0 = orig0.copy()
+            fill0[by0:by1, bx0:bx1] = np.clip(
+                tone + rng.normal(0, 3.5, (by1 - by0, bx1 - bx0, 1)), 0, 255)
+            mk0 = np.zeros((H, W), dtype=np.uint8); mk0[by0:by1, bx0:bx1] = 255
+            mk0 = np.asarray(Image.fromarray(mk0).filter(
+                ImageFilter.GaussianBlur(2.5))).astype(np.float32)[..., None] / 255
+            frame = Image.fromarray(np.clip(
+                orig0 * (1 - mk0) + fill0 * mk0, 0, 255).astype("uint8"))
+            a = np.asarray(frame).astype(np.int16); total += 1
         r, g, b = a[..., 0], a[..., 1], a[..., 2]
         blue = (b > 80) & (b > r + 30)
         neutral = ((np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)) < 28) & (r > 65) & (r < 190)
@@ -373,7 +452,7 @@ def plate_scrub(frames):
             fill[y0:y1, x0:x1] = np.clip(tone + grain, 0, 255)
         mk = np.asarray(Image.fromarray(mask).filter(ImageFilter.GaussianBlur(2.5))).astype(np.float32)[..., None] / 255
         out.append(Image.fromarray(np.clip(orig*(1-mk) + fill*mk, 0, 255).astype("uint8")))
-    print("plate scrub v4 hits", total, "frames", len(frames))
+    print("plate scrub v5 hits", total, "frames", len(frames))
     return out
 
 def grade_v4(frame):
@@ -786,6 +865,14 @@ for name, driver, seed, prompt in LEGS:
     _grid, _grad = _grid_sharp(out)
     print(name, "GRID GATE", "PASS" if _grid <= 0.6 else "FAIL", round(_grid, 2),
           "SHARPNESS GATE", "PASS" if _grad >= 3.0 else "FAIL", round(_grad, 2), flush=True)
+    # v28 plate gate (Dec 30 07:55): prescrub late frames, tail-gap
+    # anchored blob (v24 f52 area 1189). Print-only like grid/sharp:
+    # FAIL = invented plate, not postable even if scrub fills it.
+    import numpy as _np2
+    _plate = max((plate_blob(_np2.asarray(f).astype(_np2.int16)) or (0, 0, 0, 0, 0))[4]
+                 for f in out[len(out) // 2:])
+    print(name, "PLATE GATE", "PASS" if _plate == 0 else "FAIL",
+          "blob area", _plate, flush=True)
     if luma < 5:
         print(name, "SYSTEMATIC BLACK: aborting remaining legs, check ref path/VAE dtype before rerun", flush=True)
         export_to_video(out, dst.replace(".mp4", "-prescrub.mp4"), fps=FPS)
