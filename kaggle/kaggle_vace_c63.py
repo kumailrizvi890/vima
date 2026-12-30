@@ -289,14 +289,19 @@ LEGS = [
      # named the diecast windowsill hook the driver opens on, so VACE
      # erased the illusion and drifted dark/crop. One framing rule,
      # blue hour once, hook named, facades textured not slabs.
-     "same exact matte black sedan identity every frame, photoreal vertical phone video, a diecast scale model matte black luxury sports sedan on a rainy "
-     "windowsill seamlessly growing into the real full-size car on a wet city street at blue hour, "
-     "rear three-quarter from behind-left held throughout, whole car inside the frame with clear margin "
-     "on both sides, both segmented deep red taillights glowing, gloss black wheels, smooth blank "
+     # v22 (Dec 29 23:55): v21 ref/depth have no windowsill, diecast,
+     # buildings or city glow, but prompt still named all of them, the
+     # same ref/depth/prompt mismatch that invented slabs in v18.
+     # Prompt now names only what ref+depth contain; scale reveal is
+     # carried by depth growth, car filling width late, no margin rule
+     # fighting the depth crop.
+     "same exact matte black sedan identity every frame, photoreal vertical phone video, matte black luxury sports sedan "
+     "in a seamless scale reveal on a wet street at blue hour, camera pushing in as the car grows to fill the frame width, "
+     "rear three-quarter from behind-left held throughout, both segmented deep red taillights glowing, gloss black wheels, smooth blank "
      # v17: "detailed facades" invited the building dominance v16
      # failed on. Low skyline + open sky + rim light + sill slab named
      # to match the edited depth; exposure held named for dark hole.
-     "unmarked trunk and clean rear bumper, clearly lit body panels under bright city glow, bright rim "
+     "unmarked trunk and clean rear bumper, clearly lit body panels under soft dusk light, bright rim "
      # v20 (Dec 29 21:55): ref buildings vs void depth vs skyline prompt
      # made VACE invent slabs. Ref/depth/prompt now all open sky, low
      # horizon only, no sill slab (white depth band removed offline).
@@ -384,6 +389,14 @@ def grade_v4(frame):
     a[..., 0] -= red_excess * 0.45 * road
     return Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
 
+
+# v22 prompt lint: leg1 ref/depth contain no sill/diecast/buildings;
+# naming them makes VACE invent frames/slabs (v18). Fail closed.
+_leg1_prompt = LEGS[0][3].lower()
+for _bad in ("windowsill", "diecast", "city glow", "skyline"):  # "no buildings" negation allowed
+    if _bad in _leg1_prompt:
+        sys.exit(f"PROMPT/REF MISMATCH: leg1 prompt names {_bad!r} absent from v21 ref/depth, do not burn a leg")
+print("leg1 prompt lint ok", flush=True)
 
 for name, driver, seed, prompt in LEGS:
     if ONLY and name != ONLY:
