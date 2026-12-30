@@ -283,8 +283,11 @@ LEGS = [
      # failed on. Low skyline + open sky + rim light + sill slab named
      # to match the edited depth; exposure held named for dark hole.
      "unmarked trunk and clean rear bumper, clearly lit body panels under bright city glow, bright rim "
-     "light tracing the roofline and rear fender, low distant skyline small behind the car under open "
-     "dusk sky, lit windowsill slab in the foreground at the start sinking away as the car grows, "
+     # v20 (Dec 29 21:55): ref buildings vs void depth vs skyline prompt
+     # made VACE invent slabs. Ref/depth/prompt now all open sky, low
+     # horizon only, no sill slab (white depth band removed offline).
+     "light tracing the roofline and rear fender, open dusk sky filling the upper frame, only a low "
+     "dark horizon line far behind the car, no buildings, smooth wet street foreground, "
      "exposure held bright through the whole transition, wet reflections, imperfect handheld shake"),
     ("leg2", "leg2-driver.mp4", 3043,
      "same exact matte black sedan identity every frame, photoreal matte black debadged luxury sports sedan concept car, smooth blank unmarked trunk panel and clean rear bumper, whole car inside the frame with margin on both sides, driving through a lit wet tunnel "
