@@ -853,12 +853,20 @@ for name, driver, seed, prompt in LEGS:
     out = gen(seed, guidance); _takes = 1
     luma = mean_luma(out)
     print(name, "take1 mean luma", round(luma, 1), flush=True)
+    _alt_out = _alt_luma = None
     if luma < 30 and not SMOKE:  # exposure gate reroll; smoke is one take only
         out2 = gen(seed + 777, guidance + 0.5); _takes += 1
         luma2 = mean_luma(out2)
         print(name, "take2 mean luma", round(luma2, 1), flush=True)
+        # v35: keep the loser as alt; after gate scoring below, both
+        # takes are scored and fewer-fail wins. Luma alone kept a
+        # brighter take even if it failed more gates (pale tails,
+        # grey sky), and _takes=2 then blocked the gate reroll.
         if luma2 > luma:
+            _alt_out, _alt_luma = out, luma
             out, luma = out2, luma2
+        else:
+            _alt_out, _alt_luma = out2, luma2
     # v34 (Dec 30 13:55): gates were print-only and reroll fired
     # only on black frames, so a take failing 10/14 gates exported
     # as-is and the session ended. Gates now return a verdict and
@@ -1083,9 +1091,35 @@ for name, driver, seed, prompt in LEGS:
               flush=True)
         return _gates, _failed
     _gates, _failed = _score_gates(out, luma)
+    if _alt_out is not None:
+        _ag, _af = _score_gates(_alt_out, _alt_luma)
+        if len(_af) < len(_failed) or (len(_af) == len(_failed) and _alt_luma > luma):
+            out, luma, _gates, _failed = _alt_out, _alt_luma, _ag, _af
+            print(name, "EXPOSURE PAIR pick alt take", len(_failed),
+                  "fails (fewer-fail beats brighter)", flush=True)
+        else:
+            print(name, "EXPOSURE PAIR keep take", len(_failed), "fails", flush=True)
+    # v35 fail-aware reroll delta: v34 blindly did guidance+0.3.
+    # Adherence fails (sky/tail/reflection/tail-pair/motion/stills/
+    # sharpness: prompt not followed, v24's exact 6) need guidance
+    # UP; artifact fails (grid/flicker/purple/text/plate/collapse/
+    # exposure: over-cooked decode, guidance 5-6 historically
+    # black) need guidance DOWN, not more. Tie: small up.
+    # V35-DELTA-BEGIN
+    def _reroll_delta(failed):
+        _adh = {"sky", "tail", "reflection", "tail-pair", "motion",
+                "stills-fake", "sharpness"}
+        _art = {"grid", "flicker", "purple", "text", "plate",
+                "collapse", "exposure"}
+        _a = sum(1 for f in failed if f in _adh)
+        _r = sum(1 for f in failed if f in _art)
+        return 0.4 if _a > _r else (-0.3 if _r > _a else 0.15)
+    # V35-DELTA-END
     if len(_failed) >= 4 and _takes < 2 and not SMOKE and os.environ.get("VIMA_NO_REROLL") != "1":
-        print(name, "GATE REROLL", len(_failed), "fails:", ",".join(_failed), flush=True)
-        _out2 = gen(seed + 777, guidance + 0.3); _takes += 1
+        _delta = _reroll_delta(_failed)
+        print(name, "GATE REROLL", len(_failed), "fails:", ",".join(_failed),
+              "guidance delta", _delta, flush=True)
+        _out2 = gen(seed + 777, guidance + _delta); _takes += 1
         _luma2 = mean_luma(_out2)
         _g2, _f2 = _score_gates(_out2, _luma2)
         if len(_f2) < len(_failed) or (len(_f2) == len(_failed) and _luma2 > luma):
