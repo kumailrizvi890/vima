@@ -446,6 +446,22 @@ for name, driver, seed, prompt in LEGS:
         if _touch > 2:
             sys.exit(f"DEPTH GATE: leg1 car touches frame edge in {_touch} frames "
                      "(doorway occlusion/crop in depth), rebuild depth, do not burn")
+        # v24 (Dec 30 01:55): v23 depth car core was only 32%->50% of
+        # frame width while prompt said "grows to fill the frame width"
+        # and ref car is ~95% wide: triple mismatch, VACE must ignore
+        # one of them. Depth scale must match prompt before any burn:
+        # first-frame core 0.38-0.62, last-frame core 0.60-0.88, and
+        # foreground bottom rowmean <=120 (v23 bright band 161 = slab).
+        def _core_w(_f):
+            _a = _np.asarray(_f.convert("L"), dtype=_np.float32)
+            _ys, _xs = _np.where(_a[int(H*.36):int(H*.78)] > 120)
+            return (float(_xs.max() - _xs.min()) / W) if len(_xs) else 0.0
+        _w0, _w1 = _core_w(control[0]), _core_w(control[-1])
+        _bot = float(_np.asarray(control[-1].convert("L"), dtype=_np.float32)[-10:].mean())
+        print(name, "depth car core width first/last", round(_w0,3), round(_w1,3), "bottom rowmean", round(_bot,1), flush=True)
+        if not (0.38 <= _w0 <= 0.62 and 0.60 <= _w1 <= 0.88 and _bot <= 120):
+            sys.exit(f"DEPTH SCALE GATE: car core {_w0:.2f}->{_w1:.2f} bottom {_bot:.0f} "
+                     "does not match prompt fill-width reveal, rebuild depth (v24), do not burn")
     mask = [Image.new("RGB", (W, H), (255, 255, 255)) for _ in control]  # white = generate
     # v6 latent diagnostics: v5 roundtrip passed (125.7) yet both takes
     # decoded luma 0.3, so black is born in generation, not decode.
