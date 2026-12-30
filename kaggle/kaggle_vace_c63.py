@@ -968,6 +968,50 @@ for name, driver, seed, prompt in LEGS:
           "(driver 0.48/0.37, v24 0.90/0.49)", flush=True)
     print(name, "TAIL PAIR GATE", "PASS" if _tail_clusters >= 2 else "FAIL",
           "clusters", _tail_clusters, "(ref 2, driver 3, v24 0)", flush=True)
+    # v32 parity + summary (Dec 30 11:55): app judge hard-fails
+    # exposure collapse / purple / text but kaggle named none, and
+    # 12 scattered gate prints let a FAIL hide. Measured 240x426:
+    # collapse v24 0.95 driver 0.94 Porsche 0.65 (gate >=0.55, the
+    # v2 silhouette collapse mode); purple all 0.0000 (gate <=0.008,
+    # v17 mode); bottom-strip hard-edge textHard v24/driver 0.0000
+    # Porsche snow detail 0.0044 (gate <=0.01, watermark/text mode).
+    # edgeDark/redY deliberately NOT ported: full-res driver itself
+    # measures 0.188/0.53, past app 64px thresholds 0.18/0.58, so
+    # porting them would false-fail the intended shot.
+    def _parity(frames):
+        import numpy as np
+        arr = [np.asarray(f, dtype=np.float32) for f in frames]
+        lums = [float(a.mean()) for a in arr]
+        first = sum(lums[:max(1, len(lums) // 8)]) / max(1, len(lums) // 8)
+        late = arr[len(arr) // 2:]
+        collapse = (sum(lums[len(lums) // 2:]) / max(1, len(late))) / max(first, 1.0)
+        pur = sum(float(((a[..., 0] > 70) & (a[..., 2] > 70) &
+                         (a[..., 1] < a[..., 0] - 25) &
+                         (a[..., 1] < a[..., 2] - 25)).mean()) for a in late) / len(late)
+        hard = sum(float((np.abs(np.diff(a[int(a.shape[0] * 0.88):].mean(axis=2),
+                                          axis=1)) > 40).mean()) for a in late) / len(late)
+        return collapse, pur, hard
+    _collapse, _purple, _text_hard = _parity(out)
+    print(name, "COLLAPSE GATE", "PASS" if _collapse >= 0.55 else "FAIL",
+          round(_collapse, 2), "(driver 0.94, Porsche 0.65)", flush=True)
+    print(name, "PURPLE GATE", "PASS" if _purple <= 0.008 else "FAIL",
+          round(_purple, 4), flush=True)
+    print(name, "TEXT GATE", "PASS" if _text_hard <= 0.01 else "FAIL",
+          round(_text_hard, 4), "(Porsche snow 0.0044)", flush=True)
+    _gates = {"exposure": luma >= 30, "grid": _grid <= 0.6,
+              "sharpness": _grad >= 3.0, "plate": _plate == 0,
+              "tail": _tail >= 0.005, "reflection": _ground >= 0.01,
+              "motion": _mot >= 4.0,
+              "sky": not (_sky_sat < 12 and _sky_luma > 75),
+              "flicker": _step_std <= 0.75 and _alt <= 0.45,
+              "tail-pair": _tail_clusters >= 2,
+              "collapse": _collapse >= 0.55, "purple": _purple <= 0.008,
+              "text": _text_hard <= 0.01}
+    _failed = [k for k, v in _gates.items() if not v]
+    print(name, "GATE SUMMARY", f"{len(_gates) - len(_failed)}/{len(_gates)} PASS",
+          "FAILED:", ",".join(_failed) if _failed else "none",
+          "POSTABLE-CANDIDATE" if not _failed else "NOT POSTABLE, reroll, no leg2",
+          flush=True)
     if luma < 5:
         print(name, "SYSTEMATIC BLACK: aborting remaining legs, check ref path/VAE dtype before rerun", flush=True)
         export_to_video(out, dst.replace(".mp4", "-prescrub.mp4"), fps=FPS)
