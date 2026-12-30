@@ -429,6 +429,23 @@ for name, driver, seed, prompt in LEGS:
         control = [Image.fromarray(_dframes[i]).convert("RGB").resize((W, H)) for i in _didx]
     else:
         control = depth_control(load_driver(find(driver), name), name)
+    # v23 (Dec 30 00:55): v22 depth still contained the doorway
+    # occlusion + half-car crop mid-leg while ref/prompt had removed
+    # the doorway, the mismatch that invented slabs in v18. Leg1 depth
+    # must keep the whole car off both edges every frame; fail closed
+    # before burning GPU. Leg2 tunnel strips legitimately touch edges.
+    if name == "leg1" and not SMOKE:
+        import numpy as _np
+        _touch = 0
+        for _f in control:
+            _a = _np.asarray(_f.convert("L"), dtype=_np.float32)
+            _band = _a[int(H*.45):int(H*.78), :]
+            if (_band[:, :6] > 90).mean() > 0.02 or (_band[:, -6:] > 90).mean() > 0.02:
+                _touch += 1
+        print(name, "depth edge-touch frames", _touch, "/", len(control), flush=True)
+        if _touch > 2:
+            sys.exit(f"DEPTH GATE: leg1 car touches frame edge in {_touch} frames "
+                     "(doorway occlusion/crop in depth), rebuild depth, do not burn")
     mask = [Image.new("RGB", (W, H), (255, 255, 255)) for _ in control]  # white = generate
     # v6 latent diagnostics: v5 roundtrip passed (125.7) yet both takes
     # decoded luma 0.3, so black is born in generation, not decode.
