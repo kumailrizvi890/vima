@@ -873,7 +873,16 @@ for name, driver, seed, prompt in LEGS:
     # a clearly-failed take (>=4 fails, max 2 takes/leg) rerolls
     # once in-session (seed+777, guidance+0.3), keeping the take
     # with fewer fails. VIMA_NO_REROLL=1 opts out when quota tight.
-    def _score_gates(frames, luma):
+    # v36 (Dec 30 15:55): gates scored RAW frames but the exported
+    # file is plate_scrub+grade_v4, and grade deliberately moves
+    # sky/tail/reflection (skySat 7->38, tailSat 21->38 on v24).
+    # Raw scoring could reroll-burn quota on fails the grade already
+    # fixes, or ship a grade-broken take (purple/flicker) unscored.
+    # Now every take is scored in final exported form; only the
+    # plate gate reads pre-scrub frames, since scrub hides the blob.
+    def _final(frames):
+        return [grade_v4(f) for f in plate_scrub(frames)]
+    def _score_gates(frames, luma, plate_frames=None):
         print(name, "EXPOSURE GATE", "PASS" if luma >= 30 else "FAIL", round(luma, 1))
         # v26 grid + sharpness gates (Dec 30 04:55): v24 leg1 carried a
         # scanline grid (sky row-profile diff-std 1.2-1.46 full-res vs
@@ -900,8 +909,9 @@ for name, driver, seed, prompt in LEGS:
         # anchored blob (v24 f52 area 1189). Print-only like grid/sharp:
         # FAIL = invented plate, not postable even if scrub fills it.
         import numpy as _np2
+        _pf = plate_frames if plate_frames is not None else frames
         _plate = max((plate_blob(_np2.asarray(f).astype(_np2.int16)) or (0, 0, 0, 0, 0))[4]
-                     for f in frames[len(frames) // 2:])
+                     for f in _pf[len(_pf) // 2:])
         print(name, "PLATE GATE", "PASS" if _plate == 0 else "FAIL",
               "blob area", _plate, flush=True)
         # v29 tail/reflection gate (Dec 30 08:55): gated ref tail-red
@@ -1090,11 +1100,13 @@ for name, driver, seed, prompt in LEGS:
               "POSTABLE-CANDIDATE" if not _failed else "NOT POSTABLE, reroll, no leg2",
               flush=True)
         return _gates, _failed
-    _gates, _failed = _score_gates(out, luma)
+    _fin = _final(out); luma = mean_luma(_fin)
+    _gates, _failed = _score_gates(_fin, luma, plate_frames=out)
     if _alt_out is not None:
-        _ag, _af = _score_gates(_alt_out, _alt_luma)
+        _afin = _final(_alt_out); _alt_luma = mean_luma(_afin)
+        _ag, _af = _score_gates(_afin, _alt_luma, plate_frames=_alt_out)
         if len(_af) < len(_failed) or (len(_af) == len(_failed) and _alt_luma > luma):
-            out, luma, _gates, _failed = _alt_out, _alt_luma, _ag, _af
+            out, luma, _gates, _failed, _fin = _alt_out, _alt_luma, _ag, _af, _afin
             print(name, "EXPOSURE PAIR pick alt take", len(_failed),
                   "fails (fewer-fail beats brighter)", flush=True)
         else:
@@ -1115,25 +1127,26 @@ for name, driver, seed, prompt in LEGS:
         _r = sum(1 for f in failed if f in _art)
         return 0.4 if _a > _r else (-0.3 if _r > _a else 0.15)
     # V35-DELTA-END
-    if len(_failed) >= 4 and _takes < 2 and not SMOKE and os.environ.get("VIMA_NO_REROLL") != "1":
+    # v36: any fail = not postable, use planned take2 (was >=4)
+    if len(_failed) >= 1 and _takes < 2 and not SMOKE and os.environ.get("VIMA_NO_REROLL") != "1":
         _delta = _reroll_delta(_failed)
         print(name, "GATE REROLL", len(_failed), "fails:", ",".join(_failed),
               "guidance delta", _delta, flush=True)
         _out2 = gen(seed + 777, guidance + _delta); _takes += 1
-        _luma2 = mean_luma(_out2)
-        _g2, _f2 = _score_gates(_out2, _luma2)
+        _fin2 = _final(_out2); _luma2 = mean_luma(_fin2)
+        _g2, _f2 = _score_gates(_fin2, _luma2, plate_frames=_out2)
         if len(_f2) < len(_failed) or (len(_f2) == len(_failed) and _luma2 > luma):
-            out, luma, _gates, _failed = _out2, _luma2, _g2, _f2
+            out, luma, _gates, _failed, _fin = _out2, _luma2, _g2, _f2, _fin2
             print(name, "GATE REROLL pick take2", len(_failed), "fails", flush=True)
         else:
             print(name, "GATE REROLL keep take1", len(_failed), "fails", flush=True)
     if luma < 5:
         print(name, "SYSTEMATIC BLACK: aborting remaining legs, check ref path/VAE dtype before rerun", flush=True)
         export_to_video(out, dst.replace(".mp4", "-prescrub.mp4"), fps=FPS)
-        export_to_video([grade_v4(f) for f in plate_scrub(out)], dst, fps=FPS)
+        export_to_video(_fin, dst, fps=FPS)
         break
     # v12: save pre-scrub so plate-scrub hits can be verified own-eyes
     export_to_video(out, dst.replace(".mp4", "-prescrub.mp4"), fps=FPS)
-    export_to_video([grade_v4(f) for f in plate_scrub(out)], dst, fps=FPS)
+    export_to_video(_fin, dst, fps=FPS)  # v36: exact frames that were gate-scored
     print(name, "done, peak GB", round(torch.cuda.max_memory_allocated() / 1e9, 2))
 print("PROOF DONE: judge both legs vs Porsche snow bar before any posting")
