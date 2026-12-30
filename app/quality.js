@@ -444,6 +444,31 @@ export function judgeFrames(frames, w, h) {
     return hit / Math.max(1, n);
   }).sort((a, b) => a - b);
   const upperBlueFrac = Math.round((upperBlueVals[Math.floor(upperBlueVals.length / 2)] || 0) * 1000) / 1000;
+  // Purple + black sill band gates (Dec 29 19:55): v17 fixed buildings
+  // and the dark hole, yet late frames carry purple/magenta reflections
+  // (decodeA late median 0.018 of pixels r>60,b>60,g<0.75*min(r,b)) and
+  // a black windowsill band still fills the bottom strip late (decodeA
+  // bottom-dark 0.33, raw decode 0.11) when it should be wet street.
+  // Porsche bar: purple 0.000, bottom-dark late 0.00. Purple over
+  // 0.008 or bottom-dark over 0.08 (late medians) hard-fails.
+  const lateHalf = frames.slice(Math.floor(frames.length / 2));
+  const purpleVals = lateHalf.map((f) => {
+    let hit = 0;
+    for (let i = 0; i < f.length; i += 4)
+      if (f[i] > 60 && f[i + 2] > 60 && f[i + 1] < 0.75 * Math.min(f[i], f[i + 2])) hit++;
+    return hit / Math.max(1, w * h);
+  }).sort((a, b) => a - b);
+  const purpleFrac = Math.round((purpleVals[Math.floor(purpleVals.length / 2)] || 0) * 1000) / 1000;
+  const bottomDarkVals = lateHalf.map((f) => {
+    let hit = 0, n = 0;
+    for (let y = Math.floor(h * 0.81); y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2] < 25) hit++;
+      n++;
+    }
+    return hit / Math.max(1, n);
+  }).sort((a, b) => a - b);
+  const bottomDarkFrac = Math.round((bottomDarkVals[Math.floor(bottomDarkVals.length / 2)] || 0) * 1000) / 1000;
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -461,14 +486,16 @@ export function judgeFrames(frames, w, h) {
   if (dupRedRatio > 0.25) fails.push(`second car duplicate taillights (dupRed ${dupRedRatio})`);
   if (darkHoleFrac > 0.10) fails.push(`dark hole mid-shot (darkHole ${darkHoleFrac}, min luma ${minLuma})`);
   if (upperBlueFrac > 0.35) fails.push(`buildings dominate upper frame (upperBlue ${upperBlueFrac})`);
+  if (purpleFrac > 0.008) fails.push(`purple magenta reflections (purple ${purpleFrac})`);
+  if (bottomDarkFrac > 0.08) fails.push(`black sill band late (bottomDark ${bottomDarkFrac})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -631,6 +658,8 @@ export function rerollFix(judge) {
     "second car duplicate taillights": "one single car alone in frame, empty wet street beside it, no other vehicle, no second set of taillights",
     "dark hole mid-shot": "readable lit windowsill from the first frame, warm interior light on the diecast car and rain glass, exposure held through the whole transition, never a black gap between model and real car",
     "buildings dominate upper frame": "car dominates the frame, low distant skyline small behind the car, open dusk sky above, no towering facades filling the upper frame, bright rim light tracing the roofline and rear fender",
+    "purple magenta reflections": "neutral wet asphalt reflections in grey and warm streetlight tones only, never purple never magenta never neon glow on the road or glass",
+    "black sill band late": "windowsill melts fully into wet street by mid-shot, lit wet pavement filling the bottom of frame to the last frame, never a black band or dark slab under the car",
     "empty foreground subject too high": "car low in frame filling lower half, taillights in lower third, only a short strip of wet road below the wheels, buildings and sky above",
   };
   const parts = (judge?.fails || []).map((f) => fixes[f] || fixes[Object.keys(fixes).find((k) => f.startsWith(k))]).filter(Boolean);
