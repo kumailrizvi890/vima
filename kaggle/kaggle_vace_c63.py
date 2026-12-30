@@ -261,6 +261,7 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        "blue license plate, white license plate, registration plate, number plate, "
        "plate recess, brand emblem, trunk lettering, saturated blue sky, window pole, "
        "vast empty road, distant small car, "
+       "towering buildings, buildings filling the frame, giant facades, black gap, dark dip, "
        "beige sky, daytime, daylight, maroon car, burgundy car, red car body, "
        "washed out, pale roof, saturated red floor, red road, orange sky, second car, duplicate car, traffic")
 LEGS = [
@@ -274,8 +275,13 @@ LEGS = [
      "windowsill seamlessly growing into the real full-size car on a wet city street at blue hour, "
      "rear three-quarter from behind-left held throughout, whole car inside the frame with clear margin "
      "on both sides, both segmented deep red taillights glowing, gloss black wheels, smooth blank "
-     "unmarked trunk and clean rear bumper, clearly lit body panels under bright city glow, detailed "
-     "apartment facades with varied lit windows behind, wet reflections, imperfect handheld shake"),
+     # v17: "detailed facades" invited the building dominance v16
+     # failed on. Low skyline + open sky + rim light + sill slab named
+     # to match the edited depth; exposure held named for dark hole.
+     "unmarked trunk and clean rear bumper, clearly lit body panels under bright city glow, bright rim "
+     "light tracing the roofline and rear fender, low distant skyline small behind the car under open "
+     "dusk sky, lit windowsill slab in the foreground at the start sinking away as the car grows, "
+     "exposure held bright through the whole transition, wet reflections, imperfect handheld shake"),
     ("leg2", "leg2-driver.mp4", 3043,
      "same exact matte black sedan identity every frame, photoreal matte black debadged luxury sports sedan concept car, smooth blank unmarked trunk panel and clean rear bumper, whole car inside the frame with margin on both sides, driving through a lit wet tunnel "
      "at night, rear three-quarter from behind-left tracking, both segmented deep red "
@@ -369,7 +375,26 @@ for name, driver, seed, prompt in LEGS:
     if os.path.exists(dst):
         print(name, "checkpoint exists, skipping")
         continue
-    control = depth_control(load_driver(find(driver), name), name)
+    # v17 (Dec 29 18:55): supplied depth control wins. v16 depth put
+    # building mass over the upper 60% and VACE filled it with blue
+    # facades, car a silhouette. v17 depth is edited offline: upper
+    # building depth receded toward far, windowsill slab foreground
+    # early frames. Estimator only runs when no depth file supplied.
+    _supplied = None
+    for _cand in (f"{OUT}/{name}-depth-control.mp4", f"{name}-depth-control.mp4"):
+        if os.path.exists(_cand):
+            _supplied = _cand; break
+    if _supplied is None:
+        import glob as _g
+        _hits = sorted(_g.glob(f"/kaggle/input/**/{name}-depth-control.mp4", recursive=True))
+        _supplied = _hits[0] if _hits else None
+    if _supplied:
+        print(name, "supplied depth control", _supplied, flush=True)
+        _dframes = list(iio.imiter(_supplied))
+        _didx = [round(i * (len(_dframes) - 1) / (N - 1)) for i in range(N)]
+        control = [Image.fromarray(_dframes[i]).convert("RGB").resize((W, H)) for i in _didx]
+    else:
+        control = depth_control(load_driver(find(driver), name), name)
     mask = [Image.new("RGB", (W, H), (255, 255, 255)) for _ in control]  # white = generate
     # v6 latent diagnostics: v5 roundtrip passed (125.7) yet both takes
     # decoded luma 0.3, so black is born in generation, not decode.

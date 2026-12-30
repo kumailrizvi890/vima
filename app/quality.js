@@ -426,6 +426,24 @@ export function judgeFrames(frames, w, h) {
   const darkHoleFrac = Math.round((frameLumas.filter((v) => v < 18).length
     / Math.max(1, frameLumas.length)) * 1000) / 1000;
   const minLuma = Math.round(Math.min(...frameLumas) * 10) / 10;
+  // Building-mass gate (Dec 29 18:55): v16 depth buildings filled the
+  // upper frame, VACE rendered them as saturated blue facades over 60%
+  // of the shot and the car shrank to a silhouette. Upper-45% pixels
+  // that are blue-dominant (b>r+25) and dark (luma<110), late median:
+  // v16 0.72, Porsche bar 0.00. Over 0.35 hard-fails; fix is depth
+  // (recede building mass), not grade. Upper-detail edge metric was
+  // rejected Dec 29 17:55, it scored the bar higher than v16.
+  const upperBlueVals = frames.slice(Math.floor(frames.length / 2)).map((f) => {
+    let hit = 0, n = 0;
+    for (let y = 0; y < Math.floor(h * 0.45); y++) for (let x = 0; x < w; x += 2) {
+      const i = (y * w + x) * 4;
+      const luma = 0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2];
+      if (f[i + 2] > f[i] + 25 && luma < 110) hit++;
+      n++;
+    }
+    return hit / Math.max(1, n);
+  }).sort((a, b) => a - b);
+  const upperBlueFrac = Math.round((upperBlueVals[Math.floor(upperBlueVals.length / 2)] || 0) * 1000) / 1000;
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -442,14 +460,15 @@ export function judgeFrames(frames, w, h) {
   if (redY !== null && redY < 0.58) fails.push(`empty foreground subject too high (redY ${redY})`);
   if (dupRedRatio > 0.25) fails.push(`second car duplicate taillights (dupRed ${dupRedRatio})`);
   if (darkHoleFrac > 0.10) fails.push(`dark hole mid-shot (darkHole ${darkHoleFrac}, min luma ${minLuma})`);
+  if (upperBlueFrac > 0.35) fails.push(`buildings dominate upper frame (upperBlue ${upperBlueFrac})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -611,6 +630,7 @@ export function rerollFix(judge) {
     "car cropped at frame edge": "whole car inside the frame with clear margin on every side, both taillights and nose visible, camera pulled back",
     "second car duplicate taillights": "one single car alone in frame, empty wet street beside it, no other vehicle, no second set of taillights",
     "dark hole mid-shot": "readable lit windowsill from the first frame, warm interior light on the diecast car and rain glass, exposure held through the whole transition, never a black gap between model and real car",
+    "buildings dominate upper frame": "car dominates the frame, low distant skyline small behind the car, open dusk sky above, no towering facades filling the upper frame, bright rim light tracing the roofline and rear fender",
     "empty foreground subject too high": "car low in frame filling lower half, taillights in lower third, only a short strip of wet road below the wheels, buildings and sky above",
   };
   const parts = (judge?.fails || []).map((f) => fixes[f] || fixes[Object.keys(fixes).find((k) => f.startsWith(k))]).filter(Boolean);
