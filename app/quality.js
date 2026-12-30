@@ -469,6 +469,50 @@ export function judgeFrames(frames, w, h) {
     return hit / Math.max(1, n);
   }).sort((a, b) => a - b);
   const bottomDarkFrac = Math.round((bottomDarkVals[Math.floor(bottomDarkVals.length / 2)] || 0) * 1000) / 1000;
+  // Mirror-slab gate (Dec 29 20:55): v18 depth vertical planes rendered
+  // as giant mirror/glass slabs with hard straight borders filling the
+  // upper frame, yet every prior gate that fired was about color or the
+  // sill. Pale-upper fraction cannot separate slabs from the Porsche
+  // snow sky (bar 0.44 pale). Longest same-sign straight vertical luma
+  // edge run in the upper 65%, late median: v18 shipped decode 0.405,
+  // Porsche bar 0.095, v17 decodeA 0.262. Over 0.30 hard-fails; fix is
+  // depth (no vertical planes, v19), not grade.
+  const slabVals = lateHalf.map((f) => {
+    const rows = Math.floor(h * 0.65);
+    const lum = (x, y) => { const i = (y * w + x) * 4; return 0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2]; };
+    let best = 0;
+    for (let x = 1; x < w; x++) {
+      let run = 0, mx = 0, sign = 0;
+      for (let y = 0; y < rows; y++) {
+        const d = lum(x, y) - lum(x - 1, y);
+        const s = Math.abs(d) > 55 ? Math.sign(d) : 0;
+        if (s && s === sign) run++; else { run = s ? 1 : 0; sign = s; }
+        if (run > mx) mx = run;
+      }
+      if (mx > best) best = mx;
+    }
+    return best / Math.max(1, rows);
+  }).sort((a, b) => a - b);
+  const slabRunFrac = Math.round((slabVals[Math.floor(slabVals.length / 2)] || 0) * 1000) / 1000;
+  // Washed-fog gate (Dec 29 20:55): v18 alpha025 decode evaded every
+  // cap (score 49) as pale fog with no structure. Upper-60% pale
+  // low-saturation fraction plus mean horizontal luma gradient, late
+  // medians: alpha025 pale 0.532 grad 2.38, v18C 0.511/3.96, Porsche
+  // bar pale 0.439 but grad 9.97 (snow, trees, car detail). Pale over
+  // 0.45 with grad under 4.5 hard-fails.
+  const fogVals = lateHalf.map((f) => {
+    const rows = Math.floor(h * 0.6);
+    let pale = 0, grad = 0, gc = 0;
+    const lum = (x, y) => { const i = (y * w + x) * 4; return 0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2]; };
+    for (let y = 0; y < rows; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (lum(x, y) > 100 && Math.max(f[i], f[i + 1], f[i + 2]) - Math.min(f[i], f[i + 1], f[i + 2]) < 55) pale++;
+      if (x > 0) { grad += Math.abs(lum(x, y) - lum(x - 1, y)); gc++; }
+    }
+    return { pale: pale / Math.max(1, rows * w), grad: grad / Math.max(1, gc) };
+  });
+  const paleUpperFrac = Math.round((fogVals.map((v) => v.pale).sort((a, b) => a - b)[Math.floor(fogVals.length / 2)] || 0) * 1000) / 1000;
+  const upperGrad = Math.round((fogVals.map((v) => v.grad).sort((a, b) => a - b)[Math.floor(fogVals.length / 2)] || 0) * 100) / 100;
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -488,14 +532,16 @@ export function judgeFrames(frames, w, h) {
   if (upperBlueFrac > 0.35) fails.push(`buildings dominate upper frame (upperBlue ${upperBlueFrac})`);
   if (purpleFrac > 0.008) fails.push(`purple magenta reflections (purple ${purpleFrac})`);
   if (bottomDarkFrac > 0.08) fails.push(`black sill band late (bottomDark ${bottomDarkFrac})`);
+  if (slabRunFrac > 0.30) fails.push(`mirror glass slabs upper frame (slabRun ${slabRunFrac})`);
+  if (paleUpperFrac > 0.45 && upperGrad < 4.5) fails.push(`washed fog upper frame (pale ${paleUpperFrac}, grad ${upperGrad})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -660,6 +706,8 @@ export function rerollFix(judge) {
     "buildings dominate upper frame": "car dominates the frame, low distant skyline small behind the car, open dusk sky above, no towering facades filling the upper frame, bright rim light tracing the roofline and rear fender",
     "purple magenta reflections": "neutral wet asphalt reflections in grey and warm streetlight tones only, never purple never magenta never neon glow on the road or glass",
     "black sill band late": "windowsill melts fully into wet street by mid-shot, lit wet pavement filling the bottom of frame to the last frame, never a black band or dark slab under the car",
+    "mirror glass slabs upper frame": "open dusk sky and distant low skyline above the car, soft organic background, never mirror panels never glass slabs never blank screens never vertical monoliths",
+    "washed fog upper frame": "crisp detailed dusk background with readable skyline, trees and streetlights, clear air, never fog wash never blank pale haze",
     "empty foreground subject too high": "car low in frame filling lower half, taillights in lower third, only a short strip of wet road below the wheels, buildings and sky above",
   };
   const parts = (judge?.fails || []).map((f) => fixes[f] || fixes[Object.keys(fixes).find((k) => f.startsWith(k))]).filter(Boolean);
