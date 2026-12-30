@@ -92,6 +92,20 @@ export function scoreFramePixels(data, w, h) {
 // consistency (color histogram stays close start to end), wheel-zone motion
 // (lower third moves), text/watermark risk (hard bright edges in bottom strip).
 export function judgeFrames(frames, w, h) {
+  // Fail closed on unreadable input (Dec 29): empty frames used to throw
+  // and a single frame scored like a take. No frames, no pass, score 0.
+  if (!Array.isArray(frames) || frames.length < 2 || !(w > 0) || !(h > 0)
+    || frames.some((f) => !f || f.length < w * h * 4)) {
+    return { motion: 0, angle: 0, wheel: 0, textRisk: 0, flicker: 0, loop: null,
+      meanLuma: null, lateLuma: null, collapseRatio: null, blueExcess: null,
+      warmExcess: null, roadRedExcess: null, barRunFrac: null, edgeDarkFrac: null,
+      redY: null, dupRedRatio: null, darkHoleFrac: null, minLuma: null,
+      upperBlueFrac: null, purpleFrac: null, bottomDarkFrac: null, slabRunFrac: null,
+      paleUpperFrac: null, upperGrad: null, bandDarkFrac: null, alignResidual: null,
+      zoomRatio: null, affineRatio: null, warpRatio: null, score: 0,
+      fails: ["insufficient frames"], pass: false,
+      verdict: "reroll: insufficient frames to judge" };
+  }
   const diff = (a, b, y0 = 0, y1 = h) => {
     let s = 0, n = 0;
     for (let y = y0; y < y1; y++) for (let x = 0; x < w; x += 2) {
@@ -224,7 +238,15 @@ export function judgeFrames(frames, w, h) {
   // resolution) leaves residual/base diff ~0.001 measured, vs 0.58+
   // worst step on real clips (driver, v2 legs, Porsche bar 0.85+).
   // Zoom stills overlap real (0.6-0.95) and stay vision's job.
-  const gray = frames.map((f) => {
+  // Speed (Dec 29): the stills search below is most of judge cost
+  // (about 58ms per take at 64px in node). When a cheap cap gate has
+  // already forced a reroll and capped the score at 40, the search
+  // cannot change pass or score, so skip it and report null ratios.
+  // Takes that clear the cheap gates still get the full search.
+  const capDoomed = meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45)
+    || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18
+    || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || bandDarkFrac > 0.55;
+  const gray = capDoomed ? [] : frames.map((f) => {
     const g = new Float32Array(w * h);
     for (let i = 0, p = 0; p < w * h; i += 4, p++)
       g[p] = 0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2];
@@ -260,6 +282,7 @@ export function judgeFrames(frames, w, h) {
   // vs leg drivers 0.87/0.89 and Porsche bar 0.97. Under 0.45 hard
   // fails. Pan+zoom stills evade (0.97) and stay vision's job.
   const zoomRatio = (() => {
+    if (capDoomed) return null;
     const a = gray[0], b = gray[gray.length - 1];
     let base = 0;
     for (let p = 0; p < w * h; p++) base += Math.abs(a[p] - b[p]);
@@ -290,6 +313,7 @@ export function judgeFrames(frames, w, h) {
   // under 0.35, vs leg drivers 0.83/0.47 and Porsche bar 0.88.
   // Under 0.35 hard fails. Perspective stills: warp gate below.
   const affineFit = (() => {
+    if (capDoomed) return null;
     const a = gray[0], b = gray[gray.length - 1];
     let base = 0;
     for (let p = 0; p < w * h; p++) base += Math.abs(a[p] - b[p]);
@@ -513,6 +537,43 @@ export function judgeFrames(frames, w, h) {
   });
   const paleUpperFrac = Math.round((fogVals.map((v) => v.pale).sort((a, b) => a - b)[Math.floor(fogVals.length / 2)] || 0) * 1000) / 1000;
   const upperGrad = Math.round((fogVals.map((v) => v.grad).sort((a, b) => a - b)[Math.floor(fogVals.length / 2)] || 0) * 100) / 100;
+  // Grey-sky / pale-taillight / first-frame-wash gates (Dec 30 02:55):
+  // v24 leg1 passed exposure yet read grey daytime: late sky saturation
+  // 7.6 at sky luma 99 vs gated ref 34 at 43, taillight red excess 21
+  // vs ref 52 (pale pink, not deep red), and frame 0 washed warm
+  // (warm 9.9 vs late -3.5, red grid) while every gate passed. Sky
+  // sat under 12 with sky luma over 75, taillight excess under 30
+  // when red pixels are present, or first-frame warm over late warm
+  // by 8+ all hard-fail. Grade v5 in the Kaggle finish lifts sky and
+  // taillight saturation; app-side engines have no such grade, so the
+  // judge must catch the raw take.
+  const skyVals = lateHalf.map((f) => {
+    const rows = Math.floor(h * 0.4);
+    let sat = 0, lum = 0;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      sat += Math.max(f[i], f[i + 1], f[i + 2]) - Math.min(f[i], f[i + 1], f[i + 2]);
+      lum += 0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2];
+    }
+    return { sat: sat / Math.max(1, rows * w), lum: lum / Math.max(1, rows * w) };
+  });
+  const med = (vals) => vals.sort((a, b) => a - b)[Math.floor(vals.length / 2)] || 0;
+  const skySat = Math.round(med(skyVals.map((v) => v.sat)) * 10) / 10;
+  const skyLuma = Math.round(med(skyVals.map((v) => v.lum)) * 10) / 10;
+  let tailSum = 0, tailN = 0, bandN2 = 0;
+  for (const f of lateHalf) for (let y = Math.floor(h * 0.45); y < Math.floor(h * 0.75); y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4; bandN2++;
+    if (f[i] > 50 && f[i] - f[i + 1] > 15 && f[i] - f[i + 2] > 15) { tailSum += f[i] - f[i + 1]; tailN++; }
+  }
+  const tailSat = tailN > 5 ? Math.round((tailSum / tailN) * 10) / 10 : null;
+  const tailFrac = Math.round((tailN / Math.max(1, bandN2)) * 1000) / 1000;
+  const warmOf = (f) => {
+    let s = 0, n = 0;
+    for (let i = 0; i < f.length; i += 16) { s += f[i] - f[i + 2]; n++; }
+    return s / Math.max(1, n);
+  };
+  const firstWarm = Math.round(warmOf(frames[0]) * 10) / 10;
+  const lateWarm = Math.round(med(lateHalf.map(warmOf)) * 10) / 10;
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -534,14 +595,17 @@ export function judgeFrames(frames, w, h) {
   if (bottomDarkFrac > 0.08) fails.push(`black sill band late (bottomDark ${bottomDarkFrac})`);
   if (slabRunFrac > 0.30) fails.push(`mirror glass slabs upper frame (slabRun ${slabRunFrac})`);
   if (paleUpperFrac > 0.45 && upperGrad < 4.5) fails.push(`washed fog upper frame (pale ${paleUpperFrac}, grad ${upperGrad})`);
+  if (skySat < 12 && skyLuma > 75) fails.push(`grey daytime sky void (skySat ${skySat}, skyLuma ${skyLuma})`);
+  if (tailSat !== null && tailFrac > 0.003 && tailSat < 30) fails.push(`pale pink taillights (tailSat ${tailSat})`);
+  if (firstWarm > 5 && firstWarm - lateWarm > 8) fails.push(`washed first frame (firstWarm ${firstWarm}, lateWarm ${lateWarm})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -737,8 +801,10 @@ export function visionFails(vision) {
   const d = vision?.dims || {}, fails = [];
   // Fail closed (Dec 28 00:55): missing dims defaulted to 100, so a
   // malformed vision reply with only a score passed every dimension.
-  const dim = (k) => (typeof d[k] === "number" ? d[k] : 0);
-  if (!vision || typeof vision.score !== "number" || vision.score < 55 || dim("angle") < 50 || dim("wheels") < 55)
+  // Finite check too (Dec 29): NaN and Infinity are typeof number and
+  // every NaN comparison is false, so both passed all dims before.
+  const dim = (k) => (Number.isFinite(d[k]) ? d[k] : 0);
+  if (!vision || !Number.isFinite(vision.score) || vision.score < 55 || vision.score > 100 || dim("angle") < 50 || dim("wheels") < 55)
     fails.push("vision below bar");
   if (dim("identity") < 55) fails.push("identity morph");
   if (dim("environment") < 45) fails.push("wrong environment");
@@ -748,7 +814,11 @@ export function visionFails(vision) {
 }
 
 export function combineJudge(pixel, vision) {
-  if (!pixel) return vision ? { ...vision, score: vision.score,
+  // Clamp vision score to 0..100 (Dec 29): a hallucinated 150 or NaN
+  // used to inflate the combined score the best take picker compares.
+  const vScore = Number.isFinite(vision?.score)
+    ? Math.max(0, Math.min(100, vision.score)) : 0;
+  if (!pixel) return vision ? { ...vision, score: vScore,
     pass: visionFails(vision).length === 0, fails: visionFails(vision),
     verdict: vision.why || "" } : null;
   // Vision down is unverified, never a pass (Dec 28 00:55): pixel gates
@@ -759,8 +829,8 @@ export function combineJudge(pixel, vision) {
     fails: [...new Set([...pixel.fails, "vision unavailable"])],
     verdict: "unverified: vision judge unavailable, pixel gates only" };
   const fails = [...pixel.fails, ...visionFails(vision)];
-  const score = Math.round(pixel.score * 0.45 + vision.score * 0.55);
-  return { ...pixel, vision: vision.score, visionDims: vision.dims || null,
+  const score = Math.round(pixel.score * 0.45 + vScore * 0.55);
+  return { ...pixel, vision: vScore, visionDims: vision.dims || null,
     score, fails: [...new Set(fails)], pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${[...new Set(fails)].join(", ")}` : (vision.why || pixel.verdict) };
 }
@@ -813,6 +883,24 @@ export const MCP_RULES = [
   "One instruction, visible work: pauses and repeat takes dropped on the duplicate while user watches, never a blank spinner.",
   "Permission explicit: Always allow only inside the duplicate, never on the original file.",
   "Setup shown as numbered steps with app and version, cost named plainly, paid app never sold as free.",
+];
+
+// Footage sourcing (reel DhkYy3JCMqG @chrismansour__, Dec 30): pro
+// filmmaker mixes own shots with sourced clips. Inspiration first,
+// then search the archive that matches the look. Hard $0: Artgrid is
+// paid, listed for honesty, never billed to Kumail.
+export const FOOTAGE_SOURCES = [
+  { id: "cosmos", label: "1. Cosmos", job: "inspiration only, algorithm surfaces the idea", free: "cosmos.so free, color and visual search, save collections" },
+  { id: "destockd", label: "2. Destockd", job: "old grainy film style, 20th century archive", free: "destockd.com 41k public domain FedFlix shots, CLIP search, one click download, verify rights per clip" },
+  { id: "artgrid", label: "3. Artgrid", job: "reliable 4K commercial footage", free: "paid, pro key or credits only, never Kumail card" },
+  { id: "youtube", label: "+ YouTube", job: "specific clip or soundbite", free: "reference and soundbite hunt, rights check before reuse" },
+];
+export const FILMMAKER_RULES = [
+  "Mix own shots with sourced clips: generated hero shot plus real sourced texture beats all generated.",
+  "Inspiration before search: moodboard algorithm first, then archive search for the exact look, never prompt blind.",
+  "One numbered source per beat, black pill label top center, spoken name matches on screen name.",
+  "Answer the repeated DM: caption names the demand, hook promises the list, follow CTA only at end.",
+  "Talking head proof: editor timeline visible behind speaker, mic in hand, face fills frame, no studio polish needed.",
 ];
 
 export const GENERATION_PLAN = {

@@ -281,7 +281,10 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        # v19 (Dec 29 19:55): v18 depth vertical planes rendered as giant
        # mirror/glass slabs in every decode. Name them out.
        "mirror panel, glass panel, reflective slab, billboard, blank screen, glass monolith, "
-       "purple reflections, magenta reflections, black band under car")
+       "purple reflections, magenta reflections, black band under car, "
+       # v25 (Dec 30 02:55): v24 grey sky, pale pink taillights, grey plate
+       # blob invented on trunk despite scrub (only ~12 luma over panel).
+       "grey overcast sky, pale pink taillights, grey plate rectangle, plate holder, washed first frame")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 4051,
      # v15 (Dec 29 13:55): v13 prompt contradicted itself (pulled back
@@ -297,7 +300,7 @@ LEGS = [
      # fighting the depth crop.
      "same exact matte black sedan identity every frame, photoreal vertical phone video, matte black luxury sports sedan "
      "in a seamless scale reveal on a wet street at blue hour, camera pushing in as the car grows to fill the frame width, "
-     "rear three-quarter from behind-left held throughout, both segmented deep red taillights glowing, gloss black wheels, smooth blank "
+     "rear three-quarter from behind-left held throughout, both segmented saturated deep red taillights glowing, gloss black wheels, featureless smooth blank "
      # v17: "detailed facades" invited the building dominance v16
      # failed on. Low skyline + open sky + rim light + sill slab named
      # to match the edited depth; exposure held named for dark hole.
@@ -305,7 +308,7 @@ LEGS = [
      # v20 (Dec 29 21:55): ref buildings vs void depth vs skyline prompt
      # made VACE invent slabs. Ref/depth/prompt now all open sky, low
      # horizon only, no sill slab (white depth band removed offline).
-     "light tracing the roofline and rear fender, open dusk sky filling the upper frame, only a low "
+     "light tracing the roofline and rear fender, deep blue hour sky filling the upper frame, only a low "
      "dark horizon line far behind the car, no buildings, smooth wet street foreground, "
      "exposure held bright through the whole transition, wet reflections, imperfect handheld shake"),
     ("leg2", "leg2-driver.mp4", 3043,
@@ -374,12 +377,20 @@ def plate_scrub(frames):
 def grade_v4(frame):
     import numpy as np
     from PIL import Image
-    """Tame oversaturated blue (leg1 v2) without killing taillight red."""
+    """Grade v5 (Dec 30 02:55): v24 leg1 read grey daytime, sky sat 7.6
+    at luma 99 vs ref 34 at 43, taillights pale pink excess 21 vs ref
+    52. The old global desat 0.82 made both worse. Now: feathered
+    blue-hour sky grade (darken + cool tint upper frame), taillight
+    red-excess boost, road red pull kept. Offline on v24 frames:
+    skySat 7->38, skyLuma 100->73, tailSat 21->38. Finish only, the
+    judge gates still fail the raw take."""
     a = np.asarray(frame).astype(np.float32)
-    lum = (0.299*a[...,0] + 0.587*a[...,1] + 0.114*a[...,2])[..., None]
-    a = lum + (a - lum) * 0.82            # global desat
-    blue_excess = np.clip(a[..., 2] - np.maximum(a[...,0], a[...,1]), 0, None)
-    a[..., 2] -= blue_excess * 0.35       # pull pure-blue sky toward neutral dusk
+    H = a.shape[0]
+    feather = np.clip((0.5 - np.arange(H) / H) / 0.15, 0, 1).astype(np.float32)[:, None, None]
+    sky = a.copy(); sky[..., 0] *= 0.62; sky[..., 1] *= 0.74; sky[..., 2] *= 0.95
+    a = a * (1 - feather) + sky * feather
+    red_boost = np.clip(a[..., 0] - np.maximum(a[..., 1], a[..., 2]), 0, None)
+    a[..., 0] += red_boost * 0.9; a[..., 1] -= red_boost * 0.35; a[..., 2] -= red_boost * 0.35
     # v12: v10full leg2 floor was saturated red full-width. Pull red
     # excess toward luma only in lower 38% (road), taillights sit
     # above that band and keep their red.
