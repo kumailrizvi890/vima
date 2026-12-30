@@ -286,7 +286,9 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        # blob invented on trunk despite scrub (only ~12 luma over panel).
        "grey overcast sky, pale pink taillights, grey plate rectangle, plate holder, washed first frame, "
        # v26/v27: scanline grid + soft car; v27 floating car (depth misalign).
-       "floating car, car hovering above street, scanlines, mesh grid overlay, soft focus, blurry car")
+       "floating car, car hovering above street, scanlines, mesh grid overlay, soft focus, blurry car, "
+       # v30 (Dec 30 09:55): v24 near-static (motion 2.1 vs driver 8.5).
+       "near-static, frozen motion, static camera, grey sky void")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 4051,
      # v15 (Dec 29 13:55): v13 prompt contradicted itself (pulled back
@@ -899,6 +901,35 @@ for name, driver, seed, prompt in LEGS:
     print(name, "TAIL GATE", "PASS" if _tail >= 0.005 else "FAIL", round(_tail, 4),
           "REFLECTION GATE", "PASS" if _ground >= 0.01 else "FAIL", round(_ground, 4),
           "(ref 0.042/0.095)", flush=True)
+    # v30 motion + sky gates (Dec 30 09:55): v24 leg1 was near-static
+    # and grey-sky (app judge motion 12, skySat 9.3) yet every kaggle
+    # gate that ran named neither, so a reroll could repeat both and
+    # burn quota. Full-res, print-only like grid/sharp/plate/tail.
+    # Motion: median mean-abs-diff sampling every 4th frame (~4fps);
+    # measured v24 2.10 vs leg1 driver 9.26 at 3fps, still 0.0.
+    # Threshold 4.0 = roughly half the intended driver motion.
+    # Sky: median late-frame top-30% saturation/luma; v24 7/100 vs
+    # gated ref 34/46, driver 19/80. Leg1 blue-hour only in spirit:
+    # snow/day scenes (Porsche bar 11/171) are not this leg's target.
+    def _motion_sky(frames):
+        import numpy as np
+        samp = [np.asarray(f, dtype=np.float32) for f in frames[::4]]
+        diffs = [float(np.abs(b - a).mean()) for a, b in zip(samp, samp[1:])]
+        sats, lums = [], []
+        for f in frames[len(frames) // 2:]:
+            a = np.asarray(f, dtype=np.float32)
+            top = a[:int(a.shape[0] * 0.30)]
+            sats.append(float(np.median(top.max(2) - top.min(2))))
+            lums.append(float(top.mean()))
+        med = lambda v: sorted(v)[len(v) // 2] if v else 0.0
+        return med(diffs), med(sats), med(lums)
+    _mot, _sky_sat, _sky_luma = _motion_sky(out)
+    print(name, "MOTION GATE", "PASS" if _mot >= 4.0 else "FAIL", round(_mot, 2),
+          "(driver 9.26, v24 2.10)", flush=True)
+    print(name, "SKY GATE",
+          "PASS" if not (_sky_sat < 12 and _sky_luma > 75) else "FAIL",
+          "skySat", round(_sky_sat, 1), "skyLuma", round(_sky_luma, 1),
+          "(ref 34/46, v24 7/100)", flush=True)
     if luma < 5:
         print(name, "SYSTEMATIC BLACK: aborting remaining legs, check ref path/VAE dtype before rerun", flush=True)
         export_to_video(out, dst.replace(".mp4", "-prescrub.mp4"), fps=FPS)
