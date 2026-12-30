@@ -416,6 +416,16 @@ export function judgeFrames(frames, w, h) {
   }
   dupRatios.sort((a, b) => a - b);
   const dupRedRatio = dupRatios.length ? Math.round(dupRatios[Math.floor(dupRatios.length / 2)] * 1000) / 1000 : 0;
+  // Dark-hole gate (Dec 29 17:55): v16 leg1 mean luma 39 passed every
+  // exposure gate, yet frames 5-16 sit near-black (luma 12-17, 23% of
+  // the clip) between a bright ref frame and a readable late half:
+  // the diecast hook dies in a black hole mid-transition. Porsche bar
+  // sampled min luma 84, zero near-black frames. Over 10% of sampled
+  // frames under luma 18 hard-fails; needs 9-frame sampling (page.js)
+  // or the hole hides between the old 5 samples.
+  const darkHoleFrac = Math.round((frameLumas.filter((v) => v < 18).length
+    / Math.max(1, frameLumas.length)) * 1000) / 1000;
+  const minLuma = Math.round(Math.min(...frameLumas) * 10) / 10;
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -431,14 +441,15 @@ export function judgeFrames(frames, w, h) {
   if (edgeDarkFrac > 0.18) fails.push(`car cropped at frame edge (edge dark ${edgeDarkFrac})`);
   if (redY !== null && redY < 0.58) fails.push(`empty foreground subject too high (redY ${redY})`);
   if (dupRedRatio > 0.25) fails.push(`second car duplicate taillights (dupRed ${dupRedRatio})`);
+  if (darkHoleFrac > 0.10) fails.push(`dark hole mid-shot (darkHole ${darkHoleFrac}, min luma ${minLuma})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
@@ -599,6 +610,7 @@ export function rerollFix(judge) {
     "full-width light bar": "two separate segmented red taillights with dark trunk panel between them, never a continuous light bar across the rear",
     "car cropped at frame edge": "whole car inside the frame with clear margin on every side, both taillights and nose visible, camera pulled back",
     "second car duplicate taillights": "one single car alone in frame, empty wet street beside it, no other vehicle, no second set of taillights",
+    "dark hole mid-shot": "readable lit windowsill from the first frame, warm interior light on the diecast car and rain glass, exposure held through the whole transition, never a black gap between model and real car",
     "empty foreground subject too high": "car low in frame filling lower half, taillights in lower third, only a short strip of wet road below the wheels, buildings and sky above",
   };
   const parts = (judge?.fails || []).map((f) => fixes[f] || fixes[Object.keys(fixes).find((k) => f.startsWith(k))]).filter(Boolean);
@@ -707,7 +719,7 @@ export const MCP_RULES = [
 ];
 
 export const GENERATION_PLAN = {
-  driver: "v16 asymmetric crop cy0.42 height0.84 width0.90, whole car, redY 0.58-0.63",
+  driver: "v17 next: v16 crop kept (redY 0.629 fixed), shrink building mass in depth, windowsill slab foreground at diecast scale, rim light on car, kill frames 5-16 dark hole; leg2 only after leg1 own-eyes pass",
   identity: "same exact matte black sedan, segmented tails, black wheels, blank trunk, no second car",
   decode: "alpha sweep 0/0.25/0.5/0.75/1 plus restandardised, pick collapse ratio with mean luma>=25",
   enginesFree: ["Kaggle VACE 1.3B depth", "HF ZeroGPU Wan2.2 Lightning token", "Wan2.2 TI2V-5B Kaggle", "LTX/FramePack fallback"],

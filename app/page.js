@@ -1261,7 +1261,7 @@ User idea: ${text}`;
         return ctx.getImageData(0, 0, 64, 64).data;
       };
       const frames = [];
-      for (const f of [0.02, 0.25, 0.5, 0.75, 0.98]) frames.push(await grab(v.duration * f));
+      for (const f of [0.02, 0.14, 0.26, 0.38, 0.5, 0.62, 0.74, 0.86, 0.98]) frames.push(await grab(v.duration * f)); // 9 samples: dark hole hid between 5 (Dec 29 17:55)
       const pixel = judgeFrames(frames, 64, 64);
       pixel._first = frames[0]; pixel._last = frames[frames.length - 1];
       // Vision judge: sampled frames vs reference spec (realism authority).
