@@ -791,6 +791,14 @@ export function rerollFix(judge) {
     "mirror glass slabs upper frame": "open dusk sky and distant low skyline above the car, soft organic background, never mirror panels never glass slabs never blank screens never vertical monoliths",
     "washed fog upper frame": "crisp detailed dusk background with readable skyline, trees and streetlights, clear air, never fog wash never blank pale haze",
     "empty foreground subject too high": "car low in frame filling lower half, taillights in lower third, only a short strip of wet road below the wheels, buildings and sky above",
+    // Dec 30 06:55: the Dec 30 02:55/04:55 gates (grey sky, pale tails,
+    // washed first frame, soft car) shipped without reroll fixes, so a
+    // v24-type take rerolled with only its near-static fix and repeated
+    // the other three flaws, burning quota. Every gate needs its fix.
+    "grey daytime sky void": "deep saturated blue hour sky with a rich blue gradient above the low horizon, dusk glow held to the last frame, never grey overcast daytime sky",
+    "pale pink taillights": "both segmented taillights deep saturated glowing red, strong red bloom, never pale pink washed out taillights",
+    "washed first frame": "rich blue hour color already in the first frame, consistent color balance first frame to last, never a washed warm opening frame",
+    "soft car band": "crisp sharp detail on the car, readable panel edges, wheel spokes and taillight segments, tack sharp focus locked on the car, never soft blurry mush",
   };
   const parts = (judge?.fails || []).map((f) => fixes[f] || fixes[Object.keys(fixes).find((k) => f.startsWith(k))]).filter(Boolean);
   return parts.length ? ` Fix: ${parts.join(", ")}.` : " Stronger motion, angle held, wheels turning, zero text.";
