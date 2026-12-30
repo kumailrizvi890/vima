@@ -135,6 +135,20 @@ vae = AutoencoderKLWan.from_pretrained(MODEL, subfolder="vae", torch_dtype=VAE_D
 ref = Image.open(find("ref.jpg")).convert("RGB").resize((W, H))
 import numpy as _np
 print("ref raw mean luma", round(float(_np.asarray(ref, dtype=_np.float32).mean()), 1), flush=True)
+# v21 (Dec 29 22:55): prompt says no buildings/open sky, but v20 ref
+# still carried a building band with bright rectangular windows
+# (brightNonRed band frac 0.0156) vs void depth, the mismatch that
+# invented mirror slabs in v18. Fail closed BEFORE any GPU leg:
+# pale bright pixels in the horizon band (red taillight glow excluded
+# via R-G>40) must be <=0.006. v21 no-buildings ref measures 0.0027.
+_raw = _np.asarray(ref).astype(_np.float32)
+_band = _raw[int(H * 0.30):int(H * 0.58)]
+_win_frac = float(((_band.mean(2) > 130) & ~((_band[:, :, 0] - _band[:, :, 1]) > 40)).mean())
+print("ref horizon brightNonRed frac", round(_win_frac, 5), flush=True)
+if _win_frac > 0.006:
+    sys.exit(f"REF/PROMPT MISMATCH: horizon brightNonRed {_win_frac:.4f} > 0.006, "
+             "ref still has lit windows/buildings while prompt says open sky, "
+             "use v21 no-buildings ref, do not burn a leg")
 _a=_np.asarray(ref).astype(_np.float32)/255.0
 # v12: old gamma 0.42x1.08 lifted ref to luma 126.6, washed f0 and
 # pushed leg1 beige/burgundy (v10full judge). Gamma 0.62 + adaptive
