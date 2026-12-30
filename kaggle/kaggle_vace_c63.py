@@ -475,10 +475,18 @@ def grade_v4(frame):
     # v12: v10full leg2 floor was saturated red full-width. Pull red
     # excess toward luma only in lower 38% (road), taillights sit
     # above that band and keep their red.
+    # v29 (Dec 30 08:55): unconditional road pull also erased the
+    # gated ref's signature look, saturated red taillight streaks
+    # on wet ground (ref ground-red frac 0.095, v24 raw 0.000).
+    # Pull only a diffuse saturated floor (v10 leg2, red frac over
+    # 0.25 of the road band); localized streaks keep their red.
     red_excess = np.clip(a[..., 0] - np.maximum(a[...,1], a[...,2]), 0, None)
     road = np.zeros(a.shape[:2], dtype=np.float32)
     road[int(a.shape[0]*0.62):, :] = 1.0
-    a[..., 0] -= red_excess * 0.45 * road
+    _road_red = float(((a[..., 0] > 90) & (a[..., 0] - a[..., 1] > 50)
+                       & (a[..., 0] - a[..., 2] > 40))[int(a.shape[0]*0.62):].mean())
+    if _road_red > 0.25:
+        a[..., 0] -= red_excess * 0.45 * road
     return Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
 
 
@@ -873,6 +881,24 @@ for name, driver, seed, prompt in LEGS:
                  for f in out[len(out) // 2:])
     print(name, "PLATE GATE", "PASS" if _plate == 0 else "FAIL",
           "blob area", _plate, flush=True)
+    # v29 tail/reflection gate (Dec 30 08:55): gated ref tail-red
+    # frac 0.042 and wet-ground reflection frac 0.095; v24 raw late
+    # frames measured 0.000/0.000 (pale tails, no reflection) and no
+    # kaggle gate named it. Median late frames, print-only.
+    def _red_fracs(frames):
+        tails, grounds = [], []
+        for f in frames[len(frames) // 2:]:
+            a = _np2.asarray(f).astype(_np2.int16)
+            H = a.shape[0]
+            red = (a[..., 0] > 90) & (a[..., 0] - a[..., 1] > 50) & (a[..., 0] - a[..., 2] > 40)
+            tails.append(float(red[int(H * 0.35):int(H * 0.72)].mean()))
+            grounds.append(float(red[int(H * 0.72):].mean()))
+        tails.sort(); grounds.sort()
+        return tails[len(tails) // 2], grounds[len(grounds) // 2]
+    _tail, _ground = _red_fracs(out)
+    print(name, "TAIL GATE", "PASS" if _tail >= 0.005 else "FAIL", round(_tail, 4),
+          "REFLECTION GATE", "PASS" if _ground >= 0.01 else "FAIL", round(_ground, 4),
+          "(ref 0.042/0.095)", flush=True)
     if luma < 5:
         print(name, "SYSTEMATIC BLACK: aborting remaining legs, check ref path/VAE dtype before rerun", flush=True)
         export_to_video(out, dst.replace(".mp4", "-prescrub.mp4"), fps=FPS)
