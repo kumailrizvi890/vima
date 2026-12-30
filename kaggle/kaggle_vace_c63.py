@@ -284,7 +284,9 @@ NEG = ("text, watermark, license plate, logo, cartoon, side profile, front view,
        "purple reflections, magenta reflections, black band under car, "
        # v25 (Dec 30 02:55): v24 grey sky, pale pink taillights, grey plate
        # blob invented on trunk despite scrub (only ~12 luma over panel).
-       "grey overcast sky, pale pink taillights, grey plate rectangle, plate holder, washed first frame")
+       "grey overcast sky, pale pink taillights, grey plate rectangle, plate holder, washed first frame, "
+       # v26 (Dec 30 04:55): v24 sky void + scanline grid + soft car.
+       "vast empty sky, scanlines, mesh grid overlay, soft focus, blurry car")
 LEGS = [
     ("leg1", "leg1-driver.mp4", 4051,
      # v15 (Dec 29 13:55): v13 prompt contradicted itself (pulled back
@@ -308,7 +310,7 @@ LEGS = [
      # v20 (Dec 29 21:55): ref buildings vs void depth vs skyline prompt
      # made VACE invent slabs. Ref/depth/prompt now all open sky, low
      # horizon only, no sill slab (white depth band removed offline).
-     "light tracing the roofline and rear fender, deep blue hour sky filling the upper frame, only a low "
+     "light tracing the roofline and rear fender, car dominant in frame with horizon in the upper third, deep blue hour sky above, only a low "
      "dark horizon line far behind the car, no buildings, smooth wet street foreground, "
      "exposure held bright through the whole transition, wet reflections, imperfect handheld shake"),
     ("leg2", "leg2-driver.mp4", 3043,
@@ -746,6 +748,27 @@ for name, driver, seed, prompt in LEGS:
         if luma2 > luma:
             out, luma = out2, luma2
     print(name, "EXPOSURE GATE", "PASS" if luma >= 30 else "FAIL", round(luma, 1))
+    # v26 grid + sharpness gates (Dec 30 04:55): v24 leg1 carried a
+    # scanline grid (sky row-profile diff-std 1.2-1.46 full-res vs
+    # ref 0.30) and a soft car band (grad 1.5-2.3 vs ref 4.89) while
+    # exposure passed. Both vanish at 64px judge res, so they gate
+    # here on full-res frames. Print-only: clip still exports for
+    # own-eyes, but a FAIL means not postable, no leg2.
+    def _grid_sharp(frames):
+        import numpy as np
+        grids, grads = [], []
+        for f in frames[len(frames) // 2:]:
+            a = np.asarray(f, dtype=np.float32)
+            lum = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+            H = lum.shape[0]
+            rowmeans = lum[:int(H * 0.35)].mean(axis=1)
+            grids.append(float(np.diff(rowmeans).std() / 1.414))
+            band = lum[int(H * 0.45):int(H * 0.75)]
+            grads.append(float(np.abs(np.diff(band, axis=1)).mean()))
+        return sorted(grids)[len(grids) // 2], sorted(grads)[len(grads) // 2]
+    _grid, _grad = _grid_sharp(out)
+    print(name, "GRID GATE", "PASS" if _grid <= 0.6 else "FAIL", round(_grid, 2),
+          "SHARPNESS GATE", "PASS" if _grad >= 3.0 else "FAIL", round(_grad, 2), flush=True)
     if luma < 5:
         print(name, "SYSTEMATIC BLACK: aborting remaining legs, check ref path/VAE dtype before rerun", flush=True)
         export_to_video(out, dst.replace(".mp4", "-prescrub.mp4"), fps=FPS)

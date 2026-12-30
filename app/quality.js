@@ -574,6 +574,23 @@ export function judgeFrames(frames, w, h) {
   };
   const firstWarm = Math.round(warmOf(frames[0]) * 10) / 10;
   const lateWarm = Math.round(med(lateHalf.map(warmOf)) * 10) / 10;
+  // Soft-car gate (Dec 30 04:55, v26 spec): v24 leg1 read soft vs the
+  // Porsche bar while every gate passed. Car-band (y .45-.75) mean abs
+  // horizontal luma gradient at judge res: gated ref 3.02, v24 late
+  // frames 1.54-1.82. Under 2.2 hard-fails. The v24 scanline grid
+  // (full-res sky row std 1.88 vs ref 0.17) vanishes at 64px judge
+  // res (0.52-0.57 vs ref 0.54), so grid is gated full-res in the
+  // Kaggle script, not here; a 64px grid gate would be a false gate.
+  const carBandGrad = Math.round(med(lateHalf.map((f) => {
+    let g = 0, n = 0;
+    for (let y = Math.floor(h * 0.45); y < Math.floor(h * 0.75); y++)
+      for (let x = 0; x < w - 1; x++) {
+        const i = (y * w + x) * 4;
+        g += Math.abs((0.299 * f[i + 4] + 0.587 * f[i + 5] + 0.114 * f[i + 6]) -
+                      (0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2])); n++;
+      }
+    return g / Math.max(1, n);
+  })) * 100) / 100;
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -598,14 +615,15 @@ export function judgeFrames(frames, w, h) {
   if (skySat < 12 && skyLuma > 75) fails.push(`grey daytime sky void (skySat ${skySat}, skyLuma ${skyLuma})`);
   if (tailSat !== null && tailFrac > 0.003 && tailSat < 30) fails.push(`pale pink taillights (tailSat ${tailSat})`);
   if (firstWarm > 5 && firstWarm - lateWarm > 8) fails.push(`washed first frame (firstWarm ${firstWarm}, lateWarm ${lateWarm})`);
+  if (carBandGrad < 2.2) fails.push(`soft car band (carBandGrad ${carBandGrad})`);
   if (motion < 18) fails.push("near-static");
   if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
