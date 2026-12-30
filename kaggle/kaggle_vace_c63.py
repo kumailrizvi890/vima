@@ -850,230 +850,249 @@ for name, driver, seed, prompt in LEGS:
     # across v4+v5, six takes. Env still overrides for A/B.
     guidance = float(os.environ.get("VIMA_GUIDANCE", "3.8"))  # v13: 5.0 over-followed night prompt
     print(name, "guidance", guidance, "seed", seed, flush=True)
-    out = gen(seed, guidance)
+    out = gen(seed, guidance); _takes = 1
     luma = mean_luma(out)
     print(name, "take1 mean luma", round(luma, 1), flush=True)
     if luma < 30 and not SMOKE:  # exposure gate reroll; smoke is one take only
-        out2 = gen(seed + 777, guidance + 0.5)
+        out2 = gen(seed + 777, guidance + 0.5); _takes += 1
         luma2 = mean_luma(out2)
         print(name, "take2 mean luma", round(luma2, 1), flush=True)
         if luma2 > luma:
             out, luma = out2, luma2
-    print(name, "EXPOSURE GATE", "PASS" if luma >= 30 else "FAIL", round(luma, 1))
-    # v26 grid + sharpness gates (Dec 30 04:55): v24 leg1 carried a
-    # scanline grid (sky row-profile diff-std 1.2-1.46 full-res vs
-    # ref 0.30) and a soft car band (grad 1.5-2.3 vs ref 4.89) while
-    # exposure passed. Both vanish at 64px judge res, so they gate
-    # here on full-res frames. Print-only: clip still exports for
-    # own-eyes, but a FAIL means not postable, no leg2.
-    def _grid_sharp(frames):
-        import numpy as np
-        grids, grads = [], []
-        for f in frames[len(frames) // 2:]:
-            a = np.asarray(f, dtype=np.float32)
-            lum = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
-            H = lum.shape[0]
-            rowmeans = lum[:int(H * 0.35)].mean(axis=1)
-            grids.append(float(np.diff(rowmeans).std() / 1.414))
-            band = lum[int(H * 0.45):int(H * 0.75)]
-            grads.append(float(np.abs(np.diff(band, axis=1)).mean()))
-        return sorted(grids)[len(grids) // 2], sorted(grads)[len(grads) // 2]
-    _grid, _grad = _grid_sharp(out)
-    print(name, "GRID GATE", "PASS" if _grid <= 0.6 else "FAIL", round(_grid, 2),
-          "SHARPNESS GATE", "PASS" if _grad >= 3.0 else "FAIL", round(_grad, 2), flush=True)
-    # v28 plate gate (Dec 30 07:55): prescrub late frames, tail-gap
-    # anchored blob (v24 f52 area 1189). Print-only like grid/sharp:
-    # FAIL = invented plate, not postable even if scrub fills it.
-    import numpy as _np2
-    _plate = max((plate_blob(_np2.asarray(f).astype(_np2.int16)) or (0, 0, 0, 0, 0))[4]
-                 for f in out[len(out) // 2:])
-    print(name, "PLATE GATE", "PASS" if _plate == 0 else "FAIL",
-          "blob area", _plate, flush=True)
-    # v29 tail/reflection gate (Dec 30 08:55): gated ref tail-red
-    # frac 0.042 and wet-ground reflection frac 0.095; v24 raw late
-    # frames measured 0.000/0.000 (pale tails, no reflection) and no
-    # kaggle gate named it. Median late frames, print-only.
-    def _red_fracs(frames):
-        tails, grounds = [], []
-        for f in frames[len(frames) // 2:]:
-            a = _np2.asarray(f).astype(_np2.int16)
-            H = a.shape[0]
-            red = (a[..., 0] > 90) & (a[..., 0] - a[..., 1] > 50) & (a[..., 0] - a[..., 2] > 40)
-            tails.append(float(red[int(H * 0.35):int(H * 0.72)].mean()))
-            grounds.append(float(red[int(H * 0.72):].mean()))
-        tails.sort(); grounds.sort()
-        return tails[len(tails) // 2], grounds[len(grounds) // 2]
-    _tail, _ground = _red_fracs(out)
-    print(name, "TAIL GATE", "PASS" if _tail >= 0.005 else "FAIL", round(_tail, 4),
-          "REFLECTION GATE", "PASS" if _ground >= 0.01 else "FAIL", round(_ground, 4),
-          "(ref 0.042/0.095)", flush=True)
-    # v30 motion + sky gates (Dec 30 09:55): v24 leg1 was near-static
-    # and grey-sky (app judge motion 12, skySat 9.3) yet every kaggle
-    # gate that ran named neither, so a reroll could repeat both and
-    # burn quota. Full-res, print-only like grid/sharp/plate/tail.
-    # Motion: median mean-abs-diff sampling every 4th frame (~4fps);
-    # measured v24 2.10 vs leg1 driver 9.26 at 3fps, still 0.0.
-    # Threshold 4.0 = roughly half the intended driver motion.
-    # Sky: median late-frame top-30% saturation/luma; v24 7/100 vs
-    # gated ref 34/46, driver 19/80. Leg1 blue-hour only in spirit:
-    # snow/day scenes (Porsche bar 11/171) are not this leg's target.
-    def _motion_sky(frames):
-        import numpy as np
-        samp = [np.asarray(f, dtype=np.float32) for f in frames[::4]]
-        diffs = [float(np.abs(b - a).mean()) for a, b in zip(samp, samp[1:])]
-        sats, lums = [], []
-        for f in frames[len(frames) // 2:]:
-            a = np.asarray(f, dtype=np.float32)
-            top = a[:int(a.shape[0] * 0.30)]
-            sats.append(float(np.median(top.max(2) - top.min(2))))
-            lums.append(float(top.mean()))
-        med = lambda v: sorted(v)[len(v) // 2] if v else 0.0
-        return med(diffs), med(sats), med(lums)
-    _mot, _sky_sat, _sky_luma = _motion_sky(out)
-    print(name, "MOTION GATE", "PASS" if _mot >= 4.0 else "FAIL", round(_mot, 2),
-          "(driver 9.26, v24 2.10)", flush=True)
-    print(name, "SKY GATE",
-          "PASS" if not (_sky_sat < 12 and _sky_luma > 75) else "FAIL",
-          "skySat", round(_sky_sat, 1), "skyLuma", round(_sky_luma, 1),
-          "(ref 34/46, v24 7/100)", flush=True)
-    # v31 flicker + tail-pair gates (Dec 30 10:55): app judge names
-    # flicker / one-taillight but kaggle gates did not, so a leg could
-    # pass every kaggle gate and still pulse or merge tails into one
-    # bar. Measured 240x426: v24 stepStd 0.90 altFrac 0.49, tail
-    # clusters 0; driver 0.48/0.37, clusters 3; gated ref clusters 2
-    # (both tails sit right of centre in rear 3/4, so count separated
-    # red column clusters in the tail band, never left/right halves).
-    def _flicker_tails(frames):
-        import numpy as np
-        lums = [float(np.asarray(f, dtype=np.float32).mean()) for f in frames]
-        steps = np.diff(lums)
-        step_std = float(steps.std()) if len(steps) else 0.0
-        alt = float(np.mean(np.sign(steps[1:]) != np.sign(steps[:-1]))) if len(steps) > 2 else 0.0
-        counts = []
-        for f in frames[len(frames) // 2:]:
-            a = np.asarray(f).astype(np.int16); H, W = a.shape[:2]
-            red = (a[..., 0] > 90) & (a[..., 0] - a[..., 1] > 50) & (a[..., 0] - a[..., 2] > 40)
-            col = red[int(H * 0.35):int(H * 0.72)].mean(axis=0) > 0.01
-            n, run = 0, 0
-            for v in col:
-                run = run + 1 if v else 0
-                if not v and run == 0:
-                    pass
-                if v and run == 3:
-                    n += 1
-            counts.append(n)
-        counts.sort()
-        return step_std, alt, counts[len(counts) // 2] if counts else 0
-    _step_std, _alt, _tail_clusters = _flicker_tails(out)
-    print(name, "FLICKER GATE",
-          "PASS" if (_step_std <= 0.75 and _alt <= 0.45) else "FAIL",
-          "stepStd", round(_step_std, 2), "altFrac", round(_alt, 2),
-          "(driver 0.48/0.37, v24 0.90/0.49)", flush=True)
-    print(name, "TAIL PAIR GATE", "PASS" if _tail_clusters >= 2 else "FAIL",
-          "clusters", _tail_clusters, "(ref 2, driver 3, v24 0)", flush=True)
-    # v32 parity + summary (Dec 30 11:55): app judge hard-fails
-    # exposure collapse / purple / text but kaggle named none, and
-    # 12 scattered gate prints let a FAIL hide. Measured 240x426:
-    # collapse v24 0.95 driver 0.94 Porsche 0.65 (gate >=0.55, the
-    # v2 silhouette collapse mode); purple all 0.0000 (gate <=0.008,
-    # v17 mode); bottom-strip hard-edge textHard v24/driver 0.0000
-    # Porsche snow detail 0.0044 (gate <=0.01, watermark/text mode).
-    # edgeDark/redY deliberately NOT ported: full-res driver itself
-    # measures 0.188/0.53, past app 64px thresholds 0.18/0.58, so
-    # porting them would false-fail the intended shot.
-    def _parity(frames):
-        import numpy as np
-        arr = [np.asarray(f, dtype=np.float32) for f in frames]
-        lums = [float(a.mean()) for a in arr]
-        first = sum(lums[:max(1, len(lums) // 8)]) / max(1, len(lums) // 8)
-        late = arr[len(arr) // 2:]
-        collapse = (sum(lums[len(lums) // 2:]) / max(1, len(late))) / max(first, 1.0)
-        pur = sum(float(((a[..., 0] > 70) & (a[..., 2] > 70) &
-                         (a[..., 1] < a[..., 0] - 25) &
-                         (a[..., 1] < a[..., 2] - 25)).mean()) for a in late) / len(late)
-        hard = sum(float((np.abs(np.diff(a[int(a.shape[0] * 0.88):].mean(axis=2),
-                                          axis=1)) > 40).mean()) for a in late) / len(late)
-        return collapse, pur, hard
-    _collapse, _purple, _text_hard = _parity(out)
-    print(name, "COLLAPSE GATE", "PASS" if _collapse >= 0.55 else "FAIL",
-          round(_collapse, 2), "(driver 0.94, Porsche 0.65)", flush=True)
-    print(name, "PURPLE GATE", "PASS" if _purple <= 0.008 else "FAIL",
-          round(_purple, 4), flush=True)
-    print(name, "TEXT GATE", "PASS" if _text_hard <= 0.01 else "FAIL",
-          round(_text_hard, 4), "(Porsche snow 0.0044)", flush=True)
-    # v33 stills-fake gate (Dec 30 12:55): app judge hard-fails a
-    # panned/zoomed still (alignResidual <0.35, zoomRatio <0.45) but
-    # kaggle named neither, so a Ken Burns take could pass all 13
-    # gates (motion gate even rewards a pan). Ported at 64x64 gray,
-    # every 4th frame. Measured: align v24 1.000 driver 0.724
-    # Porsche 0.883 pan-still 0.000; zoom v24 0.963 driver 0.908
-    # Porsche 0.973. None (first==last) fails closed.
-    def _stills(frames):
-        import numpy as np
-        small = [np.asarray(f.convert("L").resize((64, 64)),
-                            dtype=np.float32) for f in frames[::4]]
-        ratios = []
-        for a, b in zip(small, small[1:]):
+    # v34 (Dec 30 13:55): gates were print-only and reroll fired
+    # only on black frames, so a take failing 10/14 gates exported
+    # as-is and the session ended. Gates now return a verdict and
+    # a clearly-failed take (>=4 fails, max 2 takes/leg) rerolls
+    # once in-session (seed+777, guidance+0.3), keeping the take
+    # with fewer fails. VIMA_NO_REROLL=1 opts out when quota tight.
+    def _score_gates(frames, luma):
+        print(name, "EXPOSURE GATE", "PASS" if luma >= 30 else "FAIL", round(luma, 1))
+        # v26 grid + sharpness gates (Dec 30 04:55): v24 leg1 carried a
+        # scanline grid (sky row-profile diff-std 1.2-1.46 full-res vs
+        # ref 0.30) and a soft car band (grad 1.5-2.3 vs ref 4.89) while
+        # exposure passed. Both vanish at 64px judge res, so they gate
+        # here on full-res frames. Print-only: clip still exports for
+        # own-eyes, but a FAIL means not postable, no leg2.
+        def _grid_sharp(frames):
+            import numpy as np
+            grids, grads = [], []
+            for f in frames[len(frames) // 2:]:
+                a = np.asarray(f, dtype=np.float32)
+                lum = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+                H = lum.shape[0]
+                rowmeans = lum[:int(H * 0.35)].mean(axis=1)
+                grids.append(float(np.diff(rowmeans).std() / 1.414))
+                band = lum[int(H * 0.45):int(H * 0.75)]
+                grads.append(float(np.abs(np.diff(band, axis=1)).mean()))
+            return sorted(grids)[len(grids) // 2], sorted(grads)[len(grads) // 2]
+        _grid, _grad = _grid_sharp(frames)
+        print(name, "GRID GATE", "PASS" if _grid <= 0.6 else "FAIL", round(_grid, 2),
+              "SHARPNESS GATE", "PASS" if _grad >= 3.0 else "FAIL", round(_grad, 2), flush=True)
+        # v28 plate gate (Dec 30 07:55): prescrub late frames, tail-gap
+        # anchored blob (v24 f52 area 1189). Print-only like grid/sharp:
+        # FAIL = invented plate, not postable even if scrub fills it.
+        import numpy as _np2
+        _plate = max((plate_blob(_np2.asarray(f).astype(_np2.int16)) or (0, 0, 0, 0, 0))[4]
+                     for f in frames[len(frames) // 2:])
+        print(name, "PLATE GATE", "PASS" if _plate == 0 else "FAIL",
+              "blob area", _plate, flush=True)
+        # v29 tail/reflection gate (Dec 30 08:55): gated ref tail-red
+        # frac 0.042 and wet-ground reflection frac 0.095; v24 raw late
+        # frames measured 0.000/0.000 (pale tails, no reflection) and no
+        # kaggle gate named it. Median late frames, print-only.
+        def _red_fracs(frames):
+            tails, grounds = [], []
+            for f in frames[len(frames) // 2:]:
+                a = _np2.asarray(f).astype(_np2.int16)
+                H = a.shape[0]
+                red = (a[..., 0] > 90) & (a[..., 0] - a[..., 1] > 50) & (a[..., 0] - a[..., 2] > 40)
+                tails.append(float(red[int(H * 0.35):int(H * 0.72)].mean()))
+                grounds.append(float(red[int(H * 0.72):].mean()))
+            tails.sort(); grounds.sort()
+            return tails[len(tails) // 2], grounds[len(grounds) // 2]
+        _tail, _ground = _red_fracs(frames)
+        print(name, "TAIL GATE", "PASS" if _tail >= 0.005 else "FAIL", round(_tail, 4),
+              "REFLECTION GATE", "PASS" if _ground >= 0.01 else "FAIL", round(_ground, 4),
+              "(ref 0.042/0.095)", flush=True)
+        # v30 motion + sky gates (Dec 30 09:55): v24 leg1 was near-static
+        # and grey-sky (app judge motion 12, skySat 9.3) yet every kaggle
+        # gate that ran named neither, so a reroll could repeat both and
+        # burn quota. Full-res, print-only like grid/sharp/plate/tail.
+        # Motion: median mean-abs-diff sampling every 4th frame (~4fps);
+        # measured v24 2.10 vs leg1 driver 9.26 at 3fps, still 0.0.
+        # Threshold 4.0 = roughly half the intended driver motion.
+        # Sky: median late-frame top-30% saturation/luma; v24 7/100 vs
+        # gated ref 34/46, driver 19/80. Leg1 blue-hour only in spirit:
+        # snow/day scenes (Porsche bar 11/171) are not this leg's target.
+        def _motion_sky(frames):
+            import numpy as np
+            samp = [np.asarray(f, dtype=np.float32) for f in frames[::4]]
+            diffs = [float(np.abs(b - a).mean()) for a, b in zip(samp, samp[1:])]
+            sats, lums = [], []
+            for f in frames[len(frames) // 2:]:
+                a = np.asarray(f, dtype=np.float32)
+                top = a[:int(a.shape[0] * 0.30)]
+                sats.append(float(np.median(top.max(2) - top.min(2))))
+                lums.append(float(top.mean()))
+            med = lambda v: sorted(v)[len(v) // 2] if v else 0.0
+            return med(diffs), med(sats), med(lums)
+        _mot, _sky_sat, _sky_luma = _motion_sky(frames)
+        print(name, "MOTION GATE", "PASS" if _mot >= 4.0 else "FAIL", round(_mot, 2),
+              "(driver 9.26, v24 2.10)", flush=True)
+        print(name, "SKY GATE",
+              "PASS" if not (_sky_sat < 12 and _sky_luma > 75) else "FAIL",
+              "skySat", round(_sky_sat, 1), "skyLuma", round(_sky_luma, 1),
+              "(ref 34/46, v24 7/100)", flush=True)
+        # v31 flicker + tail-pair gates (Dec 30 10:55): app judge names
+        # flicker / one-taillight but kaggle gates did not, so a leg could
+        # pass every kaggle gate and still pulse or merge tails into one
+        # bar. Measured 240x426: v24 stepStd 0.90 altFrac 0.49, tail
+        # clusters 0; driver 0.48/0.37, clusters 3; gated ref clusters 2
+        # (both tails sit right of centre in rear 3/4, so count separated
+        # red column clusters in the tail band, never left/right halves).
+        def _flicker_tails(frames):
+            import numpy as np
+            lums = [float(np.asarray(f, dtype=np.float32).mean()) for f in frames]
+            steps = np.diff(lums)
+            step_std = float(steps.std()) if len(steps) else 0.0
+            alt = float(np.mean(np.sign(steps[1:]) != np.sign(steps[:-1]))) if len(steps) > 2 else 0.0
+            counts = []
+            for f in frames[len(frames) // 2:]:
+                a = np.asarray(f).astype(np.int16); H, W = a.shape[:2]
+                red = (a[..., 0] > 90) & (a[..., 0] - a[..., 1] > 50) & (a[..., 0] - a[..., 2] > 40)
+                col = red[int(H * 0.35):int(H * 0.72)].mean(axis=0) > 0.01
+                n, run = 0, 0
+                for v in col:
+                    run = run + 1 if v else 0
+                    if not v and run == 0:
+                        pass
+                    if v and run == 3:
+                        n += 1
+                counts.append(n)
+            counts.sort()
+            return step_std, alt, counts[len(counts) // 2] if counts else 0
+        _step_std, _alt, _tail_clusters = _flicker_tails(frames)
+        print(name, "FLICKER GATE",
+              "PASS" if (_step_std <= 0.75 and _alt <= 0.45) else "FAIL",
+              "stepStd", round(_step_std, 2), "altFrac", round(_alt, 2),
+              "(driver 0.48/0.37, v24 0.90/0.49)", flush=True)
+        print(name, "TAIL PAIR GATE", "PASS" if _tail_clusters >= 2 else "FAIL",
+              "clusters", _tail_clusters, "(ref 2, driver 3, v24 0)", flush=True)
+        # v32 parity + summary (Dec 30 11:55): app judge hard-fails
+        # exposure collapse / purple / text but kaggle named none, and
+        # 12 scattered gate prints let a FAIL hide. Measured 240x426:
+        # collapse v24 0.95 driver 0.94 Porsche 0.65 (gate >=0.55, the
+        # v2 silhouette collapse mode); purple all 0.0000 (gate <=0.008,
+        # v17 mode); bottom-strip hard-edge textHard v24/driver 0.0000
+        # Porsche snow detail 0.0044 (gate <=0.01, watermark/text mode).
+        # edgeDark/redY deliberately NOT ported: full-res driver itself
+        # measures 0.188/0.53, past app 64px thresholds 0.18/0.58, so
+        # porting them would false-fail the intended shot.
+        def _parity(frames):
+            import numpy as np
+            arr = [np.asarray(f, dtype=np.float32) for f in frames]
+            lums = [float(a.mean()) for a in arr]
+            first = sum(lums[:max(1, len(lums) // 8)]) / max(1, len(lums) // 8)
+            late = arr[len(arr) // 2:]
+            collapse = (sum(lums[len(lums) // 2:]) / max(1, len(late))) / max(first, 1.0)
+            pur = sum(float(((a[..., 0] > 70) & (a[..., 2] > 70) &
+                             (a[..., 1] < a[..., 0] - 25) &
+                             (a[..., 1] < a[..., 2] - 25)).mean()) for a in late) / len(late)
+            hard = sum(float((np.abs(np.diff(a[int(a.shape[0] * 0.88):].mean(axis=2),
+                                              axis=1)) > 40).mean()) for a in late) / len(late)
+            return collapse, pur, hard
+        _collapse, _purple, _text_hard = _parity(frames)
+        print(name, "COLLAPSE GATE", "PASS" if _collapse >= 0.55 else "FAIL",
+              round(_collapse, 2), "(driver 0.94, Porsche 0.65)", flush=True)
+        print(name, "PURPLE GATE", "PASS" if _purple <= 0.008 else "FAIL",
+              round(_purple, 4), flush=True)
+        print(name, "TEXT GATE", "PASS" if _text_hard <= 0.01 else "FAIL",
+              round(_text_hard, 4), "(Porsche snow 0.0044)", flush=True)
+        # v33 stills-fake gate (Dec 30 12:55): app judge hard-fails a
+        # panned/zoomed still (alignResidual <0.35, zoomRatio <0.45) but
+        # kaggle named neither, so a Ken Burns take could pass all 13
+        # gates (motion gate even rewards a pan). Ported at 64x64 gray,
+        # every 4th frame. Measured: align v24 1.000 driver 0.724
+        # Porsche 0.883 pan-still 0.000; zoom v24 0.963 driver 0.908
+        # Porsche 0.973. None (first==last) fails closed.
+        def _stills(frames):
+            import numpy as np
+            small = [np.asarray(f.convert("L").resize((64, 64)),
+                                dtype=np.float32) for f in frames[::4]]
+            ratios = []
+            for a, b in zip(small, small[1:]):
+                base = float(np.abs(a - b).mean())
+                if base < 2:
+                    continue
+                best = base
+                for dy in range(-5, 6):
+                    for dx in range(-5, 6):
+                        if not dx and not dy:
+                            continue
+                        ya, yb = max(0, dy), max(0, -dy)
+                        xa, xb = max(0, dx), max(0, -dx)
+                        hh, ww = 64 - abs(dy), 64 - abs(dx)
+                        best = min(best, float(np.abs(
+                            a[ya:ya + hh, xa:xa + ww]
+                            - b[yb:yb + hh, xb:xb + ww]).mean()))
+                ratios.append(best / base)
+            align = sum(ratios) / len(ratios) if ratios else None
+            a, b = small[0], small[-1]
             base = float(np.abs(a - b).mean())
-            if base < 2:
-                continue
-            best = base
-            for dy in range(-5, 6):
-                for dx in range(-5, 6):
-                    if not dx and not dy:
-                        continue
-                    ya, yb = max(0, dy), max(0, -dy)
-                    xa, xb = max(0, dx), max(0, -dx)
-                    hh, ww = 64 - abs(dy), 64 - abs(dx)
-                    best = min(best, float(np.abs(
-                        a[ya:ya + hh, xa:xa + ww]
-                        - b[yb:yb + hh, xb:xb + ww]).mean()))
-            ratios.append(best / base)
-        align = sum(ratios) / len(ratios) if ratios else None
-        a, b = small[0], small[-1]
-        base = float(np.abs(a - b).mean())
-        zoom = None
-        if base >= 2:
-            ys, xs = np.mgrid[0:64, 0:64].astype(np.float32)
-            best = base
-            for s in np.arange(0.8, 1.251, 0.01):
-                sx = 31.5 + (xs - 31.5) / s
-                sy = 31.5 + (ys - 31.5) / s
-                x0 = np.floor(sx).astype(int)
-                y0 = np.floor(sy).astype(int)
-                ok = (x0 >= 0) & (x0 < 63) & (y0 >= 0) & (y0 < 63)
-                fx, fy = sx - x0, sy - y0
-                x0c, y0c = np.clip(x0, 0, 62), np.clip(y0, 0, 62)
-                v = (b[y0c, x0c] * (1 - fx) * (1 - fy)
-                     + b[y0c, x0c + 1] * fx * (1 - fy)
-                     + b[y0c + 1, x0c] * (1 - fx) * fy
-                     + b[y0c + 1, x0c + 1] * fx * fy)
-                if ok.sum() > 2048:
-                    best = min(best, float(np.abs(a - v)[ok].mean()))
-            zoom = best / base
-        return align, zoom
-    _align, _zoom = _stills(out)
-    _stills_ok = (_align is not None and _align >= 0.35
-                  and _zoom is not None and _zoom >= 0.45)
-    print(name, "STILLS GATE", "PASS" if _stills_ok else "FAIL",
-          "align", round(_align, 3) if _align is not None else None,
-          "zoom", round(_zoom, 3) if _zoom is not None else None,
-          "(driver 0.724/0.908, Porsche 0.883/0.973, pan-still 0.000)",
-          flush=True)
-    _gates = {"exposure": luma >= 30, "grid": _grid <= 0.6,
-              "sharpness": _grad >= 3.0, "plate": _plate == 0,
-              "tail": _tail >= 0.005, "reflection": _ground >= 0.01,
-              "motion": _mot >= 4.0,
-              "sky": not (_sky_sat < 12 and _sky_luma > 75),
-              "flicker": _step_std <= 0.75 and _alt <= 0.45,
-              "tail-pair": _tail_clusters >= 2,
-              "collapse": _collapse >= 0.55, "purple": _purple <= 0.008,
-              "text": _text_hard <= 0.01, "stills-fake": _stills_ok}
-    _failed = [k for k, v in _gates.items() if not v]
-    print(name, "GATE SUMMARY", f"{len(_gates) - len(_failed)}/{len(_gates)} PASS",
-          "FAILED:", ",".join(_failed) if _failed else "none",
-          "POSTABLE-CANDIDATE" if not _failed else "NOT POSTABLE, reroll, no leg2",
-          flush=True)
+            zoom = None
+            if base >= 2:
+                ys, xs = np.mgrid[0:64, 0:64].astype(np.float32)
+                best = base
+                for s in np.arange(0.8, 1.251, 0.01):
+                    sx = 31.5 + (xs - 31.5) / s
+                    sy = 31.5 + (ys - 31.5) / s
+                    x0 = np.floor(sx).astype(int)
+                    y0 = np.floor(sy).astype(int)
+                    ok = (x0 >= 0) & (x0 < 63) & (y0 >= 0) & (y0 < 63)
+                    fx, fy = sx - x0, sy - y0
+                    x0c, y0c = np.clip(x0, 0, 62), np.clip(y0, 0, 62)
+                    v = (b[y0c, x0c] * (1 - fx) * (1 - fy)
+                         + b[y0c, x0c + 1] * fx * (1 - fy)
+                         + b[y0c + 1, x0c] * (1 - fx) * fy
+                         + b[y0c + 1, x0c + 1] * fx * fy)
+                    if ok.sum() > 2048:
+                        best = min(best, float(np.abs(a - v)[ok].mean()))
+                zoom = best / base
+            return align, zoom
+        _align, _zoom = _stills(frames)
+        _stills_ok = (_align is not None and _align >= 0.35
+                      and _zoom is not None and _zoom >= 0.45)
+        print(name, "STILLS GATE", "PASS" if _stills_ok else "FAIL",
+              "align", round(_align, 3) if _align is not None else None,
+              "zoom", round(_zoom, 3) if _zoom is not None else None,
+              "(driver 0.724/0.908, Porsche 0.883/0.973, pan-still 0.000)",
+              flush=True)
+        _gates = {"exposure": luma >= 30, "grid": _grid <= 0.6,
+                  "sharpness": _grad >= 3.0, "plate": _plate == 0,
+                  "tail": _tail >= 0.005, "reflection": _ground >= 0.01,
+                  "motion": _mot >= 4.0,
+                  "sky": not (_sky_sat < 12 and _sky_luma > 75),
+                  "flicker": _step_std <= 0.75 and _alt <= 0.45,
+                  "tail-pair": _tail_clusters >= 2,
+                  "collapse": _collapse >= 0.55, "purple": _purple <= 0.008,
+                  "text": _text_hard <= 0.01, "stills-fake": _stills_ok}
+        _failed = [k for k, v in _gates.items() if not v]
+        print(name, "GATE SUMMARY", f"{len(_gates) - len(_failed)}/{len(_gates)} PASS",
+              "FAILED:", ",".join(_failed) if _failed else "none",
+              "POSTABLE-CANDIDATE" if not _failed else "NOT POSTABLE, reroll, no leg2",
+              flush=True)
+        return _gates, _failed
+    _gates, _failed = _score_gates(out, luma)
+    if len(_failed) >= 4 and _takes < 2 and not SMOKE and os.environ.get("VIMA_NO_REROLL") != "1":
+        print(name, "GATE REROLL", len(_failed), "fails:", ",".join(_failed), flush=True)
+        _out2 = gen(seed + 777, guidance + 0.3); _takes += 1
+        _luma2 = mean_luma(_out2)
+        _g2, _f2 = _score_gates(_out2, _luma2)
+        if len(_f2) < len(_failed) or (len(_f2) == len(_failed) and _luma2 > luma):
+            out, luma, _gates, _failed = _out2, _luma2, _g2, _f2
+            print(name, "GATE REROLL pick take2", len(_failed), "fails", flush=True)
+        else:
+            print(name, "GATE REROLL keep take1", len(_failed), "fails", flush=True)
     if luma < 5:
         print(name, "SYSTEMATIC BLACK: aborting remaining legs, check ref path/VAE dtype before rerun", flush=True)
         export_to_video(out, dst.replace(".mp4", "-prescrub.mp4"), fps=FPS)
