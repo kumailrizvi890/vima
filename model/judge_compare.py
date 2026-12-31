@@ -260,6 +260,37 @@ def _local_normalized(grays):
     return out
 
 
+def delta_corr(grays):
+    """Median correlation of consecutive frame deltas, r=2 blurred.
+
+    Injected temporal noise (low-frequency blotch/grain overlay on a
+    still) is uncorrelated frame to frame, so consecutive deltas
+    anti-correlate hard: measured Dec 31 blotch fakes -0.37 to -0.48
+    on blurred frames while real winners measure -0.18 to +0.07 and
+    rejected real takes -0.23/+0.31, because real subject motion
+    keeps pushing pixels the same way across sampled frames. Blur
+    first so pixel grain and compression noise do not dominate the
+    correlation; grain at judge scale is caught by the denoised
+    tile ratio instead. None under 4 frames."""
+    if len(grays) < 4:
+        return None
+    blurred = [_box_blur([float(x) for x in g], r=2) for g in grays]
+    deltas = [[y - x for x, y in zip(a, b)]
+              for a, b in zip(blurred, blurred[1:])]
+    corrs = []
+    for a, b in zip(deltas, deltas[1:]):
+        ma, mb = sum(a) / len(a), sum(b) / len(b)
+        den = (sum((x - ma) ** 2 for x in a)
+               * sum((y - mb) ** 2 for y in b)) ** 0.5
+        if den:
+            corrs.append(sum((x - ma) * (y - mb)
+                             for x, y in zip(a, b)) / den)
+    if not corrs:
+        return None
+    corrs.sort()
+    return round(corrs[len(corrs) // 2], 3)
+
+
 def layered_still_problem(stats):
     """Parallax/shake still past the motion floor.
 
@@ -284,6 +315,20 @@ def layered_still_problem(stats):
     # fakes with margin on both sides.
     tl = stats.get("tile_ratio_local")
     if tl is not None and tl < 0.655:
+        return "layered still"
+    # Temporal noise injection evaded tile_ratio_local Dec 31:
+    # blotch/grain overlays on the shaken parallax still scored
+    # 96.1-99.6, above the Porsche bar 81.3, at tile_ratio_local
+    # 0.67-0.76. Denoising (r=1 blur) before local normalization
+    # drops judge-scale grain to tile_ratio_denoised 0.581 while
+    # winners stay 0.69-0.73 and smooth real v17 0.663; low-frequency
+    # blotch survives blur but its deltas anti-correlate (see
+    # delta_corr: fakes -0.37..-0.48, winners -0.18..+0.07).
+    td = stats.get("tile_ratio_denoised")
+    if td is not None and td < 0.64:
+        return "layered still"
+    dc = stats.get("delta_corr")
+    if dc is not None and dc < -0.30:
         return "layered still"
     tn = stats.get("tile_ratio_norm")
     if tn is not None:
@@ -356,6 +401,9 @@ def frame_stats(frames):
             "tile_ratio": tile_ratio(grays),
             "tile_ratio_norm": tile_ratio(_normalized(grays)),
             "tile_ratio_local": tile_ratio(_local_normalized(grays)),
+            "tile_ratio_denoised": tile_ratio(_local_normalized(
+                [_box_blur([float(x) for x in g], r=1) for g in grays])),
+            "delta_corr": delta_corr(grays),
             # Histogram-shape range: std/mean per frame. Global gain
             # drift preserves it (fakes 0.026-0.040), real scene
             # change moves it (real takes >= 0.197). See

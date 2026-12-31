@@ -218,17 +218,25 @@ class TestJudgeAndPan(unittest.TestCase):
                 d.rectangle([0, 0, 63, 14],
                             fill=(min(255, lv * 2), min(255, lv * 2 + 10), min(255, lv * 2 + 40)))
                 d.rectangle([0, 50, 63, 63], fill=(10, 10, 14))
-                d.rectangle([8 + i * 3, 30, 40 + i * 3, 48],
-                            fill=(min(255, lv + 120), 30, 30))
-                # Per-frame speckle: flat shapes alone are a layered
-                # still (tile_ratio_local 0.033) and cap the clean
-                # clip too; texture keeps this test about collapse.
+                # Moving textured blocks at mixed velocities: flat
+                # shapes alone are a layered still (tile_ratio_local
+                # 0.033) and per-frame speckle is now noise-overlay
+                # (denoised tile gate), so real moving texture keeps
+                # this test about collapse. Brightness scales with
+                # level so the collapsed clip's texture dies too.
                 import random
-                rng = random.Random(100 + i)
-                for _ in range(60):
-                    x, y = rng.randrange(62), rng.randrange(62)
-                    v = rng.randrange(255)
-                    d.rectangle([x, y, x + 1, y + 1], fill=(v, v, v))
+                rng = random.Random(7)
+                for _ in range(120):
+                    x, y = rng.randrange(50), rng.randrange(50)
+                    s = rng.choice([4, 6, 9])
+                    v = int(rng.randrange(40, 220) * lv / 60)
+                    vx = rng.choice([-3, -2, -1, 1, 2, 3])
+                    vy = rng.choice([-2, -1, 0, 1, 2])
+                    d.rectangle([x + vx * i, y + vy * i,
+                                 x + vx * i + s, y + vy * i + s],
+                                fill=(v, v, v))
+                d.rectangle([8 + i * 3, 30, 40 + i * 3, 48],
+                            fill=(min(255, lv * 3),) * 3)
                 out.append(im)
             return out
         collapsed = jc.frame_stats(clip([90, 85, 60, 30, 12, 8]))
@@ -501,6 +509,36 @@ class TestJudgeAndPan(unittest.TestCase):
             dict(fake, tile_ratio_local=0.703), handheld), 25.0)
         self.assertGreater(jc.clip_score(
             dict(fake, tile_ratio_local=0.719), handheld), 25.0)
+
+    def test_noise_overlay_still_cannot_evade_layered_gate(self):
+        # Dec 31: temporal noise on the shaken parallax still scored
+        # 96.1-99.6, above the Porsche bar 81.3. Judge-scale grain
+        # evades tile_ratio_local (0.694) but denoised tile ratio is
+        # 0.581 vs winners 0.69-0.73; low-frequency blotch survives
+        # blur (denoised 0.69-0.72) but delta_corr is -0.37..-0.48
+        # vs winners -0.18..+0.07, rejected real -0.23/+0.31.
+        import judge_compare as jc
+        fake = {"motion": 29.595, "luma": 168.0, "frozen_share": 0.0,
+                "sharpness": 16.114, "flicker": 4.66, "late_luma": 167.0,
+                "collapse_ratio": 0.99, "contrast_std": 55.0,
+                "blue_excess": 0.2, "warm_excess": 6.0,
+                "stills_ratio": 0.827, "tile_ratio": 0.78,
+                "tile_ratio_norm": 0.77, "cv_range": 0.2,
+                "tile_ratio_local": 0.761,
+                "tile_ratio_denoised": 0.722, "delta_corr": -0.378}
+        handheld = "sports car in snow handheld walkaround reflections"
+        self.assertLessEqual(jc.clip_score(fake, handheld), 25.0)
+        grain = dict(fake, tile_ratio_local=0.694,
+                     tile_ratio_denoised=0.581, delta_corr=0.007)
+        self.assertLessEqual(jc.clip_score(grain, handheld), 25.0)
+        # Weakest winner margins stay uncapped: denoised 0.693
+        # (stealth), delta_corr -0.179 (Porsche edit2), v17 0.663.
+        self.assertGreater(jc.clip_score(
+            dict(fake, tile_ratio_denoised=0.693,
+                 delta_corr=-0.179), handheld), 25.0)
+        self.assertGreater(jc.clip_score(
+            dict(fake, tile_ratio_denoised=0.663,
+                 delta_corr=0.312), handheld), 25.0)
 
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
