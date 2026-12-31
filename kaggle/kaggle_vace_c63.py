@@ -495,6 +495,24 @@ def grade_v4(frame):
                        & (a[..., 0] - a[..., 2] > 40))[int(a.shape[0]*0.62):].mean())
     if _road_red > 0.25:
         a[..., 0] -= red_excess * 0.45 * road
+    # v38 (Dec 30 17:55): cap the grade's own blue push. v37 gate
+    # catches oversaturated blue only AFTER grade_v4 created it
+    # (v18 raw blueExcess 14.4 -> graded 28.9, app gate 22), so a
+    # take whose only fail was grade-induced burned the reroll
+    # budget on a finish problem, not a generation problem. Scale
+    # per-pixel blue excess down proportionally (relative sky
+    # variation preserved) only when the frame mean exceeds 18,
+    # leaving margin under the 22 gate. Measured offline: graded
+    # v18 28.9 -> 17.5 (skySat 147 -> 133, still >> sky gate),
+    # graded ref 14.1 / driver 15.2 / v24 10.1 untouched (k=1).
+    # V38-BLUECAP-BEGIN
+    _mx = np.maximum(a[..., 0], a[..., 1])
+    _ex = np.maximum(0, a[..., 2] - _mx)
+    _mean_ex = float(_ex.mean())
+    if _mean_ex > 18:
+        a[..., 2] = np.where(a[..., 2] > _mx,
+                             _mx + _ex * (18.0 / _mean_ex), a[..., 2])
+    # V38-BLUECAP-END
     return Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
 
 
