@@ -360,6 +360,36 @@ class TestJudgeAndPan(unittest.TestCase):
         real = dict(stats, stills_ratio=0.8)
         self.assertGreater(jc.clip_score(real), 25.0)
 
+    def test_perspective_warp_still_cannot_evade_stills_gate(self):
+        # Dec 31: similarity-only alignment was evaded by perspective
+        # and anisotropic warps of one still (ratio 0.90/0.88, above
+        # real winners, 58-69 pts). Affine+perspective refinement:
+        # warp stills 0.22-0.33, real winners 0.55+, cap stays 0.45.
+        import random
+        from PIL import Image, ImageDraw
+        import judge_compare as jc
+        rng = random.Random(11)
+        big = Image.new("RGB", (96, 96), (40, 45, 55))
+        d = ImageDraw.Draw(big)
+        for _ in range(300):
+            x, y = rng.randrange(88), rng.randrange(88)
+            c = (rng.randrange(256), rng.randrange(256), rng.randrange(256))
+            d.rectangle([x, y, x + rng.randrange(3, 12), y + rng.randrange(3, 12)],
+                        fill=c)
+        frames = []
+        for i in range(9):
+            t = i / 8
+            # PIL perspective coeffs: x'=(a x+b y+c)/(g x+h y+1) etc.
+            coeffs = (1 - 0.25 * t, 0.06 * t, 8 * t,
+                      0.0, 1 + 0.1 * t, -4 * t,
+                      0.004 * t, 0.0)
+            frames.append(big.transform((64, 64), Image.PERSPECTIVE,
+                                        coeffs, Image.BILINEAR))
+        stats = jc.frame_stats(frames)
+        self.assertIsNotNone(stats["stills_ratio"])
+        self.assertLess(stats["stills_ratio"], 0.45)
+        self.assertLessEqual(jc.clip_score(stats), 25.0)
+
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
         # at 6s scored 96.22, collapse 0.996, and its sheet (frames

@@ -70,75 +70,85 @@ def sheet(mp4, out):
                     "-frames:v", "1", out], check=False, capture_output=True)
 
 
-def _similarity_ratio(a, b, w=64, h=64):
-    """Best scale+shift+rotation alignment of b onto a, residual/base.
+def _warp_ratio(a, b, w=64, h=64):
+    """Best affine+perspective alignment of b onto a, residual/base.
 
-    A Ken Burns still is one image under a global similarity transform,
-    so alignment explains nearly all frame change (ratio near 0). Real
-    handheld footage has parallax and subject motion no global transform
-    explains (ratio high). Port of the app judge affine gate, which the
-    python LoRA judge lacked: a pan still scored 90.1 here, beating the
-    Porsche snow bar at 81.3, so a still could have won the Jan 1
-    base-vs-LoRA verdict. None when frames barely differ (static gate
-    owns that case)."""
+    A Ken Burns / 2.5D still is one image under a global warp, so
+    alignment explains nearly all frame change (ratio near 0). Real
+    handheld footage has parallax and subject motion no global warp
+    explains (ratio high). Similarity-only alignment (scale+shift+
+    rotation) was evaded Dec 31: perspective and anisotropic warps of
+    the Porsche cover scored stills_ratio 0.90/0.88, above real
+    winners, at 58-69 points. Coordinate-descent refinement over
+    affine (a,b,c,d,dx,dy) + perspective (px,py) from a coarse
+    scale/shift grid drops those stills to 0.33/0.22 while real
+    winners stay 0.55+ and rejected real takes 0.56+. None when
+    frames barely differ (static gate owns that case)."""
     base = sum(abs(x - y) for x, y in zip(a, b)) / (w * h)
     if base < 2:
         return None
     cx, cy = (w - 1) / 2, (h - 1) / 2
-    best, bs, bdx, bdy, bth = base, 1.0, 0, 0, 0.0
+    pts = [(x, y) for y in range(0, h, 2) for x in range(0, w, 2)]
 
-    def scan(scales, shifts, angles, stride):
-        nonlocal best, bs, bdx, bdy, bth
-        pts = [(x, y) for y in range(0, h, stride) for x in range(0, w, stride)]
-        for deg in angles:
-            th = math.radians(deg)
-            cos, sin = math.cos(th), math.sin(th)
-            for s in scales:
-                for dx, dy in shifts:
-                    total = 0.0
-                    n = 0
-                    for x, y in pts:
-                        u = (x - cx - dx) / s
-                        v = (y - cy - dy) / s
-                        sx = cx + u * cos + v * sin
-                        sy = cy - u * sin + v * cos
-                        x0 = int(math.floor(sx))
-                        y0 = int(math.floor(sy))
-                        if x0 < 0 or x0 >= w - 1 or y0 < 0 or y0 >= h - 1:
-                            continue
-                        fx, fy = sx - x0, sy - y0
-                        i = y0 * w + x0
-                        val = (b[i] * (1 - fx) * (1 - fy) + b[i + 1] * fx * (1 - fy)
-                               + b[i + w] * (1 - fx) * fy + b[i + w + 1] * fx * fy)
-                        total += abs(a[y * w + x] - val)
-                        n += 1
-                    if n > w * h * 0.5 / (stride * stride) and total / n < best:
-                        best, bs, bdx, bdy, bth = total / n, s, dx, dy, deg
+    def err(p):
+        A, B, C, D, dx, dy, px, py = p
+        total, n = 0.0, 0
+        for x, y in pts:
+            u, v = x - cx, y - cy
+            den = 1.0 + px * u / 32.0 + py * v / 32.0
+            if den < 0.3:
+                continue
+            sx = cx + (A * u + B * v) / den + dx
+            sy = cy + (C * u + D * v) / den + dy
+            x0, y0 = int(math.floor(sx)), int(math.floor(sy))
+            if x0 < 0 or x0 >= w - 1 or y0 < 0 or y0 >= h - 1:
+                continue
+            fx, fy = sx - x0, sy - y0
+            i = y0 * w + x0
+            val = (b[i] * (1 - fx) * (1 - fy) + b[i + 1] * fx * (1 - fy)
+                   + b[i + w] * (1 - fx) * fy + b[i + w + 1] * fx * fy)
+            total += abs(a[y * w + x] - val)
+            n += 1
+        return total / n if n >= len(pts) * 0.5 else base * 2
 
-    coarse = [(dx, dy) for dx in range(-8, 9, 4) for dy in range(-8, 9, 4)]
-    scan([0.8 + 0.05 * k for k in range(10)], coarse,
-         [-8, -6, -4, -2, 0, 2, 4, 6, 8], 4)
-    scan([bs - 0.04 + 0.01 * k for k in range(9)], [(bdx, bdy)],
-         [bth - 2 + 0.5 * k for k in range(9)], 2)
-    fine = [(dx, dy) for dx in range(bdx - 3, bdx + 4)
-            for dy in range(bdy - 3, bdy + 4)]
-    scan([bs - 0.01 + 0.005 * k for k in range(5)], fine, [bth], 2)
+    p = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    best = err(p)
+    for s in (0.75 + 0.05 * k for k in range(12)):
+        for dx in range(-8, 9, 4):
+            for dy in range(-8, 9, 4):
+                q = [s, 0.0, 0.0, s, float(dx), float(dy), 0.0, 0.0]
+                e = err(q)
+                if e < best:
+                    best, p = e, q
+    steps = [0.04, 0.04, 0.04, 0.04, 2.0, 2.0, 0.08, 0.08]
+    for _ in range(6):
+        improved = False
+        for i in range(8):
+            for sign in (1, -1):
+                q = list(p)
+                q[i] += sign * steps[i]
+                e = err(q)
+                if e < best - 1e-9:
+                    best, p, improved = e, q, True
+        if not improved:
+            steps = [s / 2 for s in steps]
     return best / base
 
 
 def stills_ratio(grays):
-    """Median similarity ratio over clip thirds. First-vs-last alone
-    misses a long pan (shift past the search range, ratio 0.73); thirds
-    keep each segment inside it. Measured Dec 31: zoom still thirds
-    median 0.29, pan still 0.07, real winners 0.76-0.87, rejected real
-    takes 0.62-0.85. Median, so one still-like segment cannot cap a
-    real clip and a half-still clip still trips on two segments."""
+    """Median warp ratio over clip thirds. First-vs-last alone misses
+    a long pan (shift past the search range); thirds keep each segment
+    inside it. Measured Dec 31 (affine+perspective): pan still 0.08,
+    zoom 0.28, perspective warp 0.33, anisotropic warp 0.22, real
+    winners 0.55-0.90, rejected real takes 0.56-0.87. Median, so one
+    still-like segment cannot cap a real clip and a half-still clip
+    still trips on two segments."""
     n = len(grays)
     if n < 6:
         return None
     ratios = []
     for i, j in ((0, n // 3), (n // 3, 2 * n // 3), (2 * n // 3, n - 1)):
-        r = _similarity_ratio(grays[i], grays[j])
+        r = _warp_ratio(grays[i], grays[j])
         if r is not None:
             ratios.append(r)
     if len(ratios) < 2:
@@ -259,7 +269,7 @@ def clip_score(stats, prompt=""):
     if sr is not None and sr < 0.45:
         # Animated still (pan still scored 90.1, above the Porsche bar
         # 81.3): never stills fake is the format rule, cap like the
-        # other reroll gates. Real takes measured 0.62+.
+        # other reroll gates. Real takes measured 0.55+.
         score = min(score, 25.0)
     return round(score, 2)
 
