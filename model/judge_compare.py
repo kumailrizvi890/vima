@@ -239,13 +239,32 @@ def cast_problem(stats, prompt=""):
     return None
 
 
+HANDHELD_WORDS = ("handheld", "walkaround", "walk around")
+
+
+def motion_floor_problem(stats, prompt=""):
+    """Handheld format, near-static clip. A layered depth-parallax
+    still evades the warp gate (two motions, ratio 0.57-0.76, above
+    the Porsche bar 0.548) and the extreme variant scored 86.0, above
+    the bar 81.3, at motion 6.5. Real handheld winners measure motion
+    9.0-38.7 at fps=3, so a handheld/walkaround prompt under 7.5 (app
+    judge near-static parity: motion x2.4 < 18) is not the format,
+    whatever it is made of. Slow-dolly prompts keep no floor."""
+    p = (prompt or "").lower()
+    if any(w in p for w in HANDHELD_WORDS) and stats.get("motion", 99.0) < 7.5:
+        return "too still for handheld"
+    return None
+
+
 def clip_score(stats, prompt=""):
     """Composite 0-100. Motion has an ideal band, past it is morph/flicker
     chaos, not quality. Black or washed clips score zero outright."""
     if "motion" not in stats or stats["luma"] < 8 or stats["luma"] > 245:
         return 0.0
     m = stats["motion"]
-    motion_pts = 40.0 * min(m, 6.0) / 6.0
+    # Full motion points at 12, not 6: winners measure 9.0-38.7, and
+    # saturation at 6 handed a parallax still (motion 6.5) all 40.
+    motion_pts = 40.0 * min(m, 12.0) / 12.0
     if m > 45.0:
         # Sampled at fps=3 real handheld motion is large: Porsche bar
         # 25.3, carbon GT3 winner 27.0, Porsche winner edit 38.9. The
@@ -270,6 +289,8 @@ def clip_score(stats, prompt=""):
         # Animated still (pan still scored 90.1, above the Porsche bar
         # 81.3): never stills fake is the format rule, cap like the
         # other reroll gates. Real takes measured 0.55+.
+        score = min(score, 25.0)
+    if motion_floor_problem(stats, prompt):
         score = min(score, 25.0)
     return round(score, 2)
 
@@ -305,6 +326,8 @@ def score_clip(mp4, samples=9, prompt=""):
                         else "animated still, reroll"
                         if stats.get("stills_ratio") is not None
                         and stats["stills_ratio"] < 0.45
+                        else "too still for handheld, reroll"
+                        if motion_floor_problem(stats, prompt)
                         else "near static, reroll" if stats["motion"] < 1.5
                         else "morph/flicker chaos, reroll" if stats["motion"] > 45
                         else "motion present, own eyes decide")

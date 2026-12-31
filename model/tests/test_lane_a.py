@@ -258,6 +258,11 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertIsNone(jc.cast_problem(neutral, night))
         self.assertEqual(jc.cast_problem(warm, night), "warm cast")
         self.assertEqual(jc.cast_problem(blue, night), "blue cast")
+        # Synthetic motion is 0.5, under the handheld floor; set a
+        # real handheld motion so these asserts isolate the cast cap.
+        neutral = dict(neutral, motion=15.0)
+        warm = dict(warm, motion=15.0)
+        blue = dict(blue, motion=15.0)
         self.assertLessEqual(jc.clip_score(warm, night), 25.0)
         self.assertLessEqual(jc.clip_score(blue, night), 25.0)
         self.assertGreater(jc.clip_score(neutral, night),
@@ -389,6 +394,29 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertIsNotNone(stats["stills_ratio"])
         self.assertLess(stats["stills_ratio"], 0.45)
         self.assertLessEqual(jc.clip_score(stats), 25.0)
+
+    def test_parallax_still_cannot_win_handheld_prompt(self):
+        # Dec 31: layered depth-parallax still (foreground/background
+        # warp at different rates) evades the global warp gate, ratio
+        # 0.57-0.76 above the Porsche bar 0.548; extreme variant
+        # scored 86.0 above the bar 81.3 at motion 6.5. Real handheld
+        # winners measure motion 9.0-38.7, so handheld prompts floor
+        # at 7.5 (app near-static parity) and motion points saturate
+        # at 12, not 6. Slow prompts keep no floor.
+        import judge_compare as jc
+        fake = {"motion": 6.548, "luma": 169.95, "frozen_share": 0.0,
+                "sharpness": 6.539, "flicker": 2.11, "late_luma": 169.69,
+                "collapse_ratio": 0.991, "contrast_std": 32.04,
+                "blue_excess": 0.27, "warm_excess": 6.59,
+                "stills_ratio": 0.566}
+        handheld = "sports car in snow handheld walkaround reflections"
+        self.assertLessEqual(jc.clip_score(fake, handheld), 25.0)
+        self.assertGreater(jc.clip_score(fake, "slow dolly in"), 25.0)
+        winner = dict(fake, motion=9.0)  # stealth GT-R, slowest winner
+        self.assertGreater(jc.clip_score(winner, handheld), 25.0)
+        bar = dict(fake, motion=29.9, stills_ratio=0.548)
+        self.assertGreater(jc.clip_score(bar, handheld),
+                           jc.clip_score(fake, handheld) + 40)
 
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
