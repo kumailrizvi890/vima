@@ -210,10 +210,38 @@ def tile_ratio(grays, w=64, h=64):
     return round(ratios[len(ratios) // 2], 3)
 
 
+def _normalized(grays):
+    """Per-frame z-scored grays: global gain/offset drift removed."""
+    out = []
+    for g in grays:
+        m = sum(g) / len(g)
+        sd = (sum((x - m) ** 2 for x in g) / len(g)) ** 0.5 or 1.0
+        out.append([128.0 + (x - m) / sd * 32.0 for x in g])
+    return out
+
+
 def layered_still_problem(stats):
-    """Parallax/shake still past the motion floor: tiles align
-    locally and mean luma never moves. Either signal alone occurs
-    in real takes; together they measured only on stills."""
+    """Parallax/shake still past the motion floor.
+
+    Exposure drift evaded the first version (tile_ratio < 0.55 and
+    flicker < 6): adding sinusoidal gain/offset to the shaken
+    parallax still raised raw tile_ratio to 0.65-0.77 (winner range)
+    and flicker to 29-66, scoring 74.6-79.9 near the Porsche bar
+    81.3. On z-scored frames the same fakes measure tile_ratio_norm
+    0.385-0.422 while winners measure 0.617-0.727 and rejected real
+    takes 0.524+; the smooth real v17 (0.524) is the only real take
+    under 0.55, and its luma coefficient-of-variation range is
+    0.263 vs fakes 0.026-0.040 (gain preserves std/mean, real scene
+    change does not; all real takes >= 0.197). So cap on strong
+    normalized structure alone, or weaker structure plus a frozen
+    histogram shape. Legacy stats without the new fields keep the
+    old tile+flicker rule."""
+    tn = stats.get("tile_ratio_norm")
+    if tn is not None:
+        cv = stats.get("cv_range")
+        if tn < 0.47 or (tn < 0.55 and cv is not None and cv < 0.08):
+            return "layered still"
+        return None
     tr = stats.get("tile_ratio")
     if tr is not None and tr < 0.55 and stats.get("flicker", 99.0) < 6.0:
         return "layered still"
@@ -263,8 +291,9 @@ def frame_stats(frames):
     # frozen share hand out 60 points with no structure term. Real
     # winners measure std 21 (stealth GT-R night) to 66 (Porsche snow),
     # driver 29. A flat frame has no subject at any exposure.
-    stds = sorted((sum((x - m) ** 2 for x in g) / len(g)) ** 0.5
-                  for g, m in zip(grays, means))
+    frame_stds = [(sum((x - m) ** 2 for x in g) / len(g)) ** 0.5
+                  for g, m in zip(grays, means)]
+    stds = sorted(frame_stds)
     contrast = stds[len(stds) // 2] if stds else 0.0
     return {"motion": round(motion, 3), "luma": round(luma, 2),
             "frozen_share": round(frozen, 3), "frames": len(frames),
@@ -275,7 +304,17 @@ def frame_stats(frames):
             "blue_excess": round(blue_sum / px, 2) if px else 0.0,
             "warm_excess": round(warm_sum / px, 2) if px else 0.0,
             "stills_ratio": stills_ratio(grays),
-            "tile_ratio": tile_ratio(grays)}
+            "tile_ratio": tile_ratio(grays),
+            "tile_ratio_norm": tile_ratio(_normalized(grays)),
+            # Histogram-shape range: std/mean per frame. Global gain
+            # drift preserves it (fakes 0.026-0.040), real scene
+            # change moves it (real takes >= 0.197). See
+            # layered_still_problem.
+            "cv_range": round(max(s / m if m else 0.0
+                                  for s, m in zip(frame_stds, means))
+                              - min(s / m if m else 0.0
+                                    for s, m in zip(frame_stds, means)), 3)
+            if frame_stds and means else None}
 
 
 # Cast ceilings are prompt-relative: a sunset or neon prompt earns a

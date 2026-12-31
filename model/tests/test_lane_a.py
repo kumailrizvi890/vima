@@ -260,9 +260,12 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertEqual(jc.cast_problem(blue, night), "blue cast")
         # Synthetic motion is 0.5, under the handheld floor; set a
         # real handheld motion so these asserts isolate the cast cap.
-        neutral = dict(neutral, motion=15.0, tile_ratio=0.65, flicker=20.0)
-        warm = dict(warm, motion=15.0, tile_ratio=0.65, flicker=20.0)
-        blue = dict(blue, motion=15.0, tile_ratio=0.65, flicker=20.0)
+        neutral = dict(neutral, motion=15.0, tile_ratio=0.65, flicker=20.0,
+                       tile_ratio_norm=0.65, cv_range=0.3)
+        warm = dict(warm, motion=15.0, tile_ratio=0.65, flicker=20.0,
+                       tile_ratio_norm=0.65, cv_range=0.3)
+        blue = dict(blue, motion=15.0, tile_ratio=0.65, flicker=20.0,
+                       tile_ratio_norm=0.65, cv_range=0.3)
         self.assertLessEqual(jc.clip_score(warm, night), 25.0)
         self.assertLessEqual(jc.clip_score(blue, night), 25.0)
         self.assertGreater(jc.clip_score(neutral, night),
@@ -362,7 +365,8 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertIsNotNone(stats["stills_ratio"])
         self.assertLess(stats["stills_ratio"], 0.45)
         self.assertLessEqual(jc.clip_score(stats), 25.0)
-        real = dict(stats, stills_ratio=0.8, tile_ratio=0.65, flicker=20.0)
+        real = dict(stats, stills_ratio=0.8, tile_ratio=0.65, flicker=20.0,
+                    tile_ratio_norm=0.65, cv_range=0.3)
         self.assertGreater(jc.clip_score(real), 25.0)
 
     def test_perspective_warp_still_cannot_evade_stills_gate(self):
@@ -438,6 +442,32 @@ class TestJudgeAndPan(unittest.TestCase):
                                          handheld), 25.0)
         self.assertGreater(jc.clip_score(dict(fake, tile_ratio=0.622),
                                          handheld), 25.0)
+
+    def test_exposure_drift_still_cannot_evade_layered_gate(self):
+        # Dec 31: sinusoidal gain/offset drift on the shaken
+        # parallax still raised raw tile_ratio to 0.65-0.77 and
+        # flicker to 29-66, scoring 74.6-79.9 near the Porsche bar
+        # 81.3. Z-scored tile_ratio_norm stays 0.385-0.422 (winners
+        # 0.617+, rejected real 0.524+) and cv_range 0.026-0.040
+        # (real >= 0.197), so normalized structure caps it.
+        import judge_compare as jc
+        fake = {"motion": 11.689, "luma": 170.0, "frozen_share": 0.0,
+                "sharpness": 6.6, "flicker": 33.95, "late_luma": 170.0,
+                "collapse_ratio": 1.0, "contrast_std": 32.34,
+                "blue_excess": 0.27, "warm_excess": 6.69,
+                "stills_ratio": 0.716, "tile_ratio": 0.686,
+                "tile_ratio_norm": 0.397, "cv_range": 0.03}
+        handheld = "sports car in snow handheld walkaround reflections"
+        self.assertLessEqual(jc.clip_score(fake, handheld), 25.0)
+        # Smooth real v17: tile_ratio_norm 0.524 but cv_range 0.263,
+        # histogram shape actually moves, so it stays uncapped.
+        v17 = dict(fake, tile_ratio_norm=0.524, cv_range=0.263,
+                   flicker=11.9)
+        self.assertGreater(jc.clip_score(v17, handheld), 25.0)
+        # Weakest winner structure (sightings 0.617) stays uncapped
+        # even with a frozen histogram shape.
+        winner = dict(fake, tile_ratio_norm=0.617, cv_range=0.03)
+        self.assertGreater(jc.clip_score(winner, handheld), 25.0)
 
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
