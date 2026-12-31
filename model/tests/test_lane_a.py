@@ -173,6 +173,34 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertGreater(stats["motion"], 5)
         self.assertGreater(stats["luma"], 8)
 
+    def test_morph_chaos_loses_to_clean_motion(self):
+        # Raw motion crowned morphing clips. Composite must not.
+        from PIL import Image, ImageDraw
+        import judge_compare as jc
+        clean = []
+        for i in range(6):
+            im = Image.new("RGB", (64, 64), (40, 40, 60))
+            d = ImageDraw.Draw(im)
+            d.rectangle([8 + i * 3, 30, 40 + i * 3, 48], fill=(180, 30, 30))
+            d.rectangle([8 + i * 3, 24, 34 + i * 3, 32], fill=(20, 20, 20))
+            clean.append(im)
+        chaos = [Image.new("RGB", (64, 64), (255, 255, 255) if i % 2
+                           else (10, 10, 10)) for i in range(6)]
+        cs, ks = jc.frame_stats(clean), jc.frame_stats(chaos)
+        self.assertGreater(ks["motion"], cs["motion"])
+        self.assertGreater(jc.clip_score(cs), jc.clip_score(ks))
+        washed = jc.frame_stats([Image.new("RGB", (64, 64), (252, 252, 252))
+                                 for _ in range(4)])
+        self.assertEqual(jc.clip_score(washed), 0.0)
+
+    def test_nan_loss_aborts(self):
+        import train_vima1_lora as tr
+        self.assertEqual(tr.finite_or_abort(1.5, 3), 1.5)
+        with self.assertRaises(SystemExit):
+            tr.finite_or_abort(float("nan"), 3)
+        with self.assertRaises(SystemExit):
+            tr.finite_or_abort(float("inf"), 3)
+
     def test_pan_frames_move_and_size(self):
         from PIL import Image
         import train_vima1_lora as tr

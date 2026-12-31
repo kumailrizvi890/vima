@@ -27,6 +27,7 @@ Local check with no GPU and no torch:
 """
 import argparse
 import hashlib
+import math
 import json
 import os
 import random
@@ -129,6 +130,17 @@ def save_adapter(pipe, transformer, out_dir):
     if not saved:
         raise RuntimeError(f"save_lora_weights wrote no weights in {out_dir}")
     return saved
+
+
+def finite_or_abort(value, step):
+    """fp16 pure training on T4 can NaN. Without this the loop burns the
+    rest of the quota stepping on NaN and saves garbage weights that look
+    trained. Abort loud, the half-run checkpoint stays usable."""
+    if not math.isfinite(value):
+        raise SystemExit(f"loss not finite at step {step}: {value}, "
+                         "aborting before quota burns on NaN weights, "
+                         "half-run checkpoint is the fallback")
+    return value
 
 
 def load_video_frames(path, frames=TRAIN_FRAMES, w=TRAIN_W, h=TRAIN_H):
@@ -278,6 +290,7 @@ def main():
                            encoder_hidden_states=emb,
                            return_dict=False)[0]
         loss = F.mse_loss(pred.float(), target)
+        finite_or_abort(loss.item(), step)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(params, 1.0)
         opt.step()

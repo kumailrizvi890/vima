@@ -2,7 +2,10 @@
 
 Scores each clip on sampled frames: motion (mean frame delta), luma
 (black clip detector, the VACE legs failed at luma 0.2), frozen share
-(near static frame pairs). Same prompt file names in both folders pair up
+(near static frame pairs), sharpness (mean gradient) and flicker (frame
+luma swing). Winner is a composite score, never raw motion: morphing and
+flicker produce the biggest frame deltas, so motion alone crowned the
+worst clips. Same prompt file names in both folders pair up
 for a win count. LoRA ships only if it beats base here and on own eyes
 from the contact sheets, else more training or better data.
 
@@ -48,8 +51,31 @@ def frame_stats(frames):
         deltas.append(sum(abs(x - y) for x, y in zip(a, b)) / len(a))
     motion = sum(deltas) / len(deltas)
     frozen = sum(1 for d in deltas if d < 1.0) / len(deltas)
+    means = [sum(g) / len(g) for g in grays]
+    flicker = (max(means) - min(means)) if means else 0.0
+    grads = []
+    for g in grays:  # 64x64 rows, mean abs neighbour diff
+        grads.append(sum(abs(g[i] - g[i - 1]) for i in range(1, len(g))
+                         if i % 64) / (len(g) - 64))
+    sharpness = sum(grads) / len(grads) if grads else 0.0
     return {"motion": round(motion, 3), "luma": round(luma, 2),
-            "frozen_share": round(frozen, 3), "frames": len(frames)}
+            "frozen_share": round(frozen, 3), "frames": len(frames),
+            "sharpness": round(sharpness, 3), "flicker": round(flicker, 2)}
+
+
+def clip_score(stats):
+    """Composite 0-100. Motion has an ideal band, past it is morph/flicker
+    chaos, not quality. Black or washed clips score zero outright."""
+    if "motion" not in stats or stats["luma"] < 8 or stats["luma"] > 245:
+        return 0.0
+    m = stats["motion"]
+    motion_pts = 40.0 * min(m, 6.0) / 6.0
+    if m > 14.0:  # handheld car legs live well under this, morphing does not
+        motion_pts *= max(0.2, 1.0 - (m - 14.0) / 30.0)
+    sharp_pts = 30.0 * min(stats.get("sharpness", 0.0), 12.0) / 12.0
+    frozen_pts = 20.0 * (1.0 - stats.get("frozen_share", 1.0))
+    flicker_pts = 10.0 * max(0.0, 1.0 - stats.get("flicker", 0.0) / 60.0)
+    return round(motion_pts + sharp_pts + frozen_pts + flicker_pts, 2)
 
 
 def score_clip(mp4, samples=9):
@@ -68,8 +94,11 @@ def score_clip(mp4, samples=9):
             return {"error": f"ffmpeg extracted no frames: {r.stderr[-200:]}"}
         frames = [Image.open(os.path.join(tmp, f)).copy() for f in files]
     stats = frame_stats(frames)
+    stats["score"] = clip_score(stats)
     stats["verdict"] = ("black clip, reject" if stats["luma"] < 8
+                        else "washed out, reject" if stats["luma"] > 245
                         else "near static, reroll" if stats["motion"] < 1.5
+                        else "morph/flicker chaos, reroll" if stats["motion"] > 14
                         else "motion present, own eyes decide")
     return stats
 
@@ -98,9 +127,7 @@ def compare(base_dir, lora_dir, out_dir):
                 row[label] = {"error": "missing on this side"}
         b, l = row["base"], row["lora"]
         if "motion" in b and "motion" in l:
-            # Motion only counts when the clip is not black.
-            bs = b["motion"] if b["luma"] >= 8 else 0
-            ls = l["motion"] if l["luma"] >= 8 else 0
+            bs, ls = clip_score(b), clip_score(l)
             winner = "lora" if ls > bs * 1.1 else "base" if bs > ls * 1.1 else "tie"
             wins[winner] += 1
             row["winner"] = winner
