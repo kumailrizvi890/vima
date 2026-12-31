@@ -193,6 +193,29 @@ class TestJudgeAndPan(unittest.TestCase):
                                  for _ in range(4)])
         self.assertEqual(jc.clip_score(washed), 0.0)
 
+    def test_exposure_collapse_loses_to_clean(self):
+        # v12 pattern: readable first frame, dies to near black, mean
+        # luma passes and the dying reads as motion. Must reroll-lose.
+        from PIL import Image, ImageDraw
+        import judge_compare as jc
+
+        def clip(levels):
+            out = []
+            for i, lv in enumerate(levels):
+                im = Image.new("RGB", (64, 64), (lv, lv, lv + 10))
+                d = ImageDraw.Draw(im)
+                d.rectangle([8 + i * 3, 30, 40 + i * 3, 48],
+                            fill=(min(255, lv + 120), 30, 30))
+                out.append(im)
+            return out
+        collapsed = jc.frame_stats(clip([90, 85, 60, 30, 12, 8]))
+        clean = jc.frame_stats(clip([60, 62, 58, 61, 59, 60]))
+        self.assertLess(collapsed["collapse_ratio"], 0.55)
+        self.assertLess(collapsed["late_luma"], 45)
+        self.assertGreater(clean["collapse_ratio"], 0.55)
+        self.assertLess(jc.clip_score(collapsed), jc.clip_score(clean))
+        self.assertLessEqual(jc.clip_score(collapsed), 25.0)
+
     def test_nan_loss_aborts(self):
         import train_vima1_lora as tr
         self.assertEqual(tr.finite_or_abort(1.5, 3), 1.5)

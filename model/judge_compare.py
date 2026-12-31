@@ -53,6 +53,14 @@ def frame_stats(frames):
     frozen = sum(1 for d in deltas if d < 1.0) / len(deltas)
     means = [sum(g) / len(g) for g in grays]
     flicker = (max(means) - min(means)) if means else 0.0
+    # Exposure collapse (app judge parity, Dec 31): v12 leg1 started
+    # readable (f0 luma 76) then died (late 28, ratio 0.38) while mean
+    # luma passed, and the dying itself reads as motion. Porsche bar
+    # ratio 0.87. Late half vs first frame, same thresholds as
+    # app/quality.js so the LoRA verdict cannot crown a dying clip.
+    late = means[len(means) // 2:]
+    late_luma = sum(late) / len(late) if late else 0.0
+    collapse = late_luma / means[0] if means and means[0] > 1 else 1.0
     grads = []
     for g in grays:  # 64x64 rows, mean abs neighbour diff
         grads.append(sum(abs(g[i] - g[i - 1]) for i in range(1, len(g))
@@ -60,7 +68,9 @@ def frame_stats(frames):
     sharpness = sum(grads) / len(grads) if grads else 0.0
     return {"motion": round(motion, 3), "luma": round(luma, 2),
             "frozen_share": round(frozen, 3), "frames": len(frames),
-            "sharpness": round(sharpness, 3), "flicker": round(flicker, 2)}
+            "sharpness": round(sharpness, 3), "flicker": round(flicker, 2),
+            "late_luma": round(late_luma, 2),
+            "collapse_ratio": round(collapse, 3)}
 
 
 def clip_score(stats):
@@ -75,7 +85,12 @@ def clip_score(stats):
     sharp_pts = 30.0 * min(stats.get("sharpness", 0.0), 12.0) / 12.0
     frozen_pts = 20.0 * (1.0 - stats.get("frozen_share", 1.0))
     flicker_pts = 10.0 * max(0.0, 1.0 - stats.get("flicker", 0.0) / 60.0)
-    return round(motion_pts + sharp_pts + frozen_pts + flicker_pts, 2)
+    score = motion_pts + sharp_pts + frozen_pts + flicker_pts
+    if stats.get("collapse_ratio", 1.0) < 0.55 and stats.get("late_luma", 99) < 45:
+        # Dying mid-shot is a reroll, never a winner: cap below clean
+        # handheld (~41) and chaos (~28) alike.
+        score = min(score, 25.0)
+    return round(score, 2)
 
 
 def score_clip(mp4, samples=9):
@@ -97,6 +112,8 @@ def score_clip(mp4, samples=9):
     stats["score"] = clip_score(stats)
     stats["verdict"] = ("black clip, reject" if stats["luma"] < 8
                         else "washed out, reject" if stats["luma"] > 245
+                        else "exposure collapse, reroll"
+                        if stats["collapse_ratio"] < 0.55 and stats["late_luma"] < 45
                         else "near static, reroll" if stats["motion"] < 1.5
                         else "morph/flicker chaos, reroll" if stats["motion"] > 14
                         else "motion present, own eyes decide")
