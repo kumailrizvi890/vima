@@ -601,6 +601,31 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertGreater(jc.clip_score(
             dict(fake, edge_cv=0.52, motion=12.26), handheld), 25.0)
 
+    def test_displacement_warp_still_cannot_evade_layered_gate(self):
+        # Dec 31: local displacement warp on the shaken parallax still
+        # (stationary AR field 2-80px, cumulative drift 0.5-4px/frame,
+        # fine/coarse grid, with/without edge blotch) was the named
+        # edge_cv evasion: warp moves edges off-pixel. Measured all 20
+        # variants capped 25: edge_cv 0.618-0.677 at motion 23-29
+        # (warp alone motion ~11, tile-capped), because at 64x64 judge
+        # scale even an 80px jelly warp is ~7px and strong edges keep
+        # returning to their pixels, unlike a real angle change.
+        import judge_compare as jc
+        fake = {"motion": 29.37, "luma": 168.0, "frozen_share": 0.0,
+                "sharpness": 12.54, "flicker": 9.16, "late_luma": 167.0,
+                "collapse_ratio": 0.99, "contrast_std": 43.36,
+                "blue_excess": 0.2, "warm_excess": 6.0,
+                "stills_ratio": 0.892, "tile_ratio": 0.78,
+                "tile_ratio_norm": 0.77, "cv_range": 0.2,
+                "tile_ratio_local": 0.754,
+                "tile_ratio_denoised": 0.692, "delta_corr": -0.29,
+                "edge_align": 0.422, "edge_cv": 0.677}
+        handheld = "sports car in snow handheld walkaround reflections"
+        self.assertLessEqual(jc.clip_score(fake, handheld), 25.0)
+        # Cumulative drift variant measured edge_cv 0.653, motion 23.563.
+        self.assertLessEqual(jc.clip_score(
+            dict(fake, edge_cv=0.653, motion=23.563), handheld), 25.0)
+
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
         # at 6s scored 96.22, collapse 0.996, and its sheet (frames
