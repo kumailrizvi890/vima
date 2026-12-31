@@ -1095,13 +1095,98 @@ for name, driver, seed, prompt in LEGS:
                         best = min(best, float(np.abs(a - v)[ok].mean()))
                 zoom = best / base
             return align, zoom
+        # v41 (Dec 30 21:55): app judge also hard-fails pan+zoom,
+        # rotated and keystone stills (affineRatio<0.35,
+        # warpRatio<0.40 at 64x64) but kaggle stills gate only
+        # checked shift align + center zoom, so a Ken Burns take
+        # could pass 24/24 here and die in the app judge after
+        # the session. Ported first-vs-last at 64x64, app
+        # thresholds. Measured: affine driver 0.85 v18 0.73
+        # v24 0.90 Porsche 0.86, warp 0.67-0.88; synthetic
+        # pan+zoom still affine 0.21, rotated still warp 0.25.
+        # Mild keystone still evades both (known, vision's job).
+        # V41-BEGIN
+        def _affine_warp(frames):
+            import numpy as np
+            small = [np.asarray(f.convert("L").resize((64, 64)),
+                                dtype=np.float32) for f in frames[::4]]
+            a, b = small[0], small[-1]
+            base = float(np.abs(a - b).mean())
+            if base < 2:
+                return None, None
+            cx = cy = 31.5
+            best = base; bs, bdx, bdy, bth = 1.0, 0, 0, 0.0
+            ys, xs = np.mgrid[0:64, 0:64].astype(np.float32)
+            def scan(scales, shifts, angles, stride):
+                nonlocal best, bs, bdx, bdy, bth
+                Y, X = ys[::stride, ::stride], xs[::stride, ::stride]
+                sub = a[::stride, ::stride]
+                for deg in angles:
+                    th = np.radians(deg); cos, sin = np.cos(th), np.sin(th)
+                    for s in scales:
+                        for dx, dy in shifts:
+                            u = (X - cx - dx) / s; v = (Y - cy - dy) / s
+                            sx = cx + u * cos + v * sin
+                            sy = cy - u * sin + v * cos
+                            x0 = np.floor(sx).astype(int)
+                            y0 = np.floor(sy).astype(int)
+                            ok = (x0 >= 0) & (x0 < 63) & (y0 >= 0) & (y0 < 63)
+                            fx, fy = sx - x0, sy - y0
+                            x0c = np.clip(x0, 0, 62); y0c = np.clip(y0, 0, 62)
+                            val = (b[y0c, x0c] * (1 - fx) * (1 - fy)
+                                   + b[y0c, x0c + 1] * fx * (1 - fy)
+                                   + b[y0c + 1, x0c] * (1 - fx) * fy
+                                   + b[y0c + 1, x0c + 1] * fx * fy)
+                            if ok.sum() > 2048 / (stride * stride):
+                                m = float(np.abs(sub - val)[ok].mean())
+                                if m < best:
+                                    best, bs, bdx, bdy, bth = m, s, dx, dy, deg
+            coarse = [(dx, dy) for dx in range(-8, 9, 4)
+                      for dy in range(-8, 9, 4)]
+            scan([0.8 + 0.05 * k for k in range(10)], coarse,
+                 [-8, -6, -4, -2, 0, 2, 4, 6, 8], 3)
+            scan([bs - 0.04 + 0.01 * k for k in range(9)], [(bdx, bdy)],
+                 [bth - 2 + 0.5 * k for k in range(9)], 2)
+            fine = [(dx, dy) for dx in range(bdx - 3, bdx + 4)
+                    for dy in range(bdy - 3, bdy + 4)]
+            scan([bs - 0.01 + 0.005 * k for k in range(5)], fine, [bth], 2)
+            ratios = []
+            for by in range(8):
+                for bx in range(8):
+                    blk = a[by * 8:by * 8 + 8, bx * 8:bx * 8 + 8]
+                    bb = float(np.abs(
+                        blk - b[by * 8:by * 8 + 8, bx * 8:bx * 8 + 8]).mean())
+                    if bb < 3:
+                        continue
+                    bestb = bb
+                    for dy in range(-7, 8):
+                        for dx in range(-7, 8):
+                            xlo, xhi = max(0, -dx), min(8, 64 - bx * 8 - dx)
+                            ylo, yhi = max(0, -dy), min(8, 64 - by * 8 - dy)
+                            if (xhi - xlo) * (yhi - ylo) <= 40:
+                                continue
+                            s = float(np.abs(
+                                blk[ylo:yhi, xlo:xhi]
+                                - b[by * 8 + dy + ylo:by * 8 + dy + yhi,
+                                    bx * 8 + dx + xlo:bx * 8 + dx + xhi]).mean())
+                            bestb = min(bestb, s)
+                    ratios.append(bestb / bb)
+            warp = float(np.median(ratios)) if len(ratios) >= 16 else None
+            return best / base, warp
+        # V41-END
         _align, _zoom = _stills(frames)
+        _affine, _warp = _affine_warp(frames)
         _stills_ok = (_align is not None and _align >= 0.35
-                      and _zoom is not None and _zoom >= 0.45)
+                      and _zoom is not None and _zoom >= 0.45
+                      and _affine is not None and _affine >= 0.35
+                      and _warp is not None and _warp >= 0.40)
         print(name, "STILLS GATE", "PASS" if _stills_ok else "FAIL",
               "align", round(_align, 3) if _align is not None else None,
               "zoom", round(_zoom, 3) if _zoom is not None else None,
-              "(driver 0.724/0.908, Porsche 0.883/0.973, pan-still 0.000)",
+              "affine", round(_affine, 3) if _affine is not None else None,
+              "warp", round(_warp, 3) if _warp is not None else None,
+              "(driver affine 0.85 warp 0.72, Porsche 0.86/0.72, "
+              "pan+zoom still affine 0.21, rotated warp 0.25)",
               flush=True)
         # v37 (Dec 30 16:55): app judge hard-fails blueExcess>22,
         # warm>14, silhouette bandDark>0.55, but kaggle named none,
