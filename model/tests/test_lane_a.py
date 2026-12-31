@@ -178,9 +178,18 @@ class TestJudgeAndPan(unittest.TestCase):
         from PIL import Image, ImageDraw
         import judge_compare as jc
         clean = []
+        # Static textured background: a uniform bg plus translating
+        # subject IS a global transform, which the stills gate rightly
+        # flags; real footage has texture the subject moves against.
+        import random
+        rng = random.Random(3)
+        speck = [(rng.randrange(64), rng.randrange(64), rng.randrange(80, 255))
+                 for _ in range(400)]
         for i in range(6):
             im = Image.new("RGB", (64, 64), (40, 40, 60))
             d = ImageDraw.Draw(im)
+            for x, y, c in speck:
+                d.point((x, y), fill=(c, c, c))
             d.rectangle([8 + i * 3, 30, 40 + i * 3, 48], fill=(180, 30, 30))
             d.rectangle([8 + i * 3, 24, 34 + i * 3, 32], fill=(20, 20, 20))
             clean.append(im)
@@ -301,6 +310,14 @@ class TestJudgeAndPan(unittest.TestCase):
                     d.rectangle([8 + i * 3, 30, 40 + i * 3, 48],
                                 fill=(38, 40, 48))
                 else:
+                    # Static texture so subject motion is not a global
+                    # transform (stills gate, see morph test).
+                    import random
+                    rng = random.Random(3)
+                    for _ in range(400):
+                        x, y = rng.randrange(64), rng.randrange(64)
+                        c = rng.randrange(80, 255)
+                        d.point((x, y), fill=(c, c, c))
                     d.rectangle([8 + i * 3, 30, 40 + i * 3, 48],
                                 fill=(190, 30, 30))
                     d.rectangle([0, 0, 63, 12], fill=(120, 140, 180))
@@ -318,6 +335,30 @@ class TestJudgeAndPan(unittest.TestCase):
                    warm_excess=3.0, blue_excess=1.0)
         noise = dict(bar, motion=245.0)
         self.assertGreater(jc.clip_score(bar), jc.clip_score(noise) + 20)
+
+    def test_animated_still_cannot_beat_real_clip(self):
+        # Dec 31: python judge had no stills gate (app judge does). A
+        # pan over the Porsche cover scored 90.1, above the Porsche
+        # snow bar 81.3; a zoom still scored 68.3. Thirds-median
+        # similarity ratio: stills 0.07/0.29, real takes 0.62+.
+        import random
+        from PIL import Image, ImageDraw
+        import judge_compare as jc
+        rng = random.Random(7)
+        big = Image.new("RGB", (128, 128), (40, 45, 55))
+        d = ImageDraw.Draw(big)
+        for _ in range(300):
+            x, y = rng.randrange(120), rng.randrange(120)
+            c = (rng.randrange(256), rng.randrange(256), rng.randrange(256))
+            d.rectangle([x, y, x + rng.randrange(3, 14), y + rng.randrange(3, 14)],
+                        fill=c)
+        pan = [big.crop((i * 4, 16, i * 4 + 64, 80)) for i in range(9)]
+        stats = jc.frame_stats(pan)
+        self.assertIsNotNone(stats["stills_ratio"])
+        self.assertLess(stats["stills_ratio"], 0.45)
+        self.assertLessEqual(jc.clip_score(stats), 25.0)
+        real = dict(stats, stills_ratio=0.8)
+        self.assertGreater(jc.clip_score(real), 25.0)
 
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
