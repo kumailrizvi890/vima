@@ -357,7 +357,8 @@ class TestJudgeAndPan(unittest.TestCase):
         # Porsche bar motion 25.3 keeps full motion points, noise does not.
         bar = dict(clean, motion=25.3, luma=90.0, frozen_share=0.0,
                    flicker=20.0, collapse_ratio=0.9, late_luma=80.0,
-                   warm_excess=3.0, blue_excess=1.0, edge_align=0.275)
+                   warm_excess=3.0, blue_excess=1.0, edge_align=0.275,
+                   edge_cv=0.913)
         noise = dict(bar, motion=245.0)
         self.assertGreater(jc.clip_score(bar), jc.clip_score(noise) + 20)
 
@@ -568,6 +569,37 @@ class TestJudgeAndPan(unittest.TestCase):
             dict(fake, edge_align=0.228), handheld), 25.0)
         self.assertGreater(jc.clip_score(
             dict(fake, edge_align=0.548), handheld), 25.0)
+
+    def test_edge_masked_overlay_still_cannot_evade_layered_gate(self):
+        # Dec 31: change multiplied by a gradient mask on the shaken
+        # parallax still scored 92.4-98.5, evading edge_align
+        # (0.41-0.55, winner range). Its edges never leave their
+        # pixels: edge_cv 0.607-0.721 at motion 17.5-35.1 vs winners
+        # 0.853-1.049, rejected real 0.803/1.053. Slow real takes
+        # measure 0.52-0.58 but at motion <= 12.3, so the gate is
+        # motion-scoped above 15.
+        import judge_compare as jc
+        fake = {"motion": 24.036, "luma": 168.0, "frozen_share": 0.0,
+                "sharpness": 11.953, "flicker": 8.23, "late_luma": 167.0,
+                "collapse_ratio": 0.99, "contrast_std": 43.36,
+                "blue_excess": 0.2, "warm_excess": 6.0,
+                "stills_ratio": 0.81, "tile_ratio": 0.78,
+                "tile_ratio_norm": 0.77, "cv_range": 0.2,
+                "tile_ratio_local": 0.71,
+                "tile_ratio_denoised": 0.707, "delta_corr": -0.19,
+                "edge_align": 0.482, "edge_cv": 0.627}
+        handheld = "sports car in snow handheld walkaround reflections"
+        self.assertLessEqual(jc.clip_score(fake, handheld), 25.0)
+        self.assertLessEqual(jc.clip_score(
+            dict(fake, edge_cv=0.721, motion=32.743), handheld), 25.0)
+        # Weakest real margins stay uncapped: rejected c63s 0.803,
+        # carbon winner 0.853; slow real take under the motion scope.
+        self.assertGreater(jc.clip_score(
+            dict(fake, edge_cv=0.803), handheld), 25.0)
+        self.assertGreater(jc.clip_score(
+            dict(fake, edge_cv=0.853), handheld), 25.0)
+        self.assertGreater(jc.clip_score(
+            dict(fake, edge_cv=0.52, motion=12.26), handheld), 25.0)
 
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying

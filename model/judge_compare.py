@@ -328,6 +328,47 @@ def edge_align(grays, w=64, h=64):
     return round(corrs[len(corrs) // 2], 3)
 
 
+def edge_cv(grays, w=64, h=64):
+    """Median std/mean of gradient magnitude at strong-edge pixels.
+
+    Real walkaround motion moves edges off their pixels, so a strong
+    edge pixel's gradient magnitude collapses toward zero for part of
+    the clip and its coefficient of variation is high. An edge-masked
+    overlay (change multiplied by a gradient mask, Dec 31) keeps the
+    base still's edges in place forever: magnitude only flickers
+    around its mean. Measured Dec 31: edge-masked fakes 0.607-0.721
+    at motion 17.5-35.1 scoring 92.4-98.5, winners 0.853-1.049,
+    rejected real takes 0.803/1.053, 27 real cars clips 0.80+ except
+    slow takes at motion <= 12.3 (0.52-0.58) and one 3-panel
+    composite edit (0.68, motion 28.5). Strong-edge pixels are the
+    top quartile by mean gradient magnitude. None under 4 frames."""
+    if len(grays) < 4:
+        return None
+    mags = []
+    for a in grays:
+        mag = [0.0] * (w * h)
+        for y in range(h):
+            for x in range(w):
+                i = y * w + x
+                mag[i] = ((abs(a[i] - a[i - 1]) if x else 0)
+                          + (abs(a[i] - a[i - w]) if y else 0))
+        mags.append(mag)
+    n = len(mags)
+    means = [sum(m[i] for m in mags) / n for i in range(w * h)]
+    ranked = sorted(means)
+    thr = ranked[int(len(ranked) * 0.75)]
+    cvs = []
+    for i, mean in enumerate(means):
+        if mean <= thr:
+            continue
+        var = sum((m[i] - mean) ** 2 for m in mags) / n
+        cvs.append(var ** 0.5 / (mean + 1.0))
+    if not cvs:
+        return None
+    cvs.sort()
+    return round(cvs[len(cvs) // 2], 3)
+
+
 def layered_still_problem(stats):
     """Parallax/shake still past the motion floor.
 
@@ -376,6 +417,18 @@ def layered_still_problem(stats):
     # score; the fakes that beat the bar measured motion 17-31.
     ea = stats.get("edge_align")
     if ea is not None and ea < 0.19 and stats.get("motion", 0.0) > 7.5:
+        return "layered still"
+    # Edge-masked overlay evaded edge_align Dec 31 (change multiplied
+    # by a gradient mask scored 92.4-98.5, edge_align 0.41-0.55): its
+    # edges never leave their pixels, so edge_cv 0.607-0.721 vs
+    # winners 0.853+, rejected real 0.803+. Motion-scoped above 15:
+    # slow real takes keep edges in place legitimately (0.52-0.58 at
+    # motion <= 12.3) and weak overlays are already tile-capped; the
+    # evaders that beat the bar measured motion 17.5-35.1. One real
+    # casualty in 27 cars clips: a 3-panel composite edit (0.68,
+    # motion 28.5), not a single take.
+    ec = stats.get("edge_cv")
+    if ec is not None and ec < 0.75 and stats.get("motion", 0.0) > 15.0:
         return "layered still"
     tn = stats.get("tile_ratio_norm")
     if tn is not None:
@@ -452,6 +505,7 @@ def frame_stats(frames):
                 [_box_blur([float(x) for x in g], r=1) for g in grays])),
             "delta_corr": delta_corr(grays),
             "edge_align": edge_align(grays),
+            "edge_cv": edge_cv(grays),
             # Histogram-shape range: std/mean per frame. Global gain
             # drift preserves it (fakes 0.026-0.040), real scene
             # change moves it (real takes >= 0.197). See
