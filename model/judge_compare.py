@@ -291,6 +291,43 @@ def delta_corr(grays):
     return round(corrs[len(corrs) // 2], 3)
 
 
+def edge_align(grays, w=64, h=64):
+    """Median corr of sqrt|delta| with sqrt gradient magnitude.
+
+    Real motion changes pixels where the scene has edges; an additive
+    overlay (temporally correlated blotch, rho 0.85-0.95) changes flat
+    and edge pixels alike. Measured Dec 31: correlated blotch fakes
+    0.055-0.156 scored 95.5-98.9 above the Porsche bar 81.3, evading
+    delta_corr (correlated deltas no longer anti-correlate) and the
+    denoised tile ratio (low frequency survives blur). Real clips:
+    winners 0.229-0.681, 23 cars clips 0.228+ except a toy-to-real
+    morph at 0.187, rejected real takes 0.484/0.548. Sqrt both sides
+    so a few huge edges do not dominate the correlation. None under
+    2 frames."""
+    if len(grays) < 2:
+        return None
+    corrs = []
+    for a, b in zip(grays, grays[1:]):
+        grad = [0.0] * (w * h)
+        for y in range(h):
+            for x in range(w):
+                i = y * w + x
+                grad[i] = ((abs(a[i] - a[i - 1]) if x else 0)
+                           + (abs(a[i] - a[i - w]) if y else 0))
+        dl = [math.sqrt(abs(y - x)) for x, y in zip(a, b)]
+        gr = [math.sqrt(g) for g in grad]
+        md, mg = sum(dl) / len(dl), sum(gr) / len(gr)
+        den = (sum((x - md) ** 2 for x in dl)
+               * sum((x - mg) ** 2 for x in gr)) ** 0.5
+        if den:
+            corrs.append(sum((x - md) * (y - mg)
+                             for x, y in zip(dl, gr)) / den)
+    if not corrs:
+        return None
+    corrs.sort()
+    return round(corrs[len(corrs) // 2], 3)
+
+
 def layered_still_problem(stats):
     """Parallax/shake still past the motion floor.
 
@@ -329,6 +366,16 @@ def layered_still_problem(stats):
         return "layered still"
     dc = stats.get("delta_corr")
     if dc is not None and dc < -0.30:
+        return "layered still"
+    # Temporally correlated blotch evaded delta_corr Dec 31 (rho
+    # 0.85/0.95 scored 95.5-98.9): its deltas stop anti-correlating,
+    # but change still lands on flat pixels as much as edges, so
+    # edge_align 0.055-0.156 vs real clips 0.228+ (morph 0.187).
+    # Motion-scoped: a weak overlay cannot reach the bar anyway, and
+    # low-motion real takes (smooth v17 motion aside) keep their
+    # score; the fakes that beat the bar measured motion 17-31.
+    ea = stats.get("edge_align")
+    if ea is not None and ea < 0.19 and stats.get("motion", 0.0) > 7.5:
         return "layered still"
     tn = stats.get("tile_ratio_norm")
     if tn is not None:
@@ -404,6 +451,7 @@ def frame_stats(frames):
             "tile_ratio_denoised": tile_ratio(_local_normalized(
                 [_box_blur([float(x) for x in g], r=1) for g in grays])),
             "delta_corr": delta_corr(grays),
+            "edge_align": edge_align(grays),
             # Histogram-shape range: std/mean per frame. Global gain
             # drift preserves it (fakes 0.026-0.040), real scene
             # change moves it (real takes >= 0.197). See

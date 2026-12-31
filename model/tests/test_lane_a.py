@@ -278,11 +278,11 @@ class TestJudgeAndPan(unittest.TestCase):
         # Synthetic motion is 0.5, under the handheld floor; set a
         # real handheld motion so these asserts isolate the cast cap.
         neutral = dict(neutral, motion=15.0, tile_ratio=0.65, flicker=20.0,
-                       tile_ratio_norm=0.65, cv_range=0.3)
+                       tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35)
         warm = dict(warm, motion=15.0, tile_ratio=0.65, flicker=20.0,
-                       tile_ratio_norm=0.65, cv_range=0.3)
+                       tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35)
         blue = dict(blue, motion=15.0, tile_ratio=0.65, flicker=20.0,
-                       tile_ratio_norm=0.65, cv_range=0.3)
+                       tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35)
         self.assertLessEqual(jc.clip_score(warm, night), 25.0)
         self.assertLessEqual(jc.clip_score(blue, night), 25.0)
         self.assertGreater(jc.clip_score(neutral, night),
@@ -357,7 +357,7 @@ class TestJudgeAndPan(unittest.TestCase):
         # Porsche bar motion 25.3 keeps full motion points, noise does not.
         bar = dict(clean, motion=25.3, luma=90.0, frozen_share=0.0,
                    flicker=20.0, collapse_ratio=0.9, late_luma=80.0,
-                   warm_excess=3.0, blue_excess=1.0)
+                   warm_excess=3.0, blue_excess=1.0, edge_align=0.275)
         noise = dict(bar, motion=245.0)
         self.assertGreater(jc.clip_score(bar), jc.clip_score(noise) + 20)
 
@@ -383,7 +383,7 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertLess(stats["stills_ratio"], 0.45)
         self.assertLessEqual(jc.clip_score(stats), 25.0)
         real = dict(stats, stills_ratio=0.8, tile_ratio=0.65, flicker=20.0,
-                    tile_ratio_norm=0.65, cv_range=0.3)
+                    tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35)
         self.assertGreater(jc.clip_score(real), 25.0)
 
     def test_perspective_warp_still_cannot_evade_stills_gate(self):
@@ -539,6 +539,35 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertGreater(jc.clip_score(
             dict(fake, tile_ratio_denoised=0.663,
                  delta_corr=0.312), handheld), 25.0)
+
+    def test_correlated_blotch_still_cannot_evade_layered_gate(self):
+        # Dec 31: AR(1) blotch rho 0.85/0.95 on the shaken parallax
+        # still scored 95.5-98.9, evading delta_corr (-0.19..-0.02)
+        # and denoised tile ratio (0.70-0.77). Its change lands on
+        # flat pixels as much as edges: edge_align 0.055-0.156 vs
+        # winners 0.229-0.681, 23 real cars clips 0.228+ (one
+        # toy-to-real morph 0.187), rejected real 0.484/0.548.
+        import judge_compare as jc
+        fake = {"motion": 22.865, "luma": 168.0, "frozen_share": 0.0,
+                "sharpness": 10.838, "flicker": 9.34, "late_luma": 167.0,
+                "collapse_ratio": 0.99, "contrast_std": 55.0,
+                "blue_excess": 0.2, "warm_excess": 6.0,
+                "stills_ratio": 0.822, "tile_ratio": 0.78,
+                "tile_ratio_norm": 0.77, "cv_range": 0.2,
+                "tile_ratio_local": 0.739,
+                "tile_ratio_denoised": 0.711, "delta_corr": -0.187,
+                "edge_align": 0.117}
+        handheld = "sports car in snow handheld walkaround reflections"
+        self.assertLessEqual(jc.clip_score(fake, handheld), 25.0)
+        self.assertLessEqual(jc.clip_score(
+            dict(fake, edge_align=0.156, delta_corr=-0.019),
+            handheld), 25.0)
+        # Weakest real margins stay uncapped: edit2 0.229, morph-free
+        # cars floor 0.228, v17 0.548.
+        self.assertGreater(jc.clip_score(
+            dict(fake, edge_align=0.228), handheld), 25.0)
+        self.assertGreater(jc.clip_score(
+            dict(fake, edge_align=0.548), handheld), 25.0)
 
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
