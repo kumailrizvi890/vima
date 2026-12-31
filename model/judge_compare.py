@@ -42,7 +42,15 @@ def frame_stats(frames):
     if len(frames) < 2:
         return {"motion": 0.0, "luma": 0.0, "frozen_share": 1.0, "frames": len(frames)}
     grays = []
+    blue_sum = warm_sum = px = 0
     for f in frames:
+        rgb = f.convert("RGB").resize((64, 64))
+        for r, gch, b in rgb.getdata():
+            # Same definitions as app/quality.js: blue excess is how far
+            # blue beats both other channels, warm excess is r-b.
+            blue_sum += max(0, b - max(r, gch))
+            warm_sum += r - b
+            px += 1
         g = f.convert("L").resize((64, 64))
         grays.append(list(g.getdata()))
     luma = sum(sum(g) for g in grays) / (len(grays) * len(grays[0]))
@@ -70,10 +78,37 @@ def frame_stats(frames):
             "frozen_share": round(frozen, 3), "frames": len(frames),
             "sharpness": round(sharpness, 3), "flicker": round(flicker, 2),
             "late_luma": round(late_luma, 2),
-            "collapse_ratio": round(collapse, 3)}
+            "collapse_ratio": round(collapse, 3),
+            "blue_excess": round(blue_sum / px, 2) if px else 0.0,
+            "warm_excess": round(warm_sum / px, 2) if px else 0.0}
 
 
-def clip_score(stats):
+# Cast ceilings are prompt-relative: a sunset or neon prompt earns a
+# higher ceiling, a wet-night prompt does not, so a decode cast (v10full
+# leg1 warm 30.1, VACE v2 blue 35-41, Porsche bar warm 3.1) cannot win
+# the LoRA verdict while legit warm/blue scenes are not punished.
+WARM_WORDS = ("warm", "sunset", "golden", "desert", "sand", "amber",
+              "candle", "fire", "autumn", "red", "orange")
+BLUE_WORDS = ("blue", "neon", "underwater", "ocean", "ice", "arctic")
+
+
+def cast_problem(stats, prompt=""):
+    """Return 'warm cast' / 'blue cast' past the prompt's ceiling."""
+    p = (prompt or "").lower()
+    # Generic ceilings sit above the car-specific app gates (warm 14,
+    # blue 22): a legit red subject pushes warm excess past 14 on its
+    # own, while decode casts measured 30.1 warm / 35-41 blue, so 18/26
+    # still catches them with margin.
+    warm_cap = 35.0 if any(w in p for w in WARM_WORDS) else 18.0
+    blue_cap = 40.0 if any(w in p for w in BLUE_WORDS) else 26.0
+    if stats.get("warm_excess", 0.0) > warm_cap:
+        return "warm cast"
+    if stats.get("blue_excess", 0.0) > blue_cap:
+        return "blue cast"
+    return None
+
+
+def clip_score(stats, prompt=""):
     """Composite 0-100. Motion has an ideal band, past it is morph/flicker
     chaos, not quality. Black or washed clips score zero outright."""
     if "motion" not in stats or stats["luma"] < 8 or stats["luma"] > 245:
@@ -90,10 +125,12 @@ def clip_score(stats):
         # Dying mid-shot is a reroll, never a winner: cap below clean
         # handheld (~41) and chaos (~28) alike.
         score = min(score, 25.0)
+    if cast_problem(stats, prompt):
+        score = min(score, 25.0)
     return round(score, 2)
 
 
-def score_clip(mp4, samples=9):
+def score_clip(mp4, samples=9, prompt=""):
     """Extract evenly spaced frames with ffmpeg, score with PIL."""
     from PIL import Image
     with tempfile.TemporaryDirectory() as tmp:
@@ -109,11 +146,13 @@ def score_clip(mp4, samples=9):
             return {"error": f"ffmpeg extracted no frames: {r.stderr[-200:]}"}
         frames = [Image.open(os.path.join(tmp, f)).copy() for f in files]
     stats = frame_stats(frames)
-    stats["score"] = clip_score(stats)
+    stats["score"] = clip_score(stats, prompt)
     stats["verdict"] = ("black clip, reject" if stats["luma"] < 8
                         else "washed out, reject" if stats["luma"] > 245
                         else "exposure collapse, reroll"
                         if stats["collapse_ratio"] < 0.55 and stats["late_luma"] < 45
+                        else f"{cast_problem(stats, prompt)}, reroll"
+                        if cast_problem(stats, prompt)
                         else "near static, reroll" if stats["motion"] < 1.5
                         else "morph/flicker chaos, reroll" if stats["motion"] > 14
                         else "motion present, own eyes decide")
@@ -135,16 +174,19 @@ def compare(base_dir, lora_dir, out_dir):
     rows, wins = [], {"base": 0, "lora": 0, "tie": 0}
     for name in names:
         row = {"clip": name}
+        stem = name[:-4]
+        prompt = PROMPTS[int(stem)] if stem.isdigit() and int(stem) < len(PROMPTS) else ""
+        row["prompt"] = prompt
         for label, folder in (("base", base), ("lora", lora)):
             if name in folder:
-                row[label] = score_clip(folder[name])
+                row[label] = score_clip(folder[name], prompt=prompt)
                 sheet(folder[name],
                       os.path.join(out_dir, f"{label}-{name[:-4]}.jpg"))
             else:
                 row[label] = {"error": "missing on this side"}
         b, l = row["base"], row["lora"]
         if "motion" in b and "motion" in l:
-            bs, ls = clip_score(b), clip_score(l)
+            bs, ls = clip_score(b, prompt), clip_score(l, prompt)
             winner = "lora" if ls > bs * 1.1 else "base" if bs > ls * 1.1 else "tie"
             wins[winner] += 1
             row["winner"] = winner

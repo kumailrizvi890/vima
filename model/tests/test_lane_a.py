@@ -216,6 +216,43 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertLess(jc.clip_score(collapsed), jc.clip_score(clean))
         self.assertLessEqual(jc.clip_score(collapsed), 25.0)
 
+    def test_color_cast_prompt_relative(self):
+        # Judge was grayscale-blind: v10full warm 30.1 / VACE blue 35-41
+        # scored like neutral. Cast caps at app thresholds, but a prompt
+        # that asks for warm/blue earns a higher ceiling.
+        from PIL import Image, ImageDraw
+        import judge_compare as jc
+
+        def clip(base):
+            out = []
+            for i in range(6):
+                im = Image.new("RGB", (64, 64), base)
+                d = ImageDraw.Draw(im)
+                for x in range(0, 64, 8):
+                    d.rectangle([x, 0, x + 3, 63],
+                                fill=tuple(min(255, c + 70) for c in base))
+                d.rectangle([8 + i * 3, 30, 28 + i * 3, 38], fill=(180, 30, 30))
+                out.append(im)
+            return jc.frame_stats(out)
+
+        night = "matte black sports sedan wet night street handheld"
+        neutral = clip((50, 55, 70))
+        warm = clip((92, 70, 65))  # warm excess ~30, v10full leg1
+        blue = clip((40, 58, 95))  # blue excess ~35, VACE v2
+        self.assertGreater(warm["warm_excess"], 18)
+        self.assertGreater(blue["blue_excess"], 26)
+        self.assertIsNone(jc.cast_problem(neutral, night))
+        self.assertEqual(jc.cast_problem(warm, night), "warm cast")
+        self.assertEqual(jc.cast_problem(blue, night), "blue cast")
+        self.assertLessEqual(jc.clip_score(warm, night), 25.0)
+        self.assertLessEqual(jc.clip_score(blue, night), 25.0)
+        self.assertGreater(jc.clip_score(neutral, night),
+                           jc.clip_score(warm, night))
+        # Same pixels, prompt asked for it: no cap.
+        self.assertIsNone(jc.cast_problem(warm, "golden sunset desert road"))
+        self.assertIsNone(jc.cast_problem(blue, "neon blue underwater city"))
+        self.assertGreater(jc.clip_score(warm, "golden sunset desert road"), 25.0)
+
     def test_nan_loss_aborts(self):
         import train_vima1_lora as tr
         self.assertEqual(tr.finite_or_abort(1.5, 3), 1.5)
