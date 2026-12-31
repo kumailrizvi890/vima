@@ -1137,6 +1137,53 @@ for name, driver, seed, prompt in LEGS:
               round(_warm, 1), "(app gate 14, burgundy mode)", flush=True)
         print(name, "SILHOUETTE GATE", "PASS" if _band_dark <= 0.55 else "FAIL",
               round(_band_dark, 3), "(ref 0.18, v18 0.53-0.57)", flush=True)
+        # v39 (Dec 30 18:55): app judge hard-fails mirror slabs
+        # (v18 depth planes as glass slabs), black sill band late,
+        # and mid-shot dark hole (v16 frames 5-16 near-black while
+        # mean luma passed), but kaggle named none, so a take could
+        # pass 17/17 and die in the app judge after the session.
+        # Measured graded final form 240x416 late medians: slab
+        # v18 0.641 vs ref 0.007 driver 0.052 Porsche 0.048 v24 0;
+        # bottomDark v18 0.602 vs all others 0.000; darkHole 0 on
+        # every clip (driver min luma 71, Porsche 80). Thresholds
+        # are the app gates. upperBlue/barRun deliberately NOT
+        # ported: gated ref itself measures upperBlue 1.00 (uniform
+        # blue-hour sky) and bar 0.467 at 240w, past app gates
+        # 0.35/0.35, so porting them false-fails the target shot.
+        # V39-BEGIN
+        def _slab_bottom_hole(frames):
+            import numpy as np
+            slabs, bottoms = [], []
+            for f in frames[len(frames) // 2:]:
+                if f.width > 240:
+                    f = f.resize((240, round(f.height * 240 / f.width)))
+                a = np.asarray(f, dtype=np.float32); H = a.shape[0]
+                lum = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+                rows = int(H * 0.65)
+                d = np.diff(lum[:rows], axis=1)
+                s = np.where(np.abs(d) > 55, np.sign(d), 0)
+                best = 0
+                for x in range(s.shape[1]):
+                    run = 0; prev = 0
+                    for v in s[:, x]:
+                        run = run + 1 if v != 0 and v == prev else (1 if v != 0 else 0)
+                        prev = v
+                        if run > best:
+                            best = run
+                slabs.append(best / max(1, rows))
+                bottoms.append(float((lum[int(H * 0.81):] < 25).mean()))
+            lumas = [float(np.asarray(f, dtype=np.float32).mean()) for f in frames]
+            hole = sum(1 for v in lumas if v < 18) / max(1, len(lumas))
+            med = lambda v: sorted(v)[len(v) // 2] if v else 0.0
+            return med(slabs), med(bottoms), hole
+        # V39-END
+        _slab, _bottom_dark, _dark_hole = _slab_bottom_hole(frames)
+        print(name, "SLAB GATE", "PASS" if _slab <= 0.30 else "FAIL",
+              round(_slab, 3), "(app gate 0.30, graded v18 0.641)", flush=True)
+        print(name, "BOTTOM GATE", "PASS" if _bottom_dark <= 0.08 else "FAIL",
+              round(_bottom_dark, 3), "(app gate 0.08, graded v18 0.602)", flush=True)
+        print(name, "DARK HOLE GATE", "PASS" if _dark_hole <= 0.10 else "FAIL",
+              round(_dark_hole, 3), "(app gate 0.10, v16 mode)", flush=True)
         _gates = {"exposure": luma >= 30, "grid": _grid <= 0.6,
                   "sharpness": _grad >= 3.0, "plate": _plate == 0,
                   "tail": _tail >= 0.005, "reflection": _ground >= 0.01,
@@ -1147,7 +1194,9 @@ for name, driver, seed, prompt in LEGS:
                   "collapse": _collapse >= 0.55, "purple": _purple <= 0.008,
                   "text": _text_hard <= 0.01, "stills-fake": _stills_ok,
                   "blue": _blue <= 22, "warm": _warm <= 14,
-                  "silhouette": _band_dark <= 0.55}
+                  "silhouette": _band_dark <= 0.55,
+                  "slab": _slab <= 0.30, "bottom-dark": _bottom_dark <= 0.08,
+                  "dark-hole": _dark_hole <= 0.10}
         _failed = [k for k, v in _gates.items() if not v]
         print(name, "GATE SUMMARY", f"{len(_gates) - len(_failed)}/{len(_gates)} PASS",
               "FAILED:", ",".join(_failed) if _failed else "none",
@@ -1174,9 +1223,10 @@ for name, driver, seed, prompt in LEGS:
     # V35-DELTA-BEGIN
     def _reroll_delta(failed):
         _adh = {"sky", "tail", "reflection", "tail-pair", "motion",
-                "stills-fake", "sharpness", "silhouette"}
+                "stills-fake", "sharpness", "silhouette", "slab",
+                "bottom-dark"}
         _art = {"grid", "flicker", "purple", "text", "plate",
-                "collapse", "exposure", "blue", "warm"}
+                "collapse", "exposure", "blue", "warm", "dark-hole"}
         _a = sum(1 for f in failed if f in _adh)
         _r = sum(1 for f in failed if f in _art)
         return 0.4 if _a > _r else (-0.3 if _r > _a else 0.15)
