@@ -204,6 +204,11 @@ class TestJudgeAndPan(unittest.TestCase):
             for i, lv in enumerate(levels):
                 im = Image.new("RGB", (64, 64), (lv, lv, lv + 10))
                 d = ImageDraw.Draw(im)
+                # Sky band + dark ground: real scenes carry contrast
+                # (winners std 21+), a flat synthetic now caps at 25.
+                d.rectangle([0, 0, 63, 14],
+                            fill=(min(255, lv * 2), min(255, lv * 2 + 10), min(255, lv * 2 + 40)))
+                d.rectangle([0, 50, 63, 63], fill=(10, 10, 14))
                 d.rectangle([8 + i * 3, 30, 40 + i * 3, 48],
                             fill=(min(255, lv + 120), 30, 30))
                 out.append(im)
@@ -271,6 +276,39 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertNotEqual(list(frames[0].getdata()),
                             list(frames[-1].getdata()))
 
+    def test_flat_mush_loses_and_real_handheld_not_chaos(self):
+        # Real calibration Dec 31: failed v12 leg1 std 6.9 scored 70,
+        # beating Porsche winner edit 46, and winner motion at fps=3
+        # sampling is 25-39, past the old 14 chaos ceiling.
+        from PIL import Image, ImageDraw
+        import judge_compare as jc
+
+        def clip(flat):
+            out = []
+            for i in range(6):
+                im = Image.new("RGB", (64, 64), (30, 32, 40))
+                d = ImageDraw.Draw(im)
+                if flat:  # mush: subject barely above background
+                    d.rectangle([8 + i * 3, 30, 40 + i * 3, 48],
+                                fill=(38, 40, 48))
+                else:
+                    d.rectangle([8 + i * 3, 30, 40 + i * 3, 48],
+                                fill=(190, 30, 30))
+                    d.rectangle([0, 0, 63, 12], fill=(120, 140, 180))
+                out.append(im)
+            return jc.frame_stats(out)
+
+        mush, clean = clip(True), clip(False)
+        self.assertLess(mush["contrast_std"], 12.0)
+        self.assertGreater(clean["contrast_std"], 12.0)
+        self.assertLessEqual(jc.clip_score(mush), 25.0)
+        self.assertGreater(jc.clip_score(clean), jc.clip_score(mush))
+        # Porsche bar motion 25.3 keeps full motion points, noise does not.
+        bar = dict(clean, motion=25.3, luma=90.0, frozen_share=0.0,
+                   flicker=20.0, collapse_ratio=0.9, late_luma=80.0,
+                   warm_excess=3.0, blue_excess=1.0)
+        noise = dict(bar, motion=245.0)
+        self.assertGreater(jc.clip_score(bar), jc.clip_score(noise) + 20)
 
 if __name__ == "__main__":
     unittest.main()

@@ -74,11 +74,21 @@ def frame_stats(frames):
         grads.append(sum(abs(g[i] - g[i - 1]) for i in range(1, len(g))
                          if i % 64) / (len(g) - 64))
     sharpness = sum(grads) / len(grads) if grads else 0.0
+    # Contrast (median per frame luma std, Dec 31 real clip calibration):
+    # failed v12 leg1 is dark mush, std 6.9, sharpness 1.36, yet scored
+    # 70 and beat the Porsche winner edit (46) because motion plus
+    # frozen share hand out 60 points with no structure term. Real
+    # winners measure std 21 (stealth GT-R night) to 66 (Porsche snow),
+    # driver 29. A flat frame has no subject at any exposure.
+    stds = sorted((sum((x - m) ** 2 for x in g) / len(g)) ** 0.5
+                  for g, m in zip(grays, means))
+    contrast = stds[len(stds) // 2] if stds else 0.0
     return {"motion": round(motion, 3), "luma": round(luma, 2),
             "frozen_share": round(frozen, 3), "frames": len(frames),
             "sharpness": round(sharpness, 3), "flicker": round(flicker, 2),
             "late_luma": round(late_luma, 2),
             "collapse_ratio": round(collapse, 3),
+            "contrast_std": round(contrast, 2),
             "blue_excess": round(blue_sum / px, 2) if px else 0.0,
             "warm_excess": round(warm_sum / px, 2) if px else 0.0}
 
@@ -115,8 +125,11 @@ def clip_score(stats, prompt=""):
         return 0.0
     m = stats["motion"]
     motion_pts = 40.0 * min(m, 6.0) / 6.0
-    if m > 14.0:  # handheld car legs live well under this, morphing does not
-        motion_pts *= max(0.2, 1.0 - (m - 14.0) / 30.0)
+    if m > 45.0:
+        # Sampled at fps=3 real handheld motion is large: Porsche bar
+        # 25.3, carbon GT3 winner 27.0, Porsche winner edit 38.9. The
+        # old 14 ceiling penalized the bar itself. Morph noise is 245.
+        motion_pts *= max(0.2, 1.0 - (m - 45.0) / 60.0)
     sharp_pts = 30.0 * min(stats.get("sharpness", 0.0), 12.0) / 12.0
     frozen_pts = 20.0 * (1.0 - stats.get("frozen_share", 1.0))
     flicker_pts = 10.0 * max(0.0, 1.0 - stats.get("flicker", 0.0) / 60.0)
@@ -126,6 +139,10 @@ def clip_score(stats, prompt=""):
         # handheld (~41) and chaos (~28) alike.
         score = min(score, 25.0)
     if cast_problem(stats, prompt):
+        score = min(score, 25.0)
+    if stats.get("contrast_std", 99.0) < 12.0:
+        # Flat mush (v12 std 6.9) is a reroll, never a winner, however
+        # much it moves. Winners start at 21, so 12 keeps night scenes.
         score = min(score, 25.0)
     return round(score, 2)
 
@@ -153,8 +170,10 @@ def score_clip(mp4, samples=9, prompt=""):
                         if stats["collapse_ratio"] < 0.55 and stats["late_luma"] < 45
                         else f"{cast_problem(stats, prompt)}, reroll"
                         if cast_problem(stats, prompt)
+                        else "flat contrast, reroll"
+                        if stats.get("contrast_std", 99.0) < 12.0
                         else "near static, reroll" if stats["motion"] < 1.5
-                        else "morph/flicker chaos, reroll" if stats["motion"] > 14
+                        else "morph/flicker chaos, reroll" if stats["motion"] > 45
                         else "motion present, own eyes decide")
     return stats
 
