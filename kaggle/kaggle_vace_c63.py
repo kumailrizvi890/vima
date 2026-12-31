@@ -1085,6 +1085,40 @@ for name, driver, seed, prompt in LEGS:
               "zoom", round(_zoom, 3) if _zoom is not None else None,
               "(driver 0.724/0.908, Porsche 0.883/0.973, pan-still 0.000)",
               flush=True)
+        # v37 (Dec 30 16:55): app judge hard-fails blueExcess>22,
+        # warm>14, silhouette bandDark>0.55, but kaggle named none,
+        # so a take could pass 14/14, export, and die in the app
+        # judge with the session (and reroll budget) already gone.
+        # Worse in final form: grade_v4 sky tint pushes blueExcess
+        # up 6-14 (measured: v18 raw 14.4 -> graded 28.9, driver
+        # 9.6 -> 15.6, ref 10.7 -> 14.1). Silhouette: bright sky +
+        # crushed-black car passes exposure (v18 bandDark 0.53-0.57
+        # vs ref 0.18, driver 0.13-0.22, Porsche <=0.12). roadRed
+        # deliberately NOT ported: graded ref measures 38.4 vs app
+        # gate 18 because grade boosts the intentional wet-ground
+        # reflection streaks (v29); porting it false-fails the ref.
+        # V37-COLOR-BEGIN
+        def _color_sil(frames):
+            import numpy as np
+            blues, warms, darks = [], [], []
+            for f in frames[len(frames) // 2:]:
+                a = np.asarray(f, dtype=np.float32); H = a.shape[0]
+                blues.append(float(np.maximum(
+                    0, a[..., 2] - np.maximum(a[..., 0], a[..., 1])).mean()))
+                warms.append(float((a[..., 0] - a[..., 2]).mean()))
+                band = a[int(H * 0.30):int(H * 0.75)]
+                bl = 0.299 * band[..., 0] + 0.587 * band[..., 1] + 0.114 * band[..., 2]
+                darks.append(float((bl < 18).mean()))
+            med = lambda v: sorted(v)[len(v) // 2] if v else 0.0
+            return med(blues), med(warms), med(darks)
+        # V37-COLOR-END
+        _blue, _warm, _band_dark = _color_sil(frames)
+        print(name, "BLUE GATE", "PASS" if _blue <= 22 else "FAIL",
+              round(_blue, 1), "(app gate 22, graded v18 28.9)", flush=True)
+        print(name, "WARM GATE", "PASS" if _warm <= 14 else "FAIL",
+              round(_warm, 1), "(app gate 14, burgundy mode)", flush=True)
+        print(name, "SILHOUETTE GATE", "PASS" if _band_dark <= 0.55 else "FAIL",
+              round(_band_dark, 3), "(ref 0.18, v18 0.53-0.57)", flush=True)
         _gates = {"exposure": luma >= 30, "grid": _grid <= 0.6,
                   "sharpness": _grad >= 3.0, "plate": _plate == 0,
                   "tail": _tail >= 0.005, "reflection": _ground >= 0.01,
@@ -1093,7 +1127,9 @@ for name, driver, seed, prompt in LEGS:
                   "flicker": _step_std <= 0.75 and _alt <= 0.45,
                   "tail-pair": _tail_clusters >= 2,
                   "collapse": _collapse >= 0.55, "purple": _purple <= 0.008,
-                  "text": _text_hard <= 0.01, "stills-fake": _stills_ok}
+                  "text": _text_hard <= 0.01, "stills-fake": _stills_ok,
+                  "blue": _blue <= 22, "warm": _warm <= 14,
+                  "silhouette": _band_dark <= 0.55}
         _failed = [k for k, v in _gates.items() if not v]
         print(name, "GATE SUMMARY", f"{len(_gates) - len(_failed)}/{len(_gates)} PASS",
               "FAILED:", ",".join(_failed) if _failed else "none",
@@ -1120,9 +1156,9 @@ for name, driver, seed, prompt in LEGS:
     # V35-DELTA-BEGIN
     def _reroll_delta(failed):
         _adh = {"sky", "tail", "reflection", "tail-pair", "motion",
-                "stills-fake", "sharpness"}
+                "stills-fake", "sharpness", "silhouette"}
         _art = {"grid", "flicker", "purple", "text", "plate",
-                "collapse", "exposure"}
+                "collapse", "exposure", "blue", "warm"}
         _a = sum(1 for f in failed if f in _adh)
         _r = sum(1 for f in failed if f in _art)
         return 0.4 if _a > _r else (-0.3 if _r > _a else 0.15)
