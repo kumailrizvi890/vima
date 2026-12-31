@@ -1,0 +1,188 @@
+"""Lane A tests: engine routes, manifest, training math, serve spec, judge.
+Stdlib unittest, no GPU, no network. Run:
+  python3 -m unittest discover -s model/tests -v
+"""
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MODEL = os.path.dirname(HERE)
+ROOT = os.path.dirname(MODEL)
+sys.path.insert(0, MODEL)
+
+import vima_common as vc  # noqa: E402
+
+
+class TestEngineRoutes(unittest.TestCase):
+    def test_car_beats_landscape_words(self):
+        # Snow and street must not send a car leg to Hunyuan first.
+        r = vc.classify_route("porsche in snow on a street at night")
+        self.assertEqual(r["task"], "car")
+        self.assertEqual(r["order"][0], "wan")
+        self.assertLess(r["order"].index("wan"), r["order"].index("hunyuan"))
+
+    def test_landscape_and_product_go_hunyuan(self):
+        self.assertEqual(vc.classify_route("mountain sunset aerial")["order"][0],
+                         "hunyuan")
+        self.assertEqual(vc.classify_route("perfume bottle product shot")["task"],
+                         "product")
+
+    def test_long_take_and_draft_overrides(self):
+        r = vc.classify_route("walk through the city", duration=3)
+        self.assertEqual(r["order"][0], "framepack")
+        r = vc.classify_route("quick draft preview of a cat")
+        self.assertEqual(r["order"][:2], ["ltxi2v", "ltx"])
+
+    def test_chain_own_first_paid_never(self):
+        c = vc.build_chain("rainy street", vima1_endpoint=True,
+                           pollinations_key=True)
+        self.assertEqual(c["chain"][:2], ["vima1", "pollinations"])
+        self.assertEqual(c["chain"][-2:], ["flow", "ondevice"])
+        self.assertNotIn("openrouter", c["chain"])
+        self.assertNotIn("modal", c["chain"])
+        self.assertNotIn("kaggle", c["chain"])
+
+    def test_pollinations_skipped_for_gated_shots(self):
+        c = vc.build_chain("car leg", pollinations_key=True, reference_gate=True)
+        self.assertNotIn("pollinations", c["chain"])
+        c = vc.build_chain("car leg", pollinations_key=True, chain_from_prev=True)
+        self.assertNotIn("pollinations", c["chain"])
+
+    def test_circuit_open_spaces_skipped(self):
+        c = vc.build_chain("mountain sunset", circuit_open_ids=["hunyuan"])
+        self.assertNotIn("hunyuan", c["chain"])
+
+    def test_quota_error_stops_hf_chain(self):
+        self.assertEqual(vc.next_action("wan", "GPU quota/rejected the job"),
+                         "stop_chain_flow_handoff")
+        self.assertEqual(vc.next_action("wan", "upload failed (500)"), "next")
+        self.assertEqual(vc.next_action("vima1", "quota"), "next")
+
+    def test_circuit_breaker_opens_after_two_fails(self):
+        state = vc.gateway_record({}, "wan", False, now_ms=0)
+        self.assertEqual(state["wan"]["open_until"], 0)
+        state = vc.gateway_record(state, "wan", False, now_ms=1000)
+        self.assertEqual(state["wan"]["open_until"], 1000 + 30 * 60 * 1000)
+        state = vc.gateway_record(state, "wan", True, now_ms=2000)
+        self.assertEqual(state["wan"]["fails"], 0)
+        self.assertEqual(state["wan"]["calls"], 3)
+        self.assertEqual(state["wan"]["quota_used"], 180)
+
+    def test_every_engine_documented_and_no_card_in_free_chain(self):
+        with open(os.path.join(MODEL, "ENGINE_ROUTES.md")) as f:
+            doc = f.read()
+        for e in vc.ENGINES:
+            self.assertIn(e["id"], doc, f"{e['id']} missing from ENGINE_ROUTES.md")
+        for eid in vc.HF_ORDER_DEFAULT + ["vima1", "pollinations", "flow"]:
+            self.assertFalse(vc.ENGINE_BY_ID[eid]["card"], eid)
+
+
+class TestManifest(unittest.TestCase):
+    def test_repo_manifest_smoke_ready_not_full(self):
+        rows, errors = vc.load_manifest(
+            os.path.join(MODEL, "data", "manifest.jsonl"))
+        self.assertEqual(errors, [])
+        report = vc.validate_manifest(rows, root=ROOT)
+        self.assertEqual(report["errors"], [])
+        ready = report["readiness"]
+        self.assertEqual(ready["trainable"], 15)
+        self.assertEqual(ready["gold"], 0)
+        self.assertEqual(ready["video_pairs"], 0)
+        self.assertTrue(ready["smoke_ready"])
+        self.assertFalse(ready["full_v0_ready"])
+        self.assertEqual(report["tiers"]["teacher"], 24)
+
+    def test_missing_file_and_gold_without_judge_fail(self):
+        rows = [{"id": "x", "prompt": "a long enough prompt here",
+                 "tier": "gold", "kind": "video", "category": "life",
+                 "path": "nope/missing.mp4", "judge": None}]
+        report = vc.validate_manifest(rows, root=ROOT)
+        self.assertTrue(any("not found" in e for e in report["errors"]))
+        self.assertTrue(any("judge" in e for e in report["errors"]))
+        self.assertFalse(report["readiness"]["smoke_ready"])
+
+    def test_risky_and_trigger_prompts_fail(self):
+        self.assertTrue(vc.prompt_problems("car with license plate letters"))
+        self.assertTrue(vc.prompt_problems("vima style, rainy street scene"))
+        self.assertTrue(vc.prompt_problems("short"))
+        self.assertEqual(vc.prompt_problems("rainy Seattle street, dolly in"), [])
+
+
+class TestTrainingMath(unittest.TestCase):
+    def test_shifted_timestep_endpoints_and_bias(self):
+        self.assertEqual(vc.shifted_timestep(0.0), 0.0)
+        self.assertGreater(vc.shifted_timestep(0.5, shift=3.0), 0.5)
+        self.assertLess(vc.shifted_timestep(0.999), 1.0)
+        vals = [vc.shifted_timestep(u / 10) for u in range(10)]
+        self.assertEqual(vals, sorted(vals))
+
+    def test_lr_warmup_then_decay(self):
+        self.assertLess(vc.lr_at(0, 100, 1e-4), 1e-4)
+        self.assertAlmostEqual(vc.lr_at(4, 100, 1e-4), 1e-4)
+        self.assertLess(vc.lr_at(99, 100, 1e-4), 0.2e-4)
+        self.assertGreater(vc.lr_at(99, 100, 1e-4), 0)
+
+    def test_gold_sampled_double(self):
+        rows = [{"tier": "gold"}, {"tier": "silver"}]
+        self.assertEqual(vc.sample_weights(rows), [2.0, 1.0])
+
+
+class TestServeSpec(unittest.TestCase):
+    def test_app_body_maps_to_wan_call(self):
+        spec = vc.serve_spec({"prompt": "rainy street", "duration": 3,
+                              "aspect": "9:16"})
+        self.assertEqual((spec["width"], spec["height"]), (480, 832))
+        self.assertEqual(spec["num_frames"] % 4, 1)
+        self.assertTrue(spec["prompt"].startswith("vima style, "))
+        self.assertIn("watermark", spec["negative_prompt"])
+
+    def test_clamps_and_bad_input(self):
+        spec = vc.serve_spec({"prompt": "x" * 10, "duration": 99,
+                              "aspect": "bogus", "seed": "nope", "steps": 999})
+        self.assertEqual(spec["duration"], 5.0)
+        self.assertEqual(spec["aspect"], "9:16")
+        self.assertEqual(spec["seed"], 42)
+        self.assertEqual(spec["num_inference_steps"], 50)
+        with self.assertRaises(ValueError):
+            vc.serve_spec({"prompt": "  "})
+        with self.assertRaises(ValueError):
+            vc.serve_spec({"prompt": "x" * 2001})
+
+    def test_weights_gate(self):
+        self.assertIsNotNone(vc.weights_problem(""))
+        self.assertIsNotNone(vc.weights_problem("/nope/missing"))
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNotNone(vc.weights_problem(d))
+            open(os.path.join(d, "pytorch_lora_weights.safetensors"), "w").close()
+            self.assertIsNone(vc.weights_problem(d))
+
+
+class TestJudgeAndPan(unittest.TestCase):
+    def test_frame_stats_black_vs_moving(self):
+        from PIL import Image
+        import judge_compare as jc
+        black = [Image.new("RGB", (64, 64), (0, 0, 0)) for _ in range(4)]
+        stats = jc.frame_stats(black)
+        self.assertEqual(stats["luma"], 0.0)
+        self.assertEqual(stats["frozen_share"], 1.0)
+        moving = [Image.new("RGB", (64, 64), (i * 40, 100, 100))
+                  for i in range(4)]
+        stats = jc.frame_stats(moving)
+        self.assertGreater(stats["motion"], 5)
+        self.assertGreater(stats["luma"], 8)
+
+    def test_pan_frames_move_and_size(self):
+        from PIL import Image
+        import train_vima1_lora as tr
+        img = Image.open(os.path.join(ROOT, "public/hero/seattle.jpg"))
+        frames = tr.pan_frames(img.convert("RGB"))
+        self.assertEqual(len(frames), vc.TRAIN_FRAMES)
+        self.assertEqual(frames[0].size, (vc.TRAIN_W, vc.TRAIN_H))
+        self.assertNotEqual(list(frames[0].getdata()),
+                            list(frames[-1].getdata()))
+
+
+if __name__ == "__main__":
+    unittest.main()

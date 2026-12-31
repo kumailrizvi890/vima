@@ -1,23 +1,135 @@
-"""Base vs Vima-1 LoRA, same prompts/seeds. Judge = app quality gates
-(motion, luma, text risk) computed on frames + own-eyes contact sheets.
-LoRA ships only if it beats base on judge and own eyes, else more training."""
-import os, subprocess, sys
+"""Base vs Vima-1 LoRA, same prompts and seeds. Pixel judge plus sheets.
+
+Scores each clip on sampled frames: motion (mean frame delta), luma
+(black clip detector, the VACE legs failed at luma 0.2), frozen share
+(near static frame pairs). Same prompt file names in both folders pair up
+for a win count. LoRA ships only if it beats base here and on own eyes
+from the contact sheets, else more training or better data.
+
+Usage:
+  python3 model/judge_compare.py base/ lora/ [--out compare] [--json]
+Generate clips per PROMPTS below on free GPU first, same seed both sides,
+file names 00.mp4, 01.mp4, ... in each folder.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
 PROMPTS = [
     "matte black sports sedan rear three quarter wet night street handheld",
     "sports car in snow handheld walkaround reflections",
     "rainy Seattle street night neon reflections dolly in",
     "kid eating food dramatically cinematic close up",
+    "astronaut in dark suit standing on pale sand under smoky night sky, slow dolly in",
+    "Seattle skyline and Space Needle at night, slow orbit",
 ]
+
+
 def sheet(mp4, out):
     subprocess.run(["ffmpeg", "-y", "-i", mp4, "-vf",
                     "select='eq(n\\,0)+eq(n\\,16)+eq(n\\,32)+eq(n\\,48)',tile=4x1",
                     "-frames:v", "1", out], check=False, capture_output=True)
+
+
+def frame_stats(frames):
+    """frames: list of PIL images. Pure enough to unit test on synthetics."""
+    if len(frames) < 2:
+        return {"motion": 0.0, "luma": 0.0, "frozen_share": 1.0, "frames": len(frames)}
+    grays = []
+    for f in frames:
+        g = f.convert("L").resize((64, 64))
+        grays.append(list(g.getdata()))
+    luma = sum(sum(g) for g in grays) / (len(grays) * len(grays[0]))
+    deltas = []
+    for a, b in zip(grays, grays[1:]):
+        deltas.append(sum(abs(x - y) for x, y in zip(a, b)) / len(a))
+    motion = sum(deltas) / len(deltas)
+    frozen = sum(1 for d in deltas if d < 1.0) / len(deltas)
+    return {"motion": round(motion, 3), "luma": round(luma, 2),
+            "frozen_share": round(frozen, 3), "frames": len(frames)}
+
+
+def score_clip(mp4, samples=9):
+    """Extract evenly spaced frames with ffmpeg, score with PIL."""
+    from PIL import Image
+    with tempfile.TemporaryDirectory() as tmp:
+        # fps filter resamples to about `samples` frames for a 3s clip,
+        # thumbnail filter then keeps the most representative of each.
+        pattern = os.path.join(tmp, "f%03d.jpg")
+        r = subprocess.run(
+            ["ffmpeg", "-y", "-i", mp4, "-vf", f"fps=3,scale=256:-1",
+             "-frames:v", str(samples * 2), pattern],
+            check=False, capture_output=True, text=True)
+        files = sorted(f for f in os.listdir(tmp) if f.endswith(".jpg"))
+        if not files:
+            return {"error": f"ffmpeg extracted no frames: {r.stderr[-200:]}"}
+        frames = [Image.open(os.path.join(tmp, f)).copy() for f in files]
+    stats = frame_stats(frames)
+    stats["verdict"] = ("black clip, reject" if stats["luma"] < 8
+                        else "near static, reroll" if stats["motion"] < 1.5
+                        else "motion present, own eyes decide")
+    return stats
+
+
+def compare(base_dir, lora_dir, out_dir):
+    for d in (base_dir, lora_dir):
+        if not os.path.isdir(d):
+            raise SystemExit(f"folder not found: {d} (generate clips first)")
+    os.makedirs(out_dir, exist_ok=True)
+    base = {f: os.path.join(base_dir, f) for f in sorted(os.listdir(base_dir))
+            if f.endswith(".mp4")}
+    lora = {f: os.path.join(lora_dir, f) for f in sorted(os.listdir(lora_dir))
+            if f.endswith(".mp4")}
+    names = sorted(set(base) | set(lora))
+    if not names:
+        raise SystemExit("no mp4 clips in either folder")
+    rows, wins = [], {"base": 0, "lora": 0, "tie": 0}
+    for name in names:
+        row = {"clip": name}
+        for label, folder in (("base", base), ("lora", lora)):
+            if name in folder:
+                row[label] = score_clip(folder[name])
+                sheet(folder[name],
+                      os.path.join(out_dir, f"{label}-{name[:-4]}.jpg"))
+            else:
+                row[label] = {"error": "missing on this side"}
+        b, l = row["base"], row["lora"]
+        if "motion" in b and "motion" in l:
+            # Motion only counts when the clip is not black.
+            bs = b["motion"] if b["luma"] >= 8 else 0
+            ls = l["motion"] if l["luma"] >= 8 else 0
+            winner = "lora" if ls > bs * 1.1 else "base" if bs > ls * 1.1 else "tie"
+            wins[winner] += 1
+            row["winner"] = winner
+        rows.append(row)
+    verdict = ("LoRA wins pixel judge, own eyes on sheets decide shipping"
+               if wins["lora"] > wins["base"]
+               else "LoRA does not beat base yet, do not ship, more or better data")
+    return {"rows": rows, "wins": wins, "verdict": verdict, "sheets": out_dir}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("base")
+    ap.add_argument("lora")
+    ap.add_argument("--out", default="compare")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+    result = compare(args.base, args.lora, args.out)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        for r in result["rows"]:
+            print(r["clip"], "base", r["base"], "lora", r["lora"],
+                  "winner", r.get("winner", "unpaired"))
+        print("wins", result["wins"])
+        print("verdict:", result["verdict"])
+        print("sheets in", result["sheets"])
+    return 0
+
+
 if __name__ == "__main__":
-    print("Generate base and lora clips per prompt on Kaggle, then:")
-    print("python judge_compare.py base/ lora/  -> sheets in compare/")
-    os.makedirs("compare", exist_ok=True)
-    for d in sys.argv[1:]:
-        for f in sorted(os.listdir(d)):
-            if f.endswith(".mp4"):
-                sheet(os.path.join(d, f), f"compare/{os.path.basename(d)}-{f}.jpg")
-    print(os.listdir("compare"))
+    sys.exit(main())

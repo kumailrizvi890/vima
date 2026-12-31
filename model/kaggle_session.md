@@ -1,9 +1,21 @@
-# Vima-1 first Kaggle session (one click-ish)
-1. kaggle.com -> New Notebook -> Settings: Accelerator GPU T4 x2, Internet ON.
-2. Upload this repo folder (or git clone https://github.com/kumailrizvi890/vima).
-3. Run cells in model/vima1_kaggle.ipynb top to bottom.
-Session goals, in order:
-A. Prove inference: base Wan2.2 TI2V-5B generates one 3s clip on free T4.
-B. Generate teacher clips for the 24 dataset prompts (judge-filtered).
-C. LoRA smoke test: 100 steps on 10 pairs, save checkpoint to output.
-Report back: clip, judge score, step time, VRAM. No claims before that.
+# Vima-1 Kaggle session (quota tight, smoke first)
+With about 1h of Kaggle quota left, order matters. Preflight and the
+100 step LoRA smoke come before any exploratory generation.
+
+1. kaggle.com, New Notebook, Settings: Accelerator GPU T4 x2,
+   Internet ON. Upload this repo or git clone it, open
+   model/vima1_kaggle.ipynb.
+2. Run cells top to bottom. Cell order is deliberate:
+   A. Preflight on CPU: build manifest, validate, trainer dry run.
+      Any failure here costs zero GPU minutes, fix and rerun.
+   B. Install pinned deps, print versions and GPU.
+   C. LoRA smoke: 100 steps on the 15 silver pairs. Report loss EMA,
+      seconds per step, peak VRAM, saved adapter files.
+   D. Only if quota remains: base vs LoRA clips for judge_compare,
+      same prompts and seeds, 3s each.
+3. Download /kaggle/working/vima1-lora including train_state.json.
+4. Stop the session. Idle GPU still burns quota.
+
+Teacher clip generation for the 24 prompts is a later session with a
+full quota week, judge-filtered before any row is promoted. No claims
+about Vima-1 quality before judge_compare and own eyes.

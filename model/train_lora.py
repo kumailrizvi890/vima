@@ -1,15 +1,17 @@
-"""LoRA fine-tune Wan2.2 TI2V-5B on Kaggle free T4. First run = test, small.
-Dataset format: model/data/pairs.jsonl {"prompt": ..., "video": "clips/x.mp4"}
+"""Deprecated shim. The real trainer is model/train_vima1_lora.py.
+
+This file used to describe LoRA training Wan2.2-TI2V-5B in bf16, which
+contradicts the model card: 5B LoRA on a 16GB T4 is unproven and likely
+OOMs, and T4 has no bf16 tensor cores worth using. v0 trains
+Wan2.1-T2V-1.3B in fp16. Kept so old links and notes land somewhere true.
 """
-import json, os
-CONFIG = {
-    "base": "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
-    "lora_rank": 16, "lora_alpha": 32, "lr": 1e-4,
-    "frames": 49, "resolution": 480, "batch": 1, "grad_accum": 4,
-    "epochs": 3, "mixed_precision": "bf16", "gradient_checkpointing": True,
-}
+import os
+import subprocess
+import sys
+
 if __name__ == "__main__":
-    pairs = [json.loads(l) for l in open("model/data/pairs.jsonl")] if os.path.exists("model/data/pairs.jsonl") else []
-    print(f"{len(pairs)} training pairs, config: {CONFIG}")
-    print("Run on Kaggle T4: pip install diffusers transformers accelerate peft")
-    print("TODO first session: verify diffusers Wan training loop on 10 pairs, 100 steps.")
+    here = os.path.dirname(os.path.abspath(__file__))
+    print("train_lora.py is deprecated, running train_vima1_lora.py --dry-run")
+    print("Real smoke on Kaggle: python3 model/train_vima1_lora.py --steps 100")
+    sys.exit(subprocess.call(
+        [sys.executable, os.path.join(here, "train_vima1_lora.py"), "--dry-run"]))
