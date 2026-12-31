@@ -157,6 +157,69 @@ def stills_ratio(grays):
     return round(ratios[len(ratios) // 2], 3)
 
 
+def tile_ratio(grays, w=64, h=64):
+    """Median per-tile best-shift residual/base over clip thirds.
+
+    A layered parallax still is locally just shifted copies of one
+    image, so 16px tiles align under a plain shift even when no
+    global warp explains the whole frame. Measured Dec 31: parallax
+    + hard handheld shake (motion 10.8, past the handheld floor)
+    tile_ratio 0.44, other parallax/shake stills 0.37-0.53, real
+    winners 0.62-0.69, rejected real takes 0.51-0.72. Only paired
+    with near-constant mean luma (flicker < 6; stills <= 2.3, real
+    takes >= 11.9) in clip_score, so a smooth real take is safe."""
+    n = len(grays)
+    if n < 6:
+        return None
+    ratios = []
+    for i, j in ((0, n // 3), (n // 3, 2 * n // 3), (2 * n // 3, n - 1)):
+        a, b = grays[i], grays[j]
+        for ty in range(0, h, 16):
+            for tx in range(0, w, 16):
+                pts = [(x, y) for y in range(ty, ty + 16, 2)
+                       for x in range(tx, tx + 16, 2)]
+                base = sum(abs(a[y * w + x] - b[y * w + x])
+                           for x, y in pts) / len(pts)
+                if base < 2:
+                    continue
+
+                def err(dx, dy):
+                    tot, cnt = 0.0, 0
+                    for x, y in pts:
+                        sx, sy = x + dx, y + dy
+                        if 0 <= sx < w and 0 <= sy < h:
+                            tot += abs(a[y * w + x] - b[sy * w + sx])
+                            cnt += 1
+                    return tot / cnt if cnt >= len(pts) * 0.6 else 1e9
+
+                best, bs = err(0, 0), (0, 0)
+                for dy in range(-8, 9, 2):
+                    for dx in range(-8, 9, 2):
+                        e = err(dx, dy)
+                        if e < best:
+                            best, bs = e, (dx, dy)
+                for dy in (bs[1] - 1, bs[1], bs[1] + 1):
+                    for dx in (bs[0] - 1, bs[0], bs[0] + 1):
+                        e = err(dx, dy)
+                        if e < best:
+                            best = e
+                ratios.append(best / base)
+    if len(ratios) < 8:
+        return None
+    ratios.sort()
+    return round(ratios[len(ratios) // 2], 3)
+
+
+def layered_still_problem(stats):
+    """Parallax/shake still past the motion floor: tiles align
+    locally and mean luma never moves. Either signal alone occurs
+    in real takes; together they measured only on stills."""
+    tr = stats.get("tile_ratio")
+    if tr is not None and tr < 0.55 and stats.get("flicker", 99.0) < 6.0:
+        return "layered still"
+    return None
+
+
 def frame_stats(frames):
     """frames: list of PIL images. Pure enough to unit test on synthetics."""
     if len(frames) < 2:
@@ -211,7 +274,8 @@ def frame_stats(frames):
             "contrast_std": round(contrast, 2),
             "blue_excess": round(blue_sum / px, 2) if px else 0.0,
             "warm_excess": round(warm_sum / px, 2) if px else 0.0,
-            "stills_ratio": stills_ratio(grays)}
+            "stills_ratio": stills_ratio(grays),
+            "tile_ratio": tile_ratio(grays)}
 
 
 # Cast ceilings are prompt-relative: a sunset or neon prompt earns a
@@ -292,6 +356,10 @@ def clip_score(stats, prompt=""):
         score = min(score, 25.0)
     if motion_floor_problem(stats, prompt):
         score = min(score, 25.0)
+    if layered_still_problem(stats):
+        # Parallax + hard shake scored 82.19, above the Porsche bar
+        # 81.3, at motion 10.8: past the floor, still one image.
+        score = min(score, 25.0)
     return round(score, 2)
 
 
@@ -326,6 +394,8 @@ def score_clip(mp4, samples=9, prompt=""):
                         else "animated still, reroll"
                         if stats.get("stills_ratio") is not None
                         and stats["stills_ratio"] < 0.45
+                        else "layered still, reroll"
+                        if layered_still_problem(stats)
                         else "too still for handheld, reroll"
                         if motion_floor_problem(stats, prompt)
                         else "near static, reroll" if stats["motion"] < 1.5

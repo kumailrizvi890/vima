@@ -260,9 +260,9 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertEqual(jc.cast_problem(blue, night), "blue cast")
         # Synthetic motion is 0.5, under the handheld floor; set a
         # real handheld motion so these asserts isolate the cast cap.
-        neutral = dict(neutral, motion=15.0)
-        warm = dict(warm, motion=15.0)
-        blue = dict(blue, motion=15.0)
+        neutral = dict(neutral, motion=15.0, tile_ratio=0.65, flicker=20.0)
+        warm = dict(warm, motion=15.0, tile_ratio=0.65, flicker=20.0)
+        blue = dict(blue, motion=15.0, tile_ratio=0.65, flicker=20.0)
         self.assertLessEqual(jc.clip_score(warm, night), 25.0)
         self.assertLessEqual(jc.clip_score(blue, night), 25.0)
         self.assertGreater(jc.clip_score(neutral, night),
@@ -362,7 +362,7 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertIsNotNone(stats["stills_ratio"])
         self.assertLess(stats["stills_ratio"], 0.45)
         self.assertLessEqual(jc.clip_score(stats), 25.0)
-        real = dict(stats, stills_ratio=0.8)
+        real = dict(stats, stills_ratio=0.8, tile_ratio=0.65, flicker=20.0)
         self.assertGreater(jc.clip_score(real), 25.0)
 
     def test_perspective_warp_still_cannot_evade_stills_gate(self):
@@ -417,6 +417,27 @@ class TestJudgeAndPan(unittest.TestCase):
         bar = dict(fake, motion=29.9, stills_ratio=0.548)
         self.assertGreater(jc.clip_score(bar, handheld),
                            jc.clip_score(fake, handheld) + 40)
+
+    def test_shaken_parallax_still_cannot_beat_porsche_bar(self):
+        # Dec 31: parallax + hard handheld shake pushed motion to
+        # 10.8, past the 7.5 floor, and scored 82.19 above the
+        # Porsche bar 81.3. Tiles align locally (tile_ratio 0.44,
+        # stills 0.37-0.53, winners 0.62+) and mean luma never
+        # moves (flicker 2.3, real takes >= 11.9); both together cap.
+        import judge_compare as jc
+        fake = {"motion": 10.795, "luma": 169.88, "frozen_share": 0.0,
+                "sharpness": 6.636, "flicker": 2.3, "late_luma": 169.73,
+                "collapse_ratio": 0.991, "contrast_std": 31.64,
+                "blue_excess": 0.27, "warm_excess": 6.69,
+                "stills_ratio": 0.523, "tile_ratio": 0.441}
+        handheld = "sports car in snow handheld walkaround reflections"
+        self.assertLessEqual(jc.clip_score(fake, handheld), 25.0)
+        # Either signal alone is a real take: smooth v17 tile 0.508
+        # flicker 11.9, and a steady-exposure winner tile 0.622.
+        self.assertGreater(jc.clip_score(dict(fake, flicker=11.9),
+                                         handheld), 25.0)
+        self.assertGreater(jc.clip_score(dict(fake, tile_ratio=0.622),
+                                         handheld), 25.0)
 
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
