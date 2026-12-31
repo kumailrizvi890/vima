@@ -916,6 +916,8 @@ body{padding-bottom:0}
 .vedfilm button.sel{border-color:#ffd166}.vedfilm button.dropped img{filter:grayscale(1) sepia(1) hue-rotate(-45deg) saturate(3)}
 .vedwave{display:flex;gap:3px;align-items:stretch;margin-top:5px}.vedwave>div{flex:1;display:flex;align-items:center;gap:1.5px;height:34px;background:#04140d;border-radius:4px;padding:3px 6px}
 .vedwave i{flex:1;background:#22c55e;border-radius:2px;min-height:2px}
+.vedwave.effects>div{background:#171006}.vedwave.effects i{background:#f59e0b}
+.vedwave.score>div{background:#120a24}.vedwave.score i{background:#8b7bff}
 .vedmotionlane{position:relative;flex:1;display:flex;gap:2px;align-items:stretch;background:#0a0916;border:1px solid #1d1838;border-radius:4px;padding:3px;min-height:22px;overflow:hidden}
 .vedmotionlane i{border-radius:3px;background:#17142c;transition:background .5s}
 .vedmotion.titles .vedmotionlane i.on{background:repeating-linear-gradient(90deg,#c4b5fd 0 6px,#8b7bff 6px 12px)}

@@ -929,6 +929,79 @@ export const FILMMAKER_RULES = [
   "Talking head proof: editor timeline visible behind speaker, mic in hand, face fills frame, no studio polish needed.",
 ];
 
+// UGC marketing (reel DhjxsbVzieS @launchwithlee, Dec 30): two-speaker
+// contrast hook, objection kill, proof card per claim, keyword CTA.
+// 20k views, 206 comments on a 1.8k account: the funnel is the format.
+// Honesty gate: income claims in the reel are unverified promotion.
+// Vima proof is a real clip plus judge score, never staged payouts.
+export const UGC_MARKETING = [
+  { id: "contrast-hook", label: "Contrast hook", job: "relatable pain plus number on screen, first 3 seconds", rule: "persistent top hook text, money or result figure in accent color, karaoke captions low center" },
+  { id: "objection-kill", label: "Objection kill", job: "name the scams viewer expects, disown before pitch", rule: "not X, not Y, not a course; meme insert cards over blurred talking head" },
+  { id: "proof-card", label: "Proof card per claim", job: "receipt pops top-left while faces stay on screen", rule: "one card per claim: result, app, list, prompt; real screenshots only, never staged balances" },
+  { id: "two-step", label: "Two steps max", job: "free tool one, free AI prompt two, submit", rule: "show the exact prompt card, variation count and length cap named" },
+  { id: "keyword-cta", label: "Keyword CTA", job: "comment keyword gates the workflow asset", rule: "save ask mid-video, keyword text held last 5 seconds, caption repeats keyword plus disclosure" },
+  { id: "daily-journey", label: "Daily journey series", job: "account is a progress bar toward a named goal", rule: "bio states goal, every reel is an episode, prop continuity for feed recognition" },
+];
+export const UGC_RULES = [
+  "Two speakers beat monologue: one asks the viewer question, other answers, feels unscripted.",
+  "Specific numbers everywhere: result, price range, length range, count; vague claims do not convert.",
+  "Low input promise named early: phone plus one hour, free entry removes the last objection.",
+  "Never promise earnings or fake proof: Vima shows real generated clip, judge score, quota limits named.",
+  "Partner or paid relationship disclosed in caption hashtag, product named on screen.",
+];
+
+// SFX separation (reel DhgTgIUzbfM @buck.the.aikami, Dec 31): AI video
+// bakes music into the shot. Never reroll a perfect shot for bad audio.
+// Strip baked music by stem separation, audit scene sounds on a
+// spectrogram, rebuild lost effects crisp, add chosen music as its own
+// track. Film principle: dialogue, effects, score always separate.
+// Free only: Demucs (open source) or ffmpeg spectrogram audit, Openverse
+// and Real Sound effects, earshot listen-back. No paid Epidemic or
+// Higgsfield audio subscription, never billed to Kumail.
+export const SFX_TRACKS = [
+  { id: "dialogue", label: "DIA", job: "voice and dialogue only, never under baked music", free: "Demucs vocal stem, faster-whisper timing" },
+  { id: "effects", label: "SFX", job: "scene sounds rebuilt crisp, placed on the action frame", free: "Openverse + Real Sound, frame accurate cues" },
+  { id: "score", label: "MUS", job: "chosen real or trending music, separate track, ducked under dialogue", free: "IG library at posting or Openverse, never AI baked" },
+];
+export const SFX_RULES = [
+  "Perfect shot, bad baked music: separate stems, never reroll the shot.",
+  "Spectrogram audit before mix: every scene sound must belong to a visible action, orphans get cut or rebuilt.",
+  "Lost effects rebuilt crisp from library sounds, placed frame accurate on the action, /sfx cue per hit.",
+  "Dialogue, effects, score stay three tracks to export. One baked track fails the judge.",
+  "Chosen music only: real, trending, or licensed free. AI baked music never ships as the score.",
+  "Listen back clean before post: no edit clicks, glitches, or stem bleed, earshot verify.",
+];
+
+// Frame accurate cue: action frame in, placement seconds out.
+export function sfxCueAtFrame(frame, fps) {
+  if (!Number.isFinite(frame) || !Number.isFinite(fps) || fps <= 0) return null;
+  return Math.round((frame / fps) * 1000) / 1000;
+}
+
+// SFX audit gate for the quality loop. Input describes the mix as built:
+// bakedMusic (AI music fused into the clip track), tracks present,
+// cues placed vs their action frames, click/glitch count, listenBack.
+// Fails closed: unknown or missing separation never passes.
+export function sfxAudit(mix = {}) {
+  const fails = [], fixes = [];
+  const tracks = mix.tracks || {};
+  if (mix.bakedMusic) { fails.push("baked AI music"); fixes.push("stem separate with Demucs, keep shot, rebuild score track"); }
+  for (const t of SFX_TRACKS) {
+    if (!tracks[t.id]) { fails.push(`missing ${t.id} track`); fixes.push(`build separate ${t.id} track: ${t.free}`); }
+  }
+  for (const cue of mix.cues || []) {
+    const want = sfxCueAtFrame(cue.frame, cue.fps);
+    if (want === null || !Number.isFinite(cue.placedSec) || Math.abs(cue.placedSec - want) > 0.5 / cue.fps) {
+      fails.push(`cue off frame: ${cue.label || "sfx"}`);
+      fixes.push(`place ${cue.label || "sfx"} at frame ${cue.frame} (${want}s)`);
+    }
+  }
+  if ((mix.clicks || 0) > 0) { fails.push("edit clicks or glitches"); fixes.push("fade every join 5ms, re-render, listen back"); }
+  if (!mix.listenBack) { fails.push("no listen back verify"); fixes.push("earshot listen back full clip before post"); }
+  return { pass: fails.length === 0, fails: [...new Set(fails)], fixes: [...new Set(fixes)],
+    verdict: fails.length ? `fix audio, keep shot: ${[...new Set(fails)].join(", ")}` : "dialogue/effects/score separate, cues on frame, clean" };
+}
+
 export const GENERATION_PLAN = {
   driver: "v17 next: v16 crop kept (redY 0.629 fixed), shrink building mass in depth, windowsill slab foreground at diecast scale, rim light on car, kill frames 5-16 dark hole; leg2 only after leg1 own-eyes pass",
   identity: "same exact matte black sedan, segmented tails, black wheels, blank trunk, no second car",

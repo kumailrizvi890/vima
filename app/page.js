@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
@@ -2420,7 +2420,9 @@ Return ONLY valid JSON, no markdown, no em dashes:
             </div>
           );
         })}
-        <div className="vedwave"><b>VOICE</b><div>{Array.from({length:110}).map((_, i) => <i key={i} style={{height:`${16 + ((i * 37) % 80)}%`}} />)}</div></div>
+        {SFX_TRACKS.map((t, ti) => (
+          <div key={t.id} className={`vedwave ${t.id}`} title={`${t.job} · ${t.free}`}><b>{t.label}</b><div>{Array.from({length:110}).map((_, i) => <i key={i} style={{height:`${t.id === "effects" ? (i % 27 === 13 ? 92 : 10 + ((i * 13) % 18)) : 16 + ((i * (37 + ti * 17)) % 80)}%`}} />)}</div></div>
+        ))}
         <div className="vedplayhead" style={{left:`calc(52px + (100% - 64px) * ${crewPct / 100})`}} />
       </div>
 

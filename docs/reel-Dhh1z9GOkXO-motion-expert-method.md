@@ -1,0 +1,2 @@
+# Dhh1z9GOkXO qasim.motion
+20.8s 720x1280. Filmed laptop dark room, AE dense timeline top, keyboard bottom, pill obsessed with motion design. Preview: feedback everywhere icons -> Connected -> pain cards slow startup -> GitLab UI prompt merge reports assign Duo -> Working -> code sync.ts -> Approve green click -> 9.8s to 0.8s -> One fix Shipped. Handmade in AI era positioning, DM CTA caption. Lesson: dense timeline proof + problem-agent-approve-metric story + premium type + beat music. Applied skill motion-expert.
