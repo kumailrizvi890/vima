@@ -266,6 +266,15 @@ class TestJudgeAndPan(unittest.TestCase):
         with self.assertRaises(SystemExit):
             tr.finite_or_abort(float("inf"), 3)
 
+    def test_zero_grad_norm_aborts(self):
+        # Frozen base + checkpointing can starve LoRA of grads; the
+        # smoke must abort on step 0, not save random init weights.
+        import train_vima1_lora as tr
+        self.assertEqual(tr.grad_norm_or_abort(0.42, 0), 0.42)
+        for bad in (0.0, float("nan"), float("inf")):
+            with self.assertRaises(SystemExit):
+                tr.grad_norm_or_abort(bad, 0)
+
     def test_pan_frames_move_and_size(self):
         from PIL import Image
         import train_vima1_lora as tr

@@ -143,6 +143,21 @@ def finite_or_abort(value, step):
     return value
 
 
+def grad_norm_or_abort(norm, step):
+    """Frozen base plus gradient checkpointing can silently deliver zero
+    grads to the LoRA params (reentrant checkpointing with no grad
+    requiring input). Then every step is a no-op and the smoke saves
+    random init weights that look trained. clip_grad_norm_ already
+    computes the total norm, so a zero or non-finite norm aborts loud
+    on step 0 instead of burning the whole quota."""
+    value = float(norm)
+    if not math.isfinite(value) or value == 0.0:
+        raise SystemExit(f"LoRA grad norm {value} at step {step}: adapter "
+                         "is not receiving gradients, aborting before "
+                         "quota burns on untrained weights")
+    return value
+
+
 def load_video_frames(path, frames=TRAIN_FRAMES, w=TRAIN_W, h=TRAIN_H):
     """Sample frames without holding the whole clip in RAM."""
     import imageio.v3 as iio
@@ -195,7 +210,16 @@ def main():
     transformer.add_adapter(LoraConfig(
         r=args.rank, lora_alpha=args.rank * 2, init_lora_weights="gaussian",
         target_modules=["to_q", "to_k", "to_v", "to_out.0"]))
-    transformer.enable_gradient_checkpointing()
+    # Non-reentrant checkpointing plus grad-requiring inputs: with the
+    # base frozen, reentrant checkpointing can cut grad flow to the
+    # LoRA params entirely (grad_norm_or_abort is the loud backstop).
+    try:
+        transformer.enable_gradient_checkpointing(
+            gradient_checkpointing_kwargs={"use_reentrant": False})
+    except TypeError:
+        transformer.enable_gradient_checkpointing()
+    if hasattr(transformer, "enable_input_require_grads"):
+        transformer.enable_input_require_grads()
     if hasattr(transformer, "config"):
         transformer.config.use_cache = False
 
@@ -292,7 +316,8 @@ def main():
         loss = F.mse_loss(pred.float(), target)
         finite_or_abort(loss.item(), step)
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(params, 1.0)
+        grad_norm_or_abort(
+            torch.nn.utils.clip_grad_norm_(params, 1.0).item(), step)
         opt.step()
         opt.zero_grad(set_to_none=True)
         item = loss.item()
