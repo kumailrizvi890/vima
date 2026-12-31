@@ -220,6 +220,46 @@ def _normalized(grays):
     return out
 
 
+def _box_blur(vals, w=64, h=64, r=4):
+    """Box blur via integral image, edge replicated."""
+    pw, ph = w + 2 * r, h + 2 * r
+    sat = [0.0] * ((pw + 1) * (ph + 1))
+    for y in range(ph):
+        sy = min(max(y - r, 0), h - 1)
+        row = 0.0
+        for x in range(pw):
+            sx = min(max(x - r, 0), w - 1)
+            row += vals[sy * w + sx]
+            sat[(y + 1) * (pw + 1) + x + 1] = sat[y * (pw + 1) + x + 1] + row
+    area = float((2 * r + 1) ** 2)
+    out = []
+    for y in range(h):
+        for x in range(w):
+            x0, y0, x1, y1 = x, y, x + 2 * r + 1, y + 2 * r + 1
+            out.append((sat[y1 * (pw + 1) + x1] - sat[y0 * (pw + 1) + x1]
+                        - sat[y1 * (pw + 1) + x0] + sat[y0 * (pw + 1) + x0])
+                       / area)
+    return out
+
+
+def _local_normalized(grays):
+    """Per-pixel local contrast normalization, radius 4, eps 8.
+
+    Spatially varying gain (vignette breathing, gradient sweep,
+    opposite-gain halves) is locally just a smooth multiplier, so
+    (x - local mean) / (local std + 8) removes it while real
+    subject motion survives. Scaled x200 so tile_ratio's base
+    threshold matches the Dec 31 calibration."""
+    out = []
+    for g in grays:
+        vals = [float(x) for x in g]
+        mean = _box_blur(vals)
+        sq = _box_blur([x * x for x in vals])
+        out.append([128.0 + 200.0 * (x - m) / (max(s - m * m, 0.0) ** 0.5 + 8.0)
+                    for x, m, s in zip(vals, mean, sq)])
+    return out
+
+
 def layered_still_problem(stats):
     """Parallax/shake still past the motion floor.
 
@@ -236,6 +276,15 @@ def layered_still_problem(stats):
     normalized structure alone, or weaker structure plus a frozen
     histogram shape. Legacy stats without the new fields keep the
     old tile+flicker rule."""
+    # Spatial gain evaded z-scored frames Dec 31: vignette/gradient/
+    # halves fakes measured tile_ratio_norm 0.60-0.76 and scored
+    # 77.0-87.0, above the Porsche bar 81.3. Locally normalized
+    # tile_ratio_local separates them: fakes 0.36-0.61, winners
+    # 0.70-0.76, rejected real takes 0.71-0.72, so 0.655 caps the
+    # fakes with margin on both sides.
+    tl = stats.get("tile_ratio_local")
+    if tl is not None and tl < 0.655:
+        return "layered still"
     tn = stats.get("tile_ratio_norm")
     if tn is not None:
         cv = stats.get("cv_range")
@@ -306,6 +355,7 @@ def frame_stats(frames):
             "stills_ratio": stills_ratio(grays),
             "tile_ratio": tile_ratio(grays),
             "tile_ratio_norm": tile_ratio(_normalized(grays)),
+            "tile_ratio_local": tile_ratio(_local_normalized(grays)),
             # Histogram-shape range: std/mean per frame. Global gain
             # drift preserves it (fakes 0.026-0.040), real scene
             # change moves it (real takes >= 0.197). See

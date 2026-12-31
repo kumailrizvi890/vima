@@ -220,6 +220,15 @@ class TestJudgeAndPan(unittest.TestCase):
                 d.rectangle([0, 50, 63, 63], fill=(10, 10, 14))
                 d.rectangle([8 + i * 3, 30, 40 + i * 3, 48],
                             fill=(min(255, lv + 120), 30, 30))
+                # Per-frame speckle: flat shapes alone are a layered
+                # still (tile_ratio_local 0.033) and cap the clean
+                # clip too; texture keeps this test about collapse.
+                import random
+                rng = random.Random(100 + i)
+                for _ in range(60):
+                    x, y = rng.randrange(62), rng.randrange(62)
+                    v = rng.randrange(255)
+                    d.rectangle([x, y, x + 1, y + 1], fill=(v, v, v))
                 out.append(im)
             return out
         collapsed = jc.frame_stats(clip([90, 85, 60, 30, 12, 8]))
@@ -468,6 +477,30 @@ class TestJudgeAndPan(unittest.TestCase):
         # even with a frozen histogram shape.
         winner = dict(fake, tile_ratio_norm=0.617, cv_range=0.03)
         self.assertGreater(jc.clip_score(winner, handheld), 25.0)
+
+    def test_spatial_gain_still_cannot_evade_layered_gate(self):
+        # Dec 31: spatially varying gain on the shaken parallax
+        # still evaded z-scored frames. Gradient sweep scored 86.1
+        # and opposite-gain halves 87.0, above the Porsche bar 81.3,
+        # at tile_ratio_norm 0.644/0.760. Locally normalized
+        # tile_ratio_local measures fakes 0.36-0.61 vs winners
+        # 0.70-0.76 and rejected real 0.71-0.72.
+        import judge_compare as jc
+        fake = {"motion": 16.838, "luma": 168.02, "frozen_share": 0.0,
+                "sharpness": 7.151, "flicker": 5.18, "late_luma": 167.51,
+                "collapse_ratio": 0.98, "contrast_std": 50.97,
+                "blue_excess": 0.21, "warm_excess": 6.69,
+                "stills_ratio": 0.874, "tile_ratio": 0.754,
+                "tile_ratio_norm": 0.76, "cv_range": 0.198,
+                "tile_ratio_local": 0.533}
+        handheld = "sports car in snow handheld walkaround reflections"
+        self.assertLessEqual(jc.clip_score(fake, handheld), 25.0)
+        # Weakest winner local structure (Porsche edit2 0.703) and
+        # smooth real v17 (0.719) stay uncapped.
+        self.assertGreater(jc.clip_score(
+            dict(fake, tile_ratio_local=0.703), handheld), 25.0)
+        self.assertGreater(jc.clip_score(
+            dict(fake, tile_ratio_local=0.719), handheld), 25.0)
 
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
