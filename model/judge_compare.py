@@ -31,9 +31,41 @@ PROMPTS = [
 ]
 
 
+def probe_duration(mp4):
+    """Clip length in seconds via ffprobe, None if unreadable."""
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "csv=p=0", mp4], check=False, capture_output=True, text=True)
+    try:
+        d = float(r.stdout.strip())
+        return d if d > 0 else None
+    except (ValueError, AttributeError):
+        return None
+
+
+def sample_fps(duration, max_frames=90):
+    """Sampling rate that covers the WHOLE clip. Motion thresholds were
+    calibrated at fps=3 (Porsche bar 25.3), so keep 3fps up to 30s and
+    only spread thinner past that. The old fixed 18-frame cap sampled
+    just the first 6s: a 12s clip dying at 6s scored 96 with collapse
+    ratio 0.996 because the judge never saw the dead half."""
+    if not duration or duration <= max_frames / 3.0:
+        return 3.0
+    return max_frames / duration
+
+
 def sheet(mp4, out):
-    subprocess.run(["ffmpeg", "-y", "-i", mp4, "-vf",
-                    "select='eq(n\\,0)+eq(n\\,16)+eq(n\\,32)+eq(n\\,48)',tile=4x1",
+    # Four frames spread over the whole clip. The old select picked
+    # frames 0/16/32/48, which at 12-16fps is only the first 3-4s, so
+    # the own-eyes sheet hid late collapse/morph too, and short clips
+    # under 49 frames produced no full tile at all.
+    duration = probe_duration(mp4)
+    if duration:
+        vf = f"fps={3.9 / duration:.6f},scale=256:-1,tile=4x1"
+    else:
+        vf = ("select='eq(n\\,0)+eq(n\\,16)+eq(n\\,32)+eq(n\\,48)',"
+              "scale=256:-1,tile=4x1")
+    subprocess.run(["ffmpeg", "-y", "-i", mp4, "-vf", vf,
                     "-frames:v", "1", out], check=False, capture_output=True)
 
 
@@ -148,21 +180,24 @@ def clip_score(stats, prompt=""):
 
 
 def score_clip(mp4, samples=9, prompt=""):
-    """Extract evenly spaced frames with ffmpeg, score with PIL."""
+    """Sample the whole clip with ffmpeg, score with PIL."""
     from PIL import Image
+    duration = probe_duration(mp4)
+    max_frames = max(18, samples * 10)
+    fps = sample_fps(duration, max_frames)
     with tempfile.TemporaryDirectory() as tmp:
-        # fps filter resamples to about `samples` frames for a 3s clip,
-        # thumbnail filter then keeps the most representative of each.
         pattern = os.path.join(tmp, "f%03d.jpg")
         r = subprocess.run(
-            ["ffmpeg", "-y", "-i", mp4, "-vf", f"fps=3,scale=256:-1",
-             "-frames:v", str(samples * 2), pattern],
+            ["ffmpeg", "-y", "-i", mp4, "-vf", f"fps={fps:.6f},scale=256:-1",
+             "-frames:v", str(max_frames), pattern],
             check=False, capture_output=True, text=True)
         files = sorted(f for f in os.listdir(tmp) if f.endswith(".jpg"))
         if not files:
             return {"error": f"ffmpeg extracted no frames: {r.stderr[-200:]}"}
         frames = [Image.open(os.path.join(tmp, f)).copy() for f in files]
     stats = frame_stats(frames)
+    stats["duration_s"] = round(duration, 2) if duration else None
+    stats["sampled_fps"] = round(fps, 3)
     stats["score"] = clip_score(stats, prompt)
     stats["verdict"] = ("black clip, reject" if stats["luma"] < 8
                         else "washed out, reject" if stats["luma"] > 245

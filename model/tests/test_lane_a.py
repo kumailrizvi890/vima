@@ -319,5 +319,37 @@ class TestJudgeAndPan(unittest.TestCase):
         noise = dict(bar, motion=245.0)
         self.assertGreater(jc.clip_score(bar), jc.clip_score(noise) + 20)
 
+    def test_judge_samples_whole_clip_not_first_6s(self):
+        # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
+        # at 6s scored 96.22, collapse 0.996, and its sheet (frames
+        # 0/16/32/48) also hid the dead half. Whole clip or it lies.
+        import shutil
+        import subprocess
+        import judge_compare as jc
+        self.assertEqual(jc.sample_fps(3.0), 3.0)
+        self.assertEqual(jc.sample_fps(30.0), 3.0)
+        self.assertAlmostEqual(jc.sample_fps(60.0), 1.5)
+        self.assertEqual(jc.sample_fps(None), 3.0)
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("ffmpeg/ffprobe not available")
+        with tempfile.TemporaryDirectory() as d:
+            clip = os.path.join(d, "late-collapse.mp4")
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "lavfi", "-i",
+                 "testsrc2=size=256x256:rate=12:duration=12",
+                 "-vf", "hue=s=0,eq=brightness='if(gt(t,6),-0.85,0)'"
+                        ":eval=frame,format=yuv420p",
+                 "-c:v", "libx264", clip],
+                check=True, capture_output=True)
+            stats = jc.score_clip(clip, prompt="wet night street")
+            self.assertGreater(stats["frames"], 18)
+            self.assertAlmostEqual(stats["duration_s"], 12.0, delta=0.5)
+            self.assertLess(stats["collapse_ratio"], 0.55)
+            self.assertLessEqual(stats["score"], 25.0)
+            self.assertEqual(stats["verdict"], "exposure collapse, reroll")
+            sheet = os.path.join(d, "sheet.jpg")
+            jc.sheet(clip, sheet)
+            self.assertTrue(os.path.getsize(sheet) > 0)
+
 if __name__ == "__main__":
     unittest.main()
