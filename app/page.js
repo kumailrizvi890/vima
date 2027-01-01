@@ -2006,7 +2006,15 @@ Return ONLY valid JSON, no markdown:
       setSceneIds(done.map((d) => d.item.id));
       setAgentPack({ plan: { ...agentPlan, shots: legs }, done, at: Date.now() });
       const unverifiedLegs = done.map((d, n) => d.judge?.unverified ? n + 1 : null).filter(Boolean);
-      setNotice(`Content pack ready: ${done.length} legs finished 1080x1920${unverifiedLegs.length ? `, leg ${unverifiedLegs.join(", ")} judge-unverified (not claimed passed)` : ", all judge-passed"}, caption, hashtags, seed comment, audio cue slot and checklist. Stitch in Library or download the pack.`);
+      // Best-of-3 can still be a judge fail; old notice claimed all passed.
+      const failedLegs = done.map((d, n) => d.judge && !d.judge.pass && !d.judge.unverified ? n + 1 : null).filter(Boolean);
+      const missing = legs.length - done.length;
+      const verdict = [
+        failedLegs.length ? `leg ${failedLegs.join(", ")} below judge bar after rerolls (not postable as passed)` : "",
+        unverifiedLegs.length ? `leg ${unverifiedLegs.join(", ")} judge-unverified (not claimed passed)` : "",
+        missing > 0 ? `${missing} leg${missing > 1 ? "s" : ""} missing, pack incomplete` : "",
+      ].filter(Boolean).join("; ");
+      setNotice(`Content pack ${missing > 0 ? "partial" : "ready"}: ${done.length} of ${legs.length} legs finished 1080x1920${verdict ? `, ${verdict}` : ", all judge-passed"}, caption, hashtags, seed comment, audio cue slot and checklist. Stitch in Library or download the pack.`);
     }
   }
   const idx0 = (i) => i;
