@@ -291,6 +291,46 @@ def delta_corr(grays):
     return round(corrs[len(corrs) // 2], 3)
 
 
+def delta_corr_aligned(grays, w=64, h=64):
+    """delta_corr after removing global camera shift per frame pair.
+
+    A morph/crossfade between stills changes every pixel in one fixed
+    direction (toward the next still), so consecutive deltas correlate
+    near +1: measured Dec 31 unshaken flow/crossfade morphs 0.93-0.999.
+    Handheld shake hides that (flow2+shake delta_corr -0.046, scored
+    81.07 under a slow-dolly prompt, just under the Porsche bar 81.3),
+    but shake is one global shift per frame, so aligning each frame to
+    the first by cumulative best integer shift restores the morph
+    signature: shaken morphs 0.591-0.906. Real clips stay low because
+    subject motion and parallax do not push one way: winners
+    -0.195..0.04, 28 cars clips max 0.349 (c63-carbon, whose raw
+    delta_corr 0.561 would false-cap on the unaligned stat), v17
+    0.312 raw -> 0.055 aligned. None under 4 frames."""
+    if len(grays) < 4:
+        return None
+    aligned = [grays[0]]
+    cx = cy = 0
+    for a, b in zip(grays, grays[1:]):
+        best = None
+        for dy in range(-6, 7):
+            for dx in range(-6, 7):
+                tot = cnt = 0
+                for y in range(8, h - 8, 2):
+                    row_a, row_b = y * w, (y + dy) * w
+                    for x in range(8, w - 8, 2):
+                        tot += abs(a[row_a + x] - b[row_b + x + dx])
+                        cnt += 1
+                err = tot / cnt
+                if best is None or err < best[0]:
+                    best = (err, dx, dy)
+        cx += best[1]
+        cy += best[2]
+        aligned.append([b[min(h - 1, max(0, y + cy)) * w
+                          + min(w - 1, max(0, x + cx))]
+                        for y in range(h) for x in range(w)])
+    return delta_corr(aligned)
+
+
 def edge_align(grays, w=64, h=64):
     """Median corr of sqrt|delta| with sqrt gradient magnitude.
 
@@ -444,6 +484,16 @@ def layered_still_problem(stats, prompt=""):
     if (ec is not None and ec < 0.75 and stats.get("motion", 0.0) > 7.5
             and any(w in p for w in HANDHELD_WORDS)):
         return "layered still"
+    # Slow-prompt morph evaded that handheld-scoped cap Dec 31: the
+    # 2-keyframe flow morph + shake scored 81.07 as "slow dolly"
+    # (motion 11.527, edge_cv 0.649). Its deltas point one way once
+    # camera shake is aligned out (delta_corr_aligned 0.594; shaken
+    # morph family 0.591-0.906) while real clips measure <= 0.349
+    # across winners and 28 cars clips, so 0.47 caps the family at
+    # any prompt without touching a real slow take.
+    dca = stats.get("delta_corr_aligned")
+    if dca is not None and dca > 0.47:
+        return "layered still"
     tn = stats.get("tile_ratio_norm")
     if tn is not None:
         cv = stats.get("cv_range")
@@ -518,6 +568,7 @@ def frame_stats(frames):
             "tile_ratio_denoised": tile_ratio(_local_normalized(
                 [_box_blur([float(x) for x in g], r=1) for g in grays])),
             "delta_corr": delta_corr(grays),
+            "delta_corr_aligned": delta_corr_aligned(grays),
             "edge_align": edge_align(grays),
             "edge_cv": edge_cv(grays),
             # Histogram-shape range: std/mean per frame. Global gain

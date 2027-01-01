@@ -279,13 +279,13 @@ class TestJudgeAndPan(unittest.TestCase):
         # real handheld motion so these asserts isolate the cast cap.
         neutral = dict(neutral, motion=15.0, tile_ratio=0.65, flicker=20.0,
                        tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
-                       edge_cv=0.9)
+                       edge_cv=0.9, delta_corr_aligned=0.0)
         warm = dict(warm, motion=15.0, tile_ratio=0.65, flicker=20.0,
                        tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
-                       edge_cv=0.9)
+                       edge_cv=0.9, delta_corr_aligned=0.0)
         blue = dict(blue, motion=15.0, tile_ratio=0.65, flicker=20.0,
                        tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
-                       edge_cv=0.9)
+                       edge_cv=0.9, delta_corr_aligned=0.0)
         self.assertLessEqual(jc.clip_score(warm, night), 25.0)
         self.assertLessEqual(jc.clip_score(blue, night), 25.0)
         self.assertGreater(jc.clip_score(neutral, night),
@@ -691,6 +691,30 @@ class TestJudgeAndPan(unittest.TestCase):
         # Winner profile (carbon: edge_cv 0.853, motion 26.281) passes.
         self.assertGreater(jc.clip_score(
             dict(fake, edge_cv=0.853, motion=26.281), handheld), 25.0)
+
+    def test_slow_prompt_shaken_morph_cannot_evade_layered_gate(self):
+        # Dec 31: 2-keyframe flow morph + shake scored 81.07 under a
+        # slow-dolly prompt (motion 11.527, edge_cv 0.649), evading
+        # the handheld-scoped edge_cv cap. Aligned delta_corr exposes
+        # the one-direction morph: shaken morphs 0.591-0.906, real
+        # clips <= 0.349 (28 cars clips; c63-carbon raw 0.561 aligned
+        # 0.349, winners <= 0.04). Gate at 0.47, any prompt.
+        import judge_compare as jc
+        fake = {"motion": 11.527, "luma": 117.0, "frozen_share": 0.0,
+                "sharpness": 8.373, "flicker": 28.19, "late_luma": 104.0,
+                "collapse_ratio": 0.603, "contrast_std": 55.87,
+                "blue_excess": 0.16, "warm_excess": 4.18,
+                "stills_ratio": 0.88, "tile_ratio": 0.7,
+                "tile_ratio_norm": 0.686, "cv_range": 0.496,
+                "tile_ratio_local": 0.794,
+                "tile_ratio_denoised": 0.774, "delta_corr": -0.046,
+                "delta_corr_aligned": 0.594,
+                "edge_align": 0.54, "edge_cv": 0.649}
+        self.assertLessEqual(jc.clip_score(fake, "slow dolly in"), 25.0)
+        # Real-clip ceiling profile (c63-carbon aligned 0.349) passes.
+        self.assertGreater(jc.clip_score(
+            dict(fake, delta_corr_aligned=0.349, edge_cv=0.9),
+            "slow dolly in"), 25.0)
 
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
