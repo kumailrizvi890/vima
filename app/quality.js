@@ -1185,6 +1185,47 @@ export function visionFails(vision) {
   return [...new Set(fails)];
 }
 
+// Sanitize a vision model reply before anyone trusts its score
+// (Jan 1 08:55): route caps only fired on extreme dims (identity
+// <=30) while visionFails fails identity under 55, so a morph take
+// (identity 40, score 92) kept combined 93 and beat a clean
+// identity-60 take at 81 in best-take picking among failed attempts,
+// then chained its morphing last frame into leg 2. Missing dims
+// defaulted to 100 in the route caps the same way. Now: every score
+// and dim is clamped 0-100, non-finite or missing reads 0, text
+// reads true unless exactly false, and any dim under its
+// visionFails threshold caps the score at 40-45, so a failing take
+// can never outrank a cleaner one on score alone.
+export function sanitizeVision(out, mode) {
+  const clamp = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 0);
+  if (!out || typeof out !== "object") return out;
+  if (mode === "clip") {
+    const dims = {};
+    for (const k of ["angle", "wheels", "realism", "transition", "identity", "environment", "camera", "textFree"])
+      dims[k] = clamp(out.dims?.[k]);
+    let cap = 100;
+    if (out.text !== false || dims.textFree < 70) cap = Math.min(cap, 40);
+    if (dims.identity < 55) cap = Math.min(cap, 40);
+    if (dims.environment < 45) cap = Math.min(cap, 40);
+    if (dims.camera < 40) cap = Math.min(cap, 45);
+    if (dims.wheels < 55) cap = Math.min(cap, 45);
+    if (dims.angle < 50) cap = Math.min(cap, 45);
+    return { ...out, dims, text: out.text === false ? false : true,
+      score: Math.min(clamp(out.score), cap) };
+  }
+  if (Array.isArray(out.scores)) {
+    const scores = out.scores.map((sc, i) => Math.min(clamp(sc),
+      out.text?.[i] || out.plate?.[i] ? 40 : 100, out.wrongColor?.[i] ? 45 : 100,
+      out.badAngle?.[i] ? 30 : 100, out.badScene?.[i] ? 35 : 100,
+      out.cropped?.[i] ? 45 : 100, out.weakComposition?.[i] ? 55 : 100,
+      out.highAngle?.[i] ? 35 : 100, out.wing?.[i] ? 40 : 100,
+      out.wrongWheels?.[i] ? 45 : 100, out.duplicateCar?.[i] ? 30 : 100,
+      out.tooDark?.[i] ? 40 : 100));
+    return { ...out, scores, best: scores.indexOf(Math.max(...scores)) };
+  }
+  return out;
+}
+
 export function combineJudge(pixel, vision) {
   // Clamp vision score to 0..100 (Dec 29): a hallucinated 150 or NaN
   // used to inflate the combined score the best take picker compares.

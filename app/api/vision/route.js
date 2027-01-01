@@ -1,5 +1,7 @@
 // Vision gate: score start-frame candidates against the reference spec.
 // Gemini server key only, free tier. Returns per-candidate scores.
+import { sanitizeVision } from "../../quality";
+
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
@@ -47,25 +49,12 @@ export async function POST(req) {
         if (plateCheck && typeof out.plate === "boolean")
           return Response.json({ ...out, text: typeof out.text === "boolean" ? out.text : true, model });
         if (Array.isArray(out.scores) || typeof out.score === "number") {
-          if (clip && typeof out.score === "number") { // deterministic caps, lite model cannot pass morph/studio/static/text
-            const d = out.dims || {}; let cap = 100;
-            if (out.text || (d.textFree ?? 100) < 70) cap = Math.min(cap, 40);
-            if ((d.identity ?? 100) <= 30) cap = Math.min(cap, 40);
-            if ((d.environment ?? 100) <= 25) cap = Math.min(cap, 40);
-            if ((d.camera ?? 100) <= 25) cap = Math.min(cap, 45);
-            if ((d.wheels ?? 100) <= 20) cap = Math.min(cap, 35);
-            if ((d.angle ?? 100) <= 30) cap = Math.min(cap, 45);
-            out.score = Math.min(out.score, cap);
-          }
-          if (!clip && Array.isArray(out.scores)) { // deterministic gate caps, lite model over-scored gibberish plate at 75
-            out.scores = out.scores.map((sc, i) => Math.min(sc,
-              out.text?.[i] || out.plate?.[i] ? 40 : 100, out.wrongColor?.[i] ? 45 : 100,
-              out.badAngle?.[i] ? 30 : 100, out.badScene?.[i] ? 35 : 100,
-              out.cropped?.[i] ? 45 : 100, out.weakComposition?.[i] ? 55 : 100,
-              out.highAngle?.[i] ? 35 : 100, out.wing?.[i] ? 40 : 100, out.wrongWheels?.[i] ? 45 : 100, out.duplicateCar?.[i] ? 30 : 100, out.tooDark?.[i] ? 40 : 100));
-            out.best = out.scores.indexOf(Math.max(...out.scores));
-          }
-          return Response.json({ ...out, model });
+          // Deterministic sanitize (Jan 1 08:55): clamp scores/dims,
+          // missing dims read 0, any dim under its visionFails
+          // threshold caps the score, so a morph take cannot outrank
+          // a cleaner take in best-take picking. See quality.js.
+          const clean = sanitizeVision(out, clip ? "clip" : "gate");
+          return Response.json({ ...clean, model });
         }
       }
     } catch {}
