@@ -1157,13 +1157,44 @@ export function rerollFix(judge) {
 export function promptLint(prompt) {
   const p = String(prompt || "").toLowerCase(), fails = [];
   const pulled = /pulled back|margin on (both|every)|whole car inside/.test(p);
-  const filling = /filling the (frame|lower)|fills the frame|frame width/.test(p);
+  const filling = /filling (the )?(frame|lower)|fills the frame|frame width/.test(p);
   if (pulled && filling) fails.push("contradictory framing");
   const dark = (p.match(/\bnight\b|\bdark\b|\bblack\b/g) || []).length;
   if (dark >= 5) fails.push(`dark word stacking ${dark}`);
   if (/model|diecast/.test(p) && !/windowsill|window sill|sill/.test(p))
     fails.push("diecast hook missing windowsill");
   return { pass: fails.length === 0, fails, darkWords: dark };
+}
+
+// Clean a prompt the loop assembled (Jan 1 11:55): promptLint existed
+// since Dec 29 but nothing called it, and the normal paths stack fix
+// text onto a base that already sits at the dark-word budget. Reroll
+// seenFails accumulate, so identity+environment+silhouette fixes took
+// leg 1 from 4 dark words to 8, the v13 drift-dark failure. Gate
+// round 2 did the same (wrongColor+wrongWheels suffix on a 4-dark
+// variant) and cropped+weakComposition ordered margin and filling
+// the lower half in one prompt. Base prompts pass lint untouched;
+// cleaning only removes what stacking added: the filling clause
+// (margin wins, crop is the hard fail), dark words past the first
+// four swapped for evening/dim/ebony, missing sill appended.
+export function cleanPrompt(prompt) {
+  let p = String(prompt || "");
+  if (!promptLint(p).pass) {
+    const lower = p.toLowerCase();
+    if (/pulled back|margin on (both|every)|whole car inside/.test(lower) &&
+        /filling (the )?(frame|lower)|fills the frame|frame width/.test(lower))
+      p = p.split(",").filter((seg) =>
+        !/filling (the )?(frame|lower)|fills the frame|frame width/i.test(seg)).join(",");
+    let kept = 0;
+    p = p.replace(/\b(night|dark|black)\b/gi, (m) => {
+      if (++kept <= 4) return m;
+      const swap = { night: "evening", dark: "dim", black: "ebony" }[m.toLowerCase()];
+      return m[0] === m[0].toUpperCase() ? swap[0].toUpperCase() + swap.slice(1) : swap;
+    });
+    if (/model|diecast/i.test(p) && !/windowsill|window sill|sill/i.test(p))
+      p += ", on a rainy windowsill";
+  }
+  return p;
 }
 
 // Merge pixel judge with vision judge (Gemini frames vs reference spec).

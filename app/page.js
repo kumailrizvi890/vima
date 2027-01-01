@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
@@ -1316,7 +1316,9 @@ User idea: ${text}`;
     for (let c = 0; c < REFERENCE_GATE.candidates; c++) {
       setAgentBusy(`Reference gate: candidate ${c + 1} of ${REFERENCE_GATE.candidates}, rear three-quarter, black wheels, rainy windowsill...`);
       const variants = shot.format === "model-to-real" && shot.subject ? imageVariants(shot.subject) : null;
-      const candPrompt = (variants ? variants[(c + variantOffset) % variants.length] : shot.image_prompt) + promptSuffix;
+      // cleanPrompt: round-2 fix suffix stacking onto a 4-dark-word
+      // variant ordered margin+filling and 8 dark words (Jan 1 11:55).
+      const candPrompt = cleanPrompt((variants ? variants[(c + variantOffset) % variants.length] : shot.image_prompt) + promptSuffix);
       const blob = await fetchAIImage(candPrompt, aspect, (x) => setAgentBusy(x), seedBase + 1000 + idx * 131 + c * 7919 + Math.floor(Math.random() * 500));
       let score = 0;
       try {
@@ -1954,7 +1956,7 @@ Return ONLY valid JSON, no markdown:
         const seedBase = Math.floor(Math.random() * 900000) + 1000;
         for (let attempt = 0; attempt < 3; attempt++) {
           const s2 = attempt === 0 ? shot : { ...shot,
-            video_prompt: shot.video_prompt + rerollFix({ fails: [...seenFails] }) };
+            video_prompt: cleanPrompt(shot.video_prompt + rerollFix({ fails: [...seenFails] })) };
           // Reroll keeps gated start frame (identity lock); only re-gate when
           // the fail is in the frame itself: wrong environment or text.
           const frameFail = (best?.judge?.fails || []).some((f) => f === "wrong environment" || f === "possible text or watermark");
