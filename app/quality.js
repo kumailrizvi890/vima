@@ -1456,3 +1456,22 @@ export function judgeMeta(judge) {
   return judge ? { motion: judge.motion, score: judge.score ?? judge.motion,
     pass: !!judge.pass, unverified: !!judge.unverified, verdict: judge.verdict } : null;
 }
+
+// Single Generate reroll (Jan 1 15:55): Film and pack rerolled judge
+// fails once, main Generate only said "reroll recommended" and kept
+// the below-bar take. Same rule everywhere: one reroll on a real
+// judge fail with a generic fix (rerollFix is car-specific), never
+// on judge outage, keep the passing or higher-scored take.
+export const GENERIC_FIX = " Fix: strong continuous physical motion in every second, real video motion with parallax, same subject and identity every frame, photoreal real camera footage, imperfect handheld camera, completely clean frame, zero text zero watermark zero logo.";
+export function shouldReroll(judge) {
+  return !!judge && !judge.pass && !judge.unverified;
+}
+export function betterTake(first, retry) {
+  if (!retry) return first;
+  const a = first?.judge, b = retry?.judge;
+  if (!a) return b ? retry : first;
+  if (!b) return first;
+  if (b.pass && !a.pass) return retry;
+  if (!!b.pass === !!a.pass && (b.score ?? b.motion ?? 0) > (a.score ?? a.motion ?? 0)) return retry;
+  return first;
+}

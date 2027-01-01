@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, shouldReroll, betterTake, GENERIC_FIX, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
@@ -778,32 +778,46 @@ export default function Home() {
       const vima1 = (localStorage.getItem("mf-vima1-endpoint") || "").trim();
       if (vima1) {
         try {
-          setBusy("Vima is filming your shot…");
-          const r = await fetch(vima1, { method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt: fullPrompt, duration, aspect }) });
-          if (!r.ok) throw new Error("vima1 " + r.status);
-          let blob;
-          if ((r.headers.get("content-type") || "").includes("json")) {
-            const j = await r.json(); blob = await (await fetch(j.url)).blob();
-          } else blob = await r.blob();
-          setBusy("Vima is judging the take…");
-          const judge = await judgeClip(blob);
-          await saveClip(blob, { preset, model: "Vima-1", mode: "freeai", type: "video", ext: "mp4", prompt,
-            route: { ...route, engine: "vima1" }, judge: judgeMeta(judge) });
-          setNotice(takeNotice(judge));
+          const attempt = async (p) => {
+            setBusy("Vima is filming your shot…");
+            const r = await fetch(vima1, { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ prompt: p, duration, aspect }) });
+            if (!r.ok) throw new Error("vima1 " + r.status);
+            let blob;
+            if ((r.headers.get("content-type") || "").includes("json")) {
+              const j = await r.json(); blob = await (await fetch(j.url)).blob();
+            } else blob = await r.blob();
+            setBusy("Vima is judging the take…");
+            return { blob, judge: await judgeClip(blob) };
+          };
+          let take = await attempt(fullPrompt), rerolled = false;
+          if (shouldReroll(take.judge)) {
+            setBusy("Judge gate fail. Rerolling once…");
+            try { take = betterTake(take, await attempt(cleanPrompt(fullPrompt + GENERIC_FIX))); rerolled = true; } catch {}
+          }
+          await saveClip(take.blob, { preset, model: "Vima-1", mode: "freeai", type: "video", ext: "mp4", prompt,
+            route: { ...route, engine: "vima1" }, judge: judgeMeta(take.judge) });
+          setNotice(takeNotice(take.judge, rerolled ? " Rerolled once, kept the better take." : ""));
           setBusy(""); setProgress(0); return;
         } catch (e) { /* Vima-1 offline -> reroute silently */ }
       }
       if (pollKey.trim()) {
         try {
-          setBusy("Vima is filming your shot…");
-          const r = await fetch(`https://gen.pollinations.ai/video/${encodeURIComponent(fullPrompt)}?model=alibaba/wan-2.2-fast&duration=${duration}&seed=${Math.floor(Math.random() * 999999)}`,
-            { headers: { Authorization: `Bearer ${pollKey.trim()}` } });
-          if (!r.ok) throw new Error(`Pollinations ${r.status}`);
-          const blob = await r.blob();
-          const judge = await judgeClip(blob);
-          await saveClip(blob, { preset, model: route.capability, mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: "pollinations" }, judge: judgeMeta(judge) });
-          setNotice(takeNotice(judge));
+          const attempt = async (p) => {
+            setBusy("Vima is filming your shot…");
+            const r = await fetch(`https://gen.pollinations.ai/video/${encodeURIComponent(p)}?model=alibaba/wan-2.2-fast&duration=${duration}&seed=${Math.floor(Math.random() * 999999)}`,
+              { headers: { Authorization: `Bearer ${pollKey.trim()}` } });
+            if (!r.ok) throw new Error(`Pollinations ${r.status}`);
+            const blob = await r.blob();
+            return { blob, judge: await judgeClip(blob) };
+          };
+          let take = await attempt(fullPrompt), rerolled = false;
+          if (shouldReroll(take.judge)) {
+            setBusy("Judge gate fail. Rerolling once…");
+            try { take = betterTake(take, await attempt(cleanPrompt(fullPrompt + GENERIC_FIX))); rerolled = true; } catch {}
+          }
+          await saveClip(take.blob, { preset, model: route.capability, mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: "pollinations" }, judge: judgeMeta(take.judge) });
+          setNotice(takeNotice(take.judge, rerolled ? " Rerolled once, kept the better take." : ""));
           setBusy(""); setProgress(0); return;
         } catch (e) { /* fall through to HF chain */ }
       }
@@ -820,10 +834,23 @@ export default function Home() {
           if (!vr.ok) throw new Error("clip download failed");
           const rawBlob = await vr.blob();
           gatewayRecord(space.id, true);
-          const judge = await judgeClip(rawBlob); // raw: finish shake must not fake motion
-          const blob = await finishClip(rawBlob);
-          await saveClip(blob, { preset, model: CAPABILITY[space.id] || "Vima Motion", mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: space.id }, judge: judgeMeta(judge) });
-          setNotice(takeNotice(judge, shots.length > 1 ? ` Beat 1 of ${shots.length}: generate the rest, then stitch in Scenebuilder.` : ""));
+          let take = { blob: rawBlob, judge: await judgeClip(rawBlob) }; // raw: finish shake must not fake motion
+          let rerolled = false;
+          if (shouldReroll(take.judge)) {
+            setBusy("Judge gate fail. Rerolling once…");
+            try {
+              const url2 = await gradioRun(space, [cleanPrompt(fullPrompt + GENERIC_FIX), duration, aspect, Math.floor(Math.random() * 900000) + 1000], imageBlob, hfToken.trim(),
+                (s2) => { setBusy(s2); setProgress((p) => Math.min(92, p + 2)); });
+              const vr2 = await fetch(url2);
+              if (!vr2.ok) throw new Error("clip download failed");
+              const raw2 = await vr2.blob();
+              take = betterTake(take, { blob: raw2, judge: await judgeClip(raw2) });
+              rerolled = true;
+            } catch { /* reroll quota/snag: keep first take, never lose it */ }
+          }
+          const blob = await finishClip(take.blob);
+          await saveClip(blob, { preset, model: CAPABILITY[space.id] || "Vima Motion", mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: space.id }, judge: judgeMeta(take.judge) });
+          setNotice(takeNotice(take.judge, (rerolled ? " Rerolled once, kept the better take." : "") + (shots.length > 1 ? ` Beat 1 of ${shots.length}: generate the rest, then stitch in Scenebuilder.` : "")));
           setBusy(""); setProgress(0); return;
         } catch (e) {
           gatewayRecord(space.id, false);
