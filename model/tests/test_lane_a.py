@@ -278,11 +278,14 @@ class TestJudgeAndPan(unittest.TestCase):
         # Synthetic motion is 0.5, under the handheld floor; set a
         # real handheld motion so these asserts isolate the cast cap.
         neutral = dict(neutral, motion=15.0, tile_ratio=0.65, flicker=20.0,
-                       tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35)
+                       tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
+                       edge_cv=0.9)
         warm = dict(warm, motion=15.0, tile_ratio=0.65, flicker=20.0,
-                       tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35)
+                       tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
+                       edge_cv=0.9)
         blue = dict(blue, motion=15.0, tile_ratio=0.65, flicker=20.0,
-                       tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35)
+                       tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
+                       edge_cv=0.9)
         self.assertLessEqual(jc.clip_score(warm, night), 25.0)
         self.assertLessEqual(jc.clip_score(blue, night), 25.0)
         self.assertGreater(jc.clip_score(neutral, night),
@@ -384,7 +387,8 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertLess(stats["stills_ratio"], 0.45)
         self.assertLessEqual(jc.clip_score(stats), 25.0)
         real = dict(stats, stills_ratio=0.8, tile_ratio=0.65, flicker=20.0,
-                    tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35)
+                    tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
+                       edge_cv=0.9)
         self.assertGreater(jc.clip_score(real), 25.0)
 
     def test_perspective_warp_still_cannot_evade_stills_gate(self):
@@ -592,14 +596,18 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertLessEqual(jc.clip_score(fake, handheld), 25.0)
         self.assertLessEqual(jc.clip_score(
             dict(fake, edge_cv=0.721, motion=32.743), handheld), 25.0)
-        # Weakest real margins stay uncapped: rejected c63s 0.803,
-        # carbon winner 0.853; slow real take under the motion scope.
-        self.assertGreater(jc.clip_score(
+        # Carbon winner 0.853 stays uncapped. Rejected c63s 0.803
+        # capped since the Dec 31 flow-morph gate raise to 0.825
+        # (it failed own-eyes on composition anyway). Slow take
+        # 0.52/motion 12.26 caps only under a handheld prompt.
+        self.assertLessEqual(jc.clip_score(
             dict(fake, edge_cv=0.803), handheld), 25.0)
         self.assertGreater(jc.clip_score(
             dict(fake, edge_cv=0.853), handheld), 25.0)
-        self.assertGreater(jc.clip_score(
+        self.assertLessEqual(jc.clip_score(
             dict(fake, edge_cv=0.52, motion=12.26), handheld), 25.0)
+        self.assertGreater(jc.clip_score(
+            dict(fake, edge_cv=0.52, motion=12.26), "slow dolly in"), 25.0)
 
     def test_displacement_warp_still_cannot_evade_layered_gate(self):
         # Dec 31: local displacement warp on the shaken parallax still
@@ -653,6 +661,36 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertLessEqual(jc.clip_score(
             dict(fake, edge_align=0.041, edge_cv=0.634, motion=25.681),
             handheld), 25.0)
+
+    def test_flow_morph_still_cannot_evade_layered_gate(self):
+        # Dec 31: optical-flow warp morph between winner keyframes was
+        # the named untested evasion, and it nearly worked: 2-keyframe
+        # morph + handheld shake scored 81.07 and 5-keyframe + shake
+        # 80.3-80.93, just under the Porsche bar 81.3, edge_cv
+        # 0.60-0.815 at motion 8.3-27.4 (edge_cv rises with shake).
+        # Winners measure edge_cv 0.853+ at motion 9.0-38.7, so the
+        # motion>15 edge_cv gate rose 0.75 -> 0.825 and handheld
+        # prompts cap edge_cv < 0.75 past the 7.5 motion floor.
+        # All 15 measured fakes now cap at 25; winners unchanged.
+        import judge_compare as jc
+        fake = {"motion": 27.414, "luma": 117.0, "frozen_share": 0.0,
+                "sharpness": 8.373, "flicker": 84.88, "late_luma": 104.0,
+                "collapse_ratio": 0.603, "contrast_std": 55.87,
+                "blue_excess": 0.16, "warm_excess": 4.18,
+                "stills_ratio": 0.509, "tile_ratio": 0.7,
+                "tile_ratio_norm": 0.686, "cv_range": 0.496,
+                "tile_ratio_local": 0.735,
+                "tile_ratio_denoised": 0.705, "delta_corr": 0.38,
+                "edge_align": 0.24, "edge_cv": 0.815}
+        handheld = "sports car in snow handheld walkaround reflections"
+        self.assertLessEqual(jc.clip_score(fake, handheld), 25.0)
+        # 2-keyframe low-motion variant: edge_cv 0.649, motion 11.527.
+        self.assertLessEqual(jc.clip_score(
+            dict(fake, edge_cv=0.649, motion=11.527, stills_ratio=0.88,
+                 edge_align=0.54, flicker=28.19), handheld), 25.0)
+        # Winner profile (carbon: edge_cv 0.853, motion 26.281) passes.
+        self.assertGreater(jc.clip_score(
+            dict(fake, edge_cv=0.853, motion=26.281), handheld), 25.0)
 
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying

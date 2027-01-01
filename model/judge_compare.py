@@ -369,7 +369,7 @@ def edge_cv(grays, w=64, h=64):
     return round(cvs[len(cvs) // 2], 3)
 
 
-def layered_still_problem(stats):
+def layered_still_problem(stats, prompt=""):
     """Parallax/shake still past the motion floor.
 
     Exposure drift evaded the first version (tile_ratio < 0.55 and
@@ -428,7 +428,21 @@ def layered_still_problem(stats):
     # casualty in 27 cars clips: a 3-panel composite edit (0.68,
     # motion 28.5), not a single take.
     ec = stats.get("edge_cv")
-    if ec is not None and ec < 0.75 and stats.get("motion", 0.0) > 15.0:
+    if ec is not None and ec < 0.825 and stats.get("motion", 0.0) > 15.0:
+        return "layered still"
+    # Optical-flow warp morph evaded the 0.75 gate Dec 31: true warp
+    # between 2-5 winner keyframes + handheld shake scored 80.3-81.1,
+    # just under the Porsche bar 81.3, edge_cv 0.60-0.815 (rising with
+    # shake amp) at motion 8.3-27.4. Winners measure edge_cv 0.853+
+    # at motion 9.0-38.7, so the motion>15 gate rises to 0.825 (only
+    # real casualty: rejected c63s 0.803, composition already failed
+    # own-eyes) and handheld prompts cap edge_cv < 0.75 past the 7.5
+    # motion floor, catching the low-motion 2-keyframe morph (0.649
+    # at motion 11.5). Slow-dolly prompts keep no low-motion cap:
+    # their edges stay in place legitimately.
+    p = (prompt or "").lower()
+    if (ec is not None and ec < 0.75 and stats.get("motion", 0.0) > 7.5
+            and any(w in p for w in HANDHELD_WORDS)):
         return "layered still"
     tn = stats.get("tile_ratio_norm")
     if tn is not None:
@@ -595,7 +609,7 @@ def clip_score(stats, prompt=""):
         score = min(score, 25.0)
     if motion_floor_problem(stats, prompt):
         score = min(score, 25.0)
-    if layered_still_problem(stats):
+    if layered_still_problem(stats, prompt):
         # Parallax + hard shake scored 82.19, above the Porsche bar
         # 81.3, at motion 10.8: past the floor, still one image.
         score = min(score, 25.0)
@@ -634,7 +648,7 @@ def score_clip(mp4, samples=9, prompt=""):
                         if stats.get("stills_ratio") is not None
                         and stats["stills_ratio"] < 0.45
                         else "layered still, reroll"
-                        if layered_still_problem(stats)
+                        if layered_still_problem(stats, prompt)
                         else "too still for handheld, reroll"
                         if motion_floor_problem(stats, prompt)
                         else "near static, reroll" if stats["motion"] < 1.5
