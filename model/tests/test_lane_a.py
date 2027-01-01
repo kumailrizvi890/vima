@@ -769,6 +769,33 @@ class TestJudgeAndPan(unittest.TestCase):
             dict(fake, pc12_share_aligned=0.872),
             "slow dolly in"), 25.0)
 
+    def test_particle_overlay_frozen_still_capped(self):
+        # Jan 1 01:55: snowfall particles + shake over a frozen still
+        # evaded every app-judge stills gate (motion 100, edgeAlign
+        # 0.478, dca -0.357) and ripple warp likewise. Subject edges
+        # never move, so edge_cv 0.549/0.575 at grayMotion 21.85/16.52
+        # vs winners 0.858+ and lowest real past grayMotion 15 at
+        # 0.792. App judge gained frozenEdgeGate (edgeCv < 0.70 past
+        # grayMotion 15); model judge already caps edge_cv < 0.825
+        # past motion 15. Pin the profile here so parity holds.
+        import judge_compare as jc
+        fake = {"motion": 21.85, "luma": 150.0, "frozen_share": 0.0,
+                "sharpness": 6.5, "flicker": 25.0, "late_luma": 145.0,
+                "collapse_ratio": 0.9, "contrast_std": 40.0,
+                "blue_excess": 0.1, "warm_excess": 7.0,
+                "stills_ratio": 0.93, "tile_ratio": 0.82,
+                "tile_ratio_norm": 0.87, "cv_range": 0.17,
+                "tile_ratio_local": 0.86,
+                "tile_ratio_denoised": 0.87, "delta_corr": -0.3,
+                "delta_corr_aligned": -0.357, "pc1_share_aligned": 0.523,
+                "pc12_share_aligned": 0.671,
+                "edge_align": 0.478, "edge_cv": 0.549}
+        self.assertLessEqual(jc.clip_score(fake, "handheld snow"), 25.0)
+        # Real-clip ceiling profile (gtr-rain-final edge_cv 0.792 in
+        # app metrics; winners 0.858+) passes the edge_cv cap.
+        self.assertGreater(jc.clip_score(
+            dict(fake, edge_cv=0.9), "handheld snow"), 25.0)
+
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
         # at 6s scored 96.22, collapse 0.996, and its sheet (frames

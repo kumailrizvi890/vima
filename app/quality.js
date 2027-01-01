@@ -828,6 +828,28 @@ export function judgeFrames(frames, w, h) {
   const dcaEdgeGate = morph.dca !== null && morph.dca > 0.40
     && edge.cv !== null && edge.cv < 0.85;
   if (dcaEdgeGate && !fails.includes("stills fake")) fails.push("stills fake");
+  // Frozen-edge gate (Jan 1 01:55): particle/warp overlays on a frozen
+  // still evaded every stills gate in production and cap-bypass.
+  // Snowfall + shake6 scored motion 100 with edgeAlign 0.478 (snow
+  // breaks the low-align conjunctive gate) and dca -0.357; ripple
+  // warp + shake4 likewise (0.496, -0.172). But the subject edges
+  // never leave their pixels, so edgeCv stays 0.549/0.575 while
+  // grayMotion runs 21.85/16.52. Breathing zoom and local glow/smoke
+  // fakes the same cycle measured edgeCv 0.599/0.620 at grayMotion
+  // 15.87/19.26 (warp-caught only when cap-bypassed). Winners
+  // measure edgeCv 0.858+ and the lowest real edgeCv past grayMotion
+  // 15 across all 28 cars clips is 0.792 (gtr-rain-final), except
+  // the finix 3-panel composite edit (0.655 at grayMotion 34.95),
+  // already stills-capped before this gate and not a single take.
+  // Real clips under 0.70 run grayMotion 14.91 or less (rs6-snow
+  // 0.533/14.91, gtr-handheld-v2 0.566/12.55, c63-carbon
+  // 0.585/9.78), so the motion scope keeps slow real takes safe,
+  // with rs6-snow the thin margin. Gate edgeCv
+  // under 0.70 past grayMotion 15, mirroring the model judge
+  // edge_cv cap the app judge lacked.
+  const frozenEdgeGate = edge.cv !== null && edge.cv < 0.70
+    && edge.grayMotion !== null && edge.grayMotion > 15;
+  if (frozenEdgeGate && !fails.includes("stills fake")) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
   if (affineRatio !== null && affineRatio < 0.35 && !fails.includes("stills fake")) fails.push("stills fake");
   if (warpRatio !== null && warpRatio < 0.40 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -858,7 +880,7 @@ export function judgeFrames(frames, w, h) {
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
   const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, dcaEdgeGate, score, fails, pass: fails.length === 0,
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, dcaEdgeGate, frozenEdgeGate, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
