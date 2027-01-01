@@ -601,12 +601,14 @@ export function judgeFrames(frames, w, h) {
   // 13 morph fakes vs 5 winners + 2 rejected real: winners dca max
   // -0.23, pc1 max 0.66, pc12 max 0.80; flow2/flow3 morphs dca
   // 0.70-0.97, pc12 0.99. Same thresholds as the model judge
-  // (dca > 0.47, pc1 > 0.85, pc12 > 0.93). Known evasion at 9
-  // frames: 5-keyframe shaken morphs and blotch morphs (dca under
-  // 0.11); denser sampling is the model judge's job for now.
+  // (dca > 0.47, pc1 > 0.85, pc12 > 0.93). Dec 31 21:55: sampling
+  // raised to 17 frames (page.js) and pc1234 > 0.965 added, closing
+  // the 5-keyframe shaken morph evasion (12/15 fakes at 9 frames to
+  // 13/15; winners/rejected-real fail counts unchanged at 17).
+  // Blotch morphs still evade app judge.
   const morph = (() => {
     if (capDoomed || gray.length < 4 || w < 32 || h < 32)
-      return { dca: null, pc1: null, pc12: null };
+      return { dca: null, pc1: null, pc12: null, pc1234: null };
     const aligned = [gray[0]];
     let cx = 0, cy = 0;
     for (let i = 1; i < gray.length; i++) {
@@ -680,7 +682,7 @@ export function judgeFrames(frames, w, h) {
     for (const f of small) for (let i = 0; i < d; i++) mean[i] += f[i] / n;
     let total = 0;
     for (const f of small) for (let i = 0; i < d; i++) { f[i] -= mean[i]; total += f[i] * f[i]; }
-    if (total < 1) return { dca, pc1: null, pc12: null };
+    if (total < 1) return { dca, pc1: null, pc12: null, pc1234: null };
     const gram = Array.from({ length: n }, () => new Float64Array(n));
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       let s = 0;
@@ -697,28 +699,37 @@ export function judgeFrames(frames, w, h) {
         s + vi * g[i].reduce((t, gv, j) => t + gv * v[j], 0), 0);
       return { v, lam };
     };
-    const first = power(gram, new Array(n).fill(1 / Math.sqrt(n)));
-    const gram2 = gram.map((row, i) => row.map((gv, j) => gv - first.lam * first.v[i] * first.v[j]));
-    let u = new Array(n).fill(1 / Math.sqrt(n));
-    const proj = u.reduce((s, ui, i) => s + ui * first.v[i], 0);
-    u = u.map((ui, i) => ui - proj * first.v[i]);
-    const un = Math.sqrt(u.reduce((s, t) => s + t * t, 0));
-    if (un < 1e-9) {
-      const pc1 = Math.round((first.lam / total) * 1000) / 1000;
-      return { dca, pc1, pc12: pc1 };
+    // Deflate to 4 axes: pc1234 catches 5-keyframe morphs (4-dim span)
+    // that pc12 cannot. Needs the 17-frame sampling in page.js: at 9
+    // frames flow5-shaken pc1234 0.936-0.965 overlaps rejected real
+    // v17 0.951; at 17 frames flow5 0.977-0.993 vs winners max 0.932
+    // (sightings), rejected real max 0.956 (v17), gate 0.965.
+    // Blotch morphs still evade (0.848/0.855): edge-align is the
+    // model judge's gate, not yet ported.
+    const axes = [];
+    let g = gram;
+    for (let k = 0; k < Math.min(4, n - 1); k++) {
+      let u = new Array(n).fill(1 / Math.sqrt(n));
+      for (const a of axes) {
+        const proj = u.reduce((s, ui, i) => s + ui * a.v[i], 0);
+        u = u.map((ui, i) => ui - proj * a.v[i]);
+      }
+      const un = Math.sqrt(u.reduce((s, t) => s + t * t, 0));
+      if (un < 1e-9) break;
+      const axis = power(g, u.map((t) => t / un));
+      axes.push(axis);
+      g = g.map((row, i) => row.map((gv, j) => gv - axis.lam * axis.v[i] * axis.v[j]));
     }
-    const second = power(gram2, u.map((t) => t / un));
-    return {
-      dca,
-      pc1: Math.round((first.lam / total) * 1000) / 1000,
-      pc12: Math.round(((first.lam + Math.max(second.lam, 0)) / total) * 1000) / 1000,
-    };
+    const share = (k) => Math.round(
+      (axes.slice(0, k).reduce((s, a) => s + Math.max(a.lam, 0), 0) / total) * 1000) / 1000;
+    return { dca, pc1: share(1), pc12: share(2), pc1234: share(4) };
   })();
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if ((morph.dca !== null && morph.dca > 0.47)
     || (morph.pc1 !== null && morph.pc1 > 0.85)
-    || (morph.pc12 !== null && morph.pc12 > 0.93)) {
+    || (morph.pc12 !== null && morph.pc12 > 0.93)
+    || (morph.pc1234 !== null && morph.pc1234 > 0.965)) {
     if (!fails.includes("stills fake")) fails.push("stills fake");
   }
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -751,7 +762,7 @@ export function judgeFrames(frames, w, h) {
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
   const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, score, fails, pass: fails.length === 0,
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
