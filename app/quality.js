@@ -864,13 +864,34 @@ export function judgeFrames(frames, w, h) {
   // clips measure 0.698-0.968). Rain streaks, parallax bokeh,
   // lens flare, reflection shimmer and camera-roll fakes the same
   // cycle were already caught (frozen-edge / affine / warp).
-  // Gate alignResidual under 0.62 with edgeCv under 0.65 past
+  // Gate alignResidual under 0.67 (widened Jan 1 03:55, below) with edgeCv under 0.65 past
   // grayMotion 7.5; model judge already caps this profile via
   // tile_ratio_local 0.446.
-  const slowOverlayGate = alignResidual !== null && alignResidual < 0.62
+  const slowOverlayGate = alignResidual !== null && alignResidual < 0.67
     && edge.cv !== null && edge.cv < 0.65
     && edge.grayMotion !== null && edge.grayMotion > 7.5;
   if (slowOverlayGate && !fails.includes("stills fake")) fails.push("stills fake");
+  // Sky-drift widening (Jan 1 03:55): upper-frame-only scroll over a
+  // frozen car + shake4 evaded cap-bypassed (alignResidual 0.637 past
+  // the 0.62 gate, edgeCv 0.600, grayMotion 14.72 under the
+  // frozen-edge scope; band-motion share does not separate it, shake
+  // moves every band). Real clips with edgeCv under 0.65 measure
+  // alignResidual 0.698-0.968 across 28 cars clips, so 0.67 caps
+  // sky-drift with margin on both sides, gtr-handheld-v2 (0.698)
+  // the thin real margin. Model judge already caps this profile
+  // via tile_ratio_local 0.523.
+  // Grain-weave gate (Jan 1 03:55): film gate weave + animated
+  // grain + vignette breathing over a frozen still evaded both
+  // judges (app edgeCv 0.280, grayMotion 7.96, alignResidual 0.929
+  // grain-broken, pc1234 0.965 at the rank gate; model score 71.73
+  // slow, edge_cv 0.242, tile_ratio_local 1.0). Grain moves pixels
+  // but subject edges never leave theirs, so edgeCv collapses far
+  // under any real take (28 cars clips min 0.533, slow real model
+  // edge_cv 0.52+). Gate edgeCv under 0.40 past grayMotion 5;
+  // model judge mirrors edge_cv under 0.40 past motion 3.
+  const grainWeaveGate = edge.cv !== null && edge.cv < 0.40
+    && edge.grayMotion !== null && edge.grayMotion > 5;
+  if (grainWeaveGate && !fails.includes("stills fake")) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
   if (affineRatio !== null && affineRatio < 0.35 && !fails.includes("stills fake")) fails.push("stills fake");
   if (warpRatio !== null && warpRatio < 0.40 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -901,7 +922,7 @@ export function judgeFrames(frames, w, h) {
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
   const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, dcaEdgeGate, frozenEdgeGate, slowOverlayGate, score, fails, pass: fails.length === 0,
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, dcaEdgeGate, frozenEdgeGate, slowOverlayGate, grainWeaveGate, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 

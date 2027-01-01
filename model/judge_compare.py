@@ -578,6 +578,18 @@ def layered_still_problem(stats, prompt=""):
     if (ec is not None and ec < 0.75 and stats.get("motion", 0.0) > 7.5
             and any(w in p for w in HANDHELD_WORDS)):
         return "layered still"
+    # Grain-weave fake evaded every cap Jan 1 03:55: film gate weave
+    # + animated grain + vignette breathing over a frozen still
+    # scored 71.73 as "slow dolly" (motion 6.687, edge_cv 0.242,
+    # tile_ratio_local 1.0 grain everywhere, pc12 0.925 under the
+    # rank cap, dca 0.387 under the pair gate). Grain moves pixels
+    # but subject edges never leave theirs, so edge_cv collapses
+    # far under any real take: slow real edge_cv 0.52+ (rs6-snow
+    # 0.520 at motion 12.264, gtr-handheld-v2 0.559, c63-carbon
+    # 0.580). Cap edge_cv under 0.40 past motion 3 at any prompt;
+    # app judge mirrors edgeCv under 0.40 past grayMotion 5.
+    if ec is not None and ec < 0.40 and stats.get("motion", 0.0) > 3.0:
+        return "layered still"
     # Slow-prompt morph evaded that handheld-scoped cap Dec 31: the
     # 2-keyframe flow morph + shake scored 81.07 as "slow dolly"
     # (motion 11.527, edge_cv 0.649). Its deltas point one way once

@@ -826,6 +826,55 @@ class TestJudgeAndPan(unittest.TestCase):
             dict(fake, tile_ratio_local=0.712, edge_cv=0.520),
             "slow dolly in"), 25.0)
 
+    def test_gate_weave_grain_still_capped(self):
+        # Jan 1 03:55: film gate weave + animated grain + vignette
+        # breathing over a frozen still evaded both judges (model
+        # 71.73 slow, motion 6.687, edge_cv 0.242, tile_ratio_local
+        # 1.0, pc12 0.925, dca 0.387; app edgeCv 0.280). Model judge
+        # gained edge_cv < 0.40 past motion 3, app judge mirrors
+        # grainWeaveGate. Slow real edge_cv 0.52+ passes.
+        import judge_compare as jc
+        fake = {"motion": 6.687, "luma": 150.0, "frozen_share": 0.0,
+                "sharpness": 6.5, "flicker": 25.0, "late_luma": 145.0,
+                "collapse_ratio": 0.9, "contrast_std": 40.0,
+                "blue_excess": 0.1, "warm_excess": 7.0,
+                "stills_ratio": 0.921, "tile_ratio": 0.82,
+                "tile_ratio_norm": 0.87, "cv_range": 0.17,
+                "tile_ratio_local": 1.0,
+                "tile_ratio_denoised": 0.87, "delta_corr": 0.0,
+                "delta_corr_aligned": 0.387, "pc1_share_aligned": 0.676,
+                "pc12_share_aligned": 0.925,
+                "edge_align": 0.385, "edge_cv": 0.242}
+        self.assertLessEqual(jc.clip_score(fake, "slow dolly in"), 25.0)
+        self.assertLessEqual(jc.clip_score(fake, "handheld snow"), 25.0)
+        self.assertGreater(jc.clip_score(
+            dict(fake, edge_cv=0.520), "slow dolly in"), 25.0)
+
+    def test_sky_drift_slow_overlay_capped(self):
+        # Jan 1 03:55: sky-only scroll over a frozen car + shake
+        # evaded the app judge cap-bypassed (alignResidual 0.637,
+        # edgeCv 0.600, grayMotion 14.72); app slowOverlayGate
+        # widened alignResidual 0.62 to 0.67 (real low-edgeCv clips
+        # 0.698-0.968). Model judge already caps the measured
+        # profile via tile_ratio_local 0.523; pin parity here.
+        import judge_compare as jc
+        fake = {"motion": 14.555, "luma": 150.0, "frozen_share": 0.0,
+                "sharpness": 6.5, "flicker": 25.0, "late_luma": 145.0,
+                "collapse_ratio": 0.9, "contrast_std": 40.0,
+                "blue_excess": 0.1, "warm_excess": 7.0,
+                "stills_ratio": 0.721, "tile_ratio": 0.82,
+                "tile_ratio_norm": 0.87, "cv_range": 0.17,
+                "tile_ratio_local": 0.523,
+                "tile_ratio_denoised": 0.87, "delta_corr": 0.0,
+                "delta_corr_aligned": 0.151, "pc1_share_aligned": 0.574,
+                "pc12_share_aligned": 0.807,
+                "edge_align": 0.548, "edge_cv": 0.603}
+        self.assertLessEqual(jc.clip_score(fake, "slow dolly in"), 25.0)
+        self.assertLessEqual(jc.clip_score(fake, "handheld snow"), 25.0)
+        self.assertGreater(jc.clip_score(
+            dict(fake, tile_ratio_local=0.712, edge_cv=0.520),
+            "slow dolly in"), 25.0)
+
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
         # at 6s scored 96.22, collapse 0.996, and its sheet (frames
