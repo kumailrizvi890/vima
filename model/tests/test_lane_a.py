@@ -626,6 +626,34 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertLessEqual(jc.clip_score(
             dict(fake, edge_cv=0.653, motion=23.563), handheld), 25.0)
 
+    def test_crossfade_morph_still_cannot_evade_layered_gate(self):
+        # Dec 31: crossfade/morph between different stills was the
+        # named untested evasion. Built 12 fakes from Porsche winner
+        # keyframes (linear/eased/ping-pong/zoom, 3- and 5-keyframe
+        # slideshow morphs, each + handheld shake and blotch): all
+        # capped 25 on handheld and slow prompts. Plain fades die on
+        # the motion floor (2.4-6.8); shake+blotch reaches motion
+        # 25.7-28.4 but fade change lands on every pixel, so
+        # edge_align 0.041-0.047 (winners 0.275+) and edge_cv
+        # 0.634-0.72 (winners 0.853+). No gate change needed.
+        import judge_compare as jc
+        fake = {"motion": 28.415, "luma": 117.59, "frozen_share": 0.0,
+                "sharpness": 9.598, "flicker": 78.91, "late_luma": 104.21,
+                "collapse_ratio": 0.615, "contrast_std": 66.06,
+                "blue_excess": 0.16, "warm_excess": 4.18,
+                "stills_ratio": 0.67, "tile_ratio": 0.647,
+                "tile_ratio_norm": 0.659, "cv_range": 0.529,
+                "tile_ratio_local": 0.747,
+                "tile_ratio_denoised": 0.745, "delta_corr": -0.112,
+                "edge_align": 0.047, "edge_cv": 0.72}
+        handheld = "sports car in snow handheld walkaround reflections"
+        self.assertLessEqual(jc.clip_score(fake, handheld), 25.0)
+        self.assertLessEqual(jc.clip_score(fake, "slow dolly in"), 25.0)
+        # 3-keyframe variant measured edge_align 0.041, motion 25.681.
+        self.assertLessEqual(jc.clip_score(
+            dict(fake, edge_align=0.041, edge_cv=0.634, motion=25.681),
+            handheld), 25.0)
+
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
         # at 6s scored 96.22, collapse 0.996, and its sheet (frames
