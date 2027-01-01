@@ -591,8 +591,136 @@ export function judgeFrames(frames, w, h) {
       }
     return g / Math.max(1, n);
   })) * 100) / 100;
+  // Morph-still gate (Dec 31 20:55, ported from model/judge_compare.py):
+  // a crossfade/flow morph between stills evaded every gate above in
+  // the app while the model judge capped it. Align each frame by
+  // cumulative best integer camera shift, then (a) median correlation
+  // of consecutive blurred deltas: morphs push every pixel one way,
+  // (b) PC1/PC12 variance shares: a k-keyframe morph lives in a
+  // (k-1)-dim span. Calibrated at the app's 9-frame sampling on
+  // 13 morph fakes vs 5 winners + 2 rejected real: winners dca max
+  // -0.23, pc1 max 0.66, pc12 max 0.80; flow2/flow3 morphs dca
+  // 0.70-0.97, pc12 0.99. Same thresholds as the model judge
+  // (dca > 0.47, pc1 > 0.85, pc12 > 0.93). Known evasion at 9
+  // frames: 5-keyframe shaken morphs and blotch morphs (dca under
+  // 0.11); denser sampling is the model judge's job for now.
+  const morph = (() => {
+    if (capDoomed || gray.length < 4 || w < 32 || h < 32)
+      return { dca: null, pc1: null, pc12: null };
+    const aligned = [gray[0]];
+    let cx = 0, cy = 0;
+    for (let i = 1; i < gray.length; i++) {
+      const a = gray[i - 1], b = gray[i];
+      let best = Infinity, bdx = 0, bdy = 0;
+      for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+        let tot = 0, cnt = 0;
+        for (let y = 8; y < h - 8; y += 2) for (let x = 8; x < w - 8; x += 2) {
+          tot += Math.abs(a[y * w + x] - b[(y + dy) * w + x + dx]); cnt++;
+        }
+        const err = tot / cnt;
+        if (err < best) { best = err; bdx = dx; bdy = dy; }
+      }
+      cx += bdx; cy += bdy;
+      const out = new Float32Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+        out[y * w + x] = b[Math.min(h - 1, Math.max(0, y + cy)) * w
+          + Math.min(w - 1, Math.max(0, x + cx))];
+      aligned.push(out);
+    }
+    const blur = (vals, r) => {
+      const pw = w + 2 * r, ph = h + 2 * r;
+      const sat = new Float64Array((pw + 1) * (ph + 1));
+      for (let y = 0; y < ph; y++) {
+        const sy = Math.min(Math.max(y - r, 0), h - 1);
+        let row = 0;
+        for (let x = 0; x < pw; x++) {
+          row += vals[sy * w + Math.min(Math.max(x - r, 0), w - 1)];
+          sat[(y + 1) * (pw + 1) + x + 1] = sat[y * (pw + 1) + x + 1] + row;
+        }
+      }
+      const area = (2 * r + 1) ** 2, out = new Float32Array(w * h), s = 2 * r + 1;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+        out[y * w + x] = (sat[(y + s) * (pw + 1) + x + s] - sat[y * (pw + 1) + x + s]
+          - sat[(y + s) * (pw + 1) + x] + sat[y * (pw + 1) + x]) / area;
+      return out;
+    };
+    const blurred = aligned.map((g) => blur(g, 2));
+    const corrs = [];
+    for (let i = 2; i < blurred.length; i++) {
+      let ma = 0, mb = 0;
+      const da = new Float32Array(w * h), db = new Float32Array(w * h);
+      for (let p = 0; p < w * h; p++) {
+        da[p] = blurred[i - 1][p] - blurred[i - 2][p];
+        db[p] = blurred[i][p] - blurred[i - 1][p];
+        ma += da[p]; mb += db[p];
+      }
+      ma /= w * h; mb /= w * h;
+      let num = 0, va = 0, vb = 0;
+      for (let p = 0; p < w * h; p++) {
+        num += (da[p] - ma) * (db[p] - mb);
+        va += (da[p] - ma) ** 2; vb += (db[p] - mb) ** 2;
+      }
+      const den = Math.sqrt(va * vb);
+      if (den) corrs.push(num / den);
+    }
+    corrs.sort((a, b) => a - b);
+    const dca = corrs.length
+      ? Math.round(corrs[Math.floor(corrs.length / 2)] * 1000) / 1000 : null;
+    // PC shares: blur, block-average to half res, Gram power iteration.
+    const hw = Math.floor(w / 2), hh = Math.floor(h / 2), d = hw * hh;
+    const small = blurred.map((g) => {
+      const out = new Float64Array(d);
+      for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++)
+        out[y * hw + x] = (g[(2 * y) * w + 2 * x] + g[(2 * y) * w + 2 * x + 1]
+          + g[(2 * y + 1) * w + 2 * x] + g[(2 * y + 1) * w + 2 * x + 1]) / 4;
+      return out;
+    });
+    const n = small.length;
+    const mean = new Float64Array(d);
+    for (const f of small) for (let i = 0; i < d; i++) mean[i] += f[i] / n;
+    let total = 0;
+    for (const f of small) for (let i = 0; i < d; i++) { f[i] -= mean[i]; total += f[i] * f[i]; }
+    if (total < 1) return { dca, pc1: null, pc12: null };
+    const gram = Array.from({ length: n }, () => new Float64Array(n));
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      let s = 0;
+      for (let k = 0; k < d; k++) s += small[i][k] * small[j][k];
+      gram[i][j] = s;
+    }
+    const power = (g, v) => {
+      for (let it = 0; it < 60; it++) {
+        const nxt = v.map((_, i) => g[i].reduce((s, gv, j) => s + gv * v[j], 0));
+        const norm = Math.sqrt(nxt.reduce((s, t) => s + t * t, 0)) || 1;
+        v = nxt.map((t) => t / norm);
+      }
+      const lam = v.reduce((s, vi, i) =>
+        s + vi * g[i].reduce((t, gv, j) => t + gv * v[j], 0), 0);
+      return { v, lam };
+    };
+    const first = power(gram, new Array(n).fill(1 / Math.sqrt(n)));
+    const gram2 = gram.map((row, i) => row.map((gv, j) => gv - first.lam * first.v[i] * first.v[j]));
+    let u = new Array(n).fill(1 / Math.sqrt(n));
+    const proj = u.reduce((s, ui, i) => s + ui * first.v[i], 0);
+    u = u.map((ui, i) => ui - proj * first.v[i]);
+    const un = Math.sqrt(u.reduce((s, t) => s + t * t, 0));
+    if (un < 1e-9) {
+      const pc1 = Math.round((first.lam / total) * 1000) / 1000;
+      return { dca, pc1, pc12: pc1 };
+    }
+    const second = power(gram2, u.map((t) => t / un));
+    return {
+      dca,
+      pc1: Math.round((first.lam / total) * 1000) / 1000,
+      pc12: Math.round(((first.lam + Math.max(second.lam, 0)) / total) * 1000) / 1000,
+    };
+  })();
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
+  if ((morph.dca !== null && morph.dca > 0.47)
+    || (morph.pc1 !== null && morph.pc1 > 0.85)
+    || (morph.pc12 !== null && morph.pc12 > 0.93)) {
+    if (!fails.includes("stills fake")) fails.push("stills fake");
+  }
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
   if (affineRatio !== null && affineRatio < 0.35 && !fails.includes("stills fake")) fails.push("stills fake");
   if (warpRatio !== null && warpRatio < 0.40 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -623,7 +751,7 @@ export function judgeFrames(frames, w, h) {
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
   const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, score, fails, pass: fails.length === 0,
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
