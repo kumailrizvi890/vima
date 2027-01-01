@@ -1274,12 +1274,13 @@ User idea: ${text}`;
           vctx.drawImage(v, 0, 0, 216, 384);
           imgs.push(vc.toDataURL("image/jpeg", 0.8).split(",")[1]);
         }
+        const expectTransition = shot?.leg === "transition" || shot?.format === "model-to-real";
         const vr = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "clip", images: imgs,
+          body: JSON.stringify({ mode: "clip", images: imgs, expectTransition,
             spec: shot?.judgeSpec || (shot?.format ? carFormat(shot.format).judge : "photoreal real camera footage matching the prompt, real motion, handheld imperfect, zero text") }) });
         const vd = await vr.json().catch(() => ({}));
         if (vr.ok && typeof vd.score === "number") {
-          const merged = combineJudge(pixel, vd);
+          const merged = combineJudge(pixel, vd, { expectTransition });
           merged._first = pixel._first; merged._last = pixel._last;
           return merged;
         }

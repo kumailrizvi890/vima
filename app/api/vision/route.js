@@ -8,7 +8,7 @@ export const maxDuration = 60;
 export async function POST(req) {
   const key = (process.env.GEMINI_API_KEY || "").trim();
   if (!key) return Response.json({ error: "no vision brain configured" }, { status: 501 });
-  const { images, spec, mode } = await req.json().catch(() => ({}));
+  const { images, spec, mode, expectTransition } = await req.json().catch(() => ({}));
   if (!Array.isArray(images) || !images.length || images.length > 4)
     return Response.json({ error: "images required" }, { status: 400 });
   const clip = mode === "clip";
@@ -21,7 +21,7 @@ export async function POST(req) {
         `Reply ONLY JSON {"plate":true|false,"text":true|false,"why":"one short line"}`
       : clip
       ? `These are frames sampled in order from one generated video clip. Judge the clip against this reference spec: ${spec || "rear three-quarter car, wheels turning, wet night reflections, handheld imperfect, zero text, photoreal real camera footage"}. ` +
-        `Compare wheel spoke positions frame to frame: identical spokes means stationary, wheels max 20. Score dimensions 0-100: angle (rear three-quarter held), wheels (turning readable, black, not warped, stationary car max 20), realism (real footage vs CGI/AI look, studio CGI max 45), transition (scale or scene change seamless if present), identity (same exact car, color, wheels, body parts every frame, nothing appears or morphs), environment (scene matches spec, wet night street or rainy windowsill, never studio or daylight unless spec says so), camera (imperfect handheld phone, never smooth orbit or gimbal glide), textFree (100 = no text watermark logo, gibberish license plate letters count as text). ` +
+        `Compare wheel spoke positions frame to frame: identical spokes means stationary, wheels max 20. Score dimensions 0-100: angle (rear three-quarter held), wheels (turning readable, black, not warped, stationary car max 20), realism (real footage vs CGI/AI look, studio CGI max 45), ${expectTransition ? "transition (REQUIRED in this leg: diecast model grows seamlessly into the real car in one continuous shot, a jump cut, morph pop or scale snap caps transition at 25)" : "transition (no transition in this leg, score 100)"}, identity (same exact car, color, wheels, body parts every frame, nothing appears or morphs), environment (scene matches spec, wet night street or rainy windowsill, never studio or daylight unless spec says so), camera (imperfect handheld phone, never smooth orbit or gimbal glide), textFree (100 = no text watermark logo, gibberish license plate letters count as text). ` +
         `Any visible text, watermark, or gibberish plate letters caps score at 40 and text=true. Straight rear or side profile caps angle at 30: rear three-quarter needs both taillights plus rear bumper face plus one side visible, one taillight only is a side view. Static or stills-animated caps score at 35. A wing, spoiler, badge, or body part appearing or morphing caps identity at 25 and score at 40. Color change caps identity at 30. Studio, showroom, or bright daylight when spec is wet night caps environment at 20 and score at 40. Smooth orbit or gimbal glide caps camera at 25. ` +
         `Reply ONLY JSON {"score":n,"dims":{"angle":n,"wheels":n,"realism":n,"transition":n,"identity":n,"environment":n,"camera":n,"textFree":n},"text":true|false,"why":"one short line naming the biggest gap vs reference"}`
       : `Score each image 0-100 as a video start frame against this spec: ${spec || "rear three-quarter angle, black wheels, rainy windowsill at night, diecast scale model, no text, no watermark"}. ` +
@@ -53,7 +53,7 @@ export async function POST(req) {
           // missing dims read 0, any dim under its visionFails
           // threshold caps the score, so a morph take cannot outrank
           // a cleaner take in best-take picking. See quality.js.
-          const clean = sanitizeVision(out, clip ? "clip" : "gate");
+          const clean = sanitizeVision(out, clip ? "clip" : "gate", { expectTransition: !!expectTransition });
           return Response.json({ ...clean, model });
         }
       }

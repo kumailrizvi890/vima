@@ -1119,7 +1119,7 @@ export function rerollFix(judge) {
     "wrong environment": "rainy windowsill to wet night street only, wet pavement reflections, never studio never showroom never daylight",
     "smooth camera": "imperfect handheld phone camera with slight shake and micro corrections, never smooth orbit, never gimbal glide",
     "loop break": "end framed exactly like opening frame for seamless loop",
-    "transition break": "start exactly on the previous frame framing, same angle same color same position, seamless match cut",
+    "transition break": "one continuous seamless transition, diecast grows into the real car same angle same color same position, windowsill melts into wet street, never a jump cut never a morph pop never a scale snap",
     "flicker": "stable exposure, consistent lighting, no flicker no pulsing",
     "silhouette blacks": "car body readable with rim light and panel reflections, wheels and arches visible, never pure black silhouette",
     "crushed blacks": "brighter readable night exposure, lit wet street, car panels and wheels clearly visible",
@@ -1169,7 +1169,7 @@ export function promptLint(prompt) {
 // Merge pixel judge with vision judge (Gemini frames vs reference spec).
 // Vision is the realism authority; pixel gates stay hard fails.
 // Hard vision fails by dimension, shared by pixel+vision and vision-only.
-export function visionFails(vision) {
+export function visionFails(vision, opts = {}) {
   const d = vision?.dims || {}, fails = [];
   // Fail closed (Dec 28 00:55): missing dims defaulted to 100, so a
   // malformed vision reply with only a score passed every dimension.
@@ -1180,11 +1180,16 @@ export function visionFails(vision) {
   // so a CGI take (realism 20, inflated score 92) passed combined 93
   // and beat a clean realism-85 take, exactly the below-Porsche-bar
   // ship this loop exists to stop. Route prompt caps studio CGI
-  // realism at 45; gate under 55 like identity/wheels. Transition
-  // stays ungated: it is conditional (drive leg has none), gating it
-  // here would false-fail every leg 2.
+  // realism at 45; gate under 55 like identity/wheels.
+  // Transition gated only when the leg expects one (Jan 1 10:55):
+  // ungated, a leg 1 take with transition 10 (visible jump cut, the
+  // exact failure the model-to-real format exists to avoid) passed
+  // combined 94 and beat a clean transition-85 take at 92. Drive
+  // leg has no transition, so the caller passes expectTransition
+  // from shot.leg/format and leg 2 is never false-failed.
   if (!vision || !Number.isFinite(vision.score) || vision.score < 55 || vision.score > 100 || dim("angle") < 50 || dim("wheels") < 55 || dim("realism") < 55)
     fails.push("vision below bar");
+  if (opts.expectTransition && dim("transition") < 55) fails.push("transition break");
   if (dim("identity") < 55) fails.push("identity morph");
   if (dim("environment") < 45) fails.push("wrong environment");
   if (dim("camera") < 40) fails.push("smooth camera");
@@ -1203,7 +1208,7 @@ export function visionFails(vision) {
 // reads true unless exactly false, and any dim under its
 // visionFails threshold caps the score at 40-45, so a failing take
 // can never outrank a cleaner one on score alone.
-export function sanitizeVision(out, mode) {
+export function sanitizeVision(out, mode, opts = {}) {
   const clamp = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 0);
   if (!out || typeof out !== "object") return out;
   if (mode === "clip") {
@@ -1213,6 +1218,7 @@ export function sanitizeVision(out, mode) {
     let cap = 100;
     if (out.text !== false || dims.textFree < 70) cap = Math.min(cap, 40);
     if (dims.realism < 55) cap = Math.min(cap, 40);
+    if (opts.expectTransition && dims.transition < 55) cap = Math.min(cap, 40);
     if (dims.identity < 55) cap = Math.min(cap, 40);
     if (dims.environment < 45) cap = Math.min(cap, 40);
     if (dims.camera < 40) cap = Math.min(cap, 45);
@@ -1234,13 +1240,13 @@ export function sanitizeVision(out, mode) {
   return out;
 }
 
-export function combineJudge(pixel, vision) {
+export function combineJudge(pixel, vision, opts = {}) {
   // Clamp vision score to 0..100 (Dec 29): a hallucinated 150 or NaN
   // used to inflate the combined score the best take picker compares.
   const vScore = Number.isFinite(vision?.score)
     ? Math.max(0, Math.min(100, vision.score)) : 0;
   if (!pixel) return vision ? { ...vision, score: vScore,
-    pass: visionFails(vision).length === 0, fails: visionFails(vision),
+    pass: visionFails(vision, opts).length === 0, fails: visionFails(vision, opts),
     verdict: vision.why || "" } : null;
   // Vision down is unverified, never a pass (Dec 28 00:55): pixel gates
   // cannot see realism, identity morph, or plate gibberish, yet a clean
@@ -1249,7 +1255,7 @@ export function combineJudge(pixel, vision) {
   if (!vision) return { ...pixel, unverified: true, pass: false,
     fails: [...new Set([...pixel.fails, "vision unavailable"])],
     verdict: "unverified: vision judge unavailable, pixel gates only" };
-  const fails = [...pixel.fails, ...visionFails(vision)];
+  const fails = [...pixel.fails, ...visionFails(vision, opts)];
   const score = Math.round(pixel.score * 0.45 + vScore * 0.55);
   return { ...pixel, vision: vScore, visionDims: vision.dims || null,
     score, fails: [...new Set(fails)], pass: fails.length === 0,
