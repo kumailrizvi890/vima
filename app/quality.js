@@ -951,7 +951,14 @@ export function judgeFrames(frames, w, h) {
   if (firstWarm > 5 && firstWarm - lateWarm > 8) fails.push(`washed first frame (firstWarm ${firstWarm}, lateWarm ${lateWarm})`);
   if (carBandGrad < 2.2) fails.push(`soft car band (carBandGrad ${carBandGrad})`);
   if (motion < 18) fails.push("near-static");
-  if (angle < 28) fails.push("angle or color drift"); // transition leg changes scene by design
+  // Angle demoted from hard fail (Jan 1 06:55): first-vs-last luma
+  // histogram is the transition itself. Winners Porsche angle 21 and
+  // carbon 0 could never pass, so every good transition leg burned all
+  // 3 rerolls and the reroll fix prompt fought the format ("hold exact
+  // angle, no angle change"). It also never saw color: a channel-swap
+  // morph keeps the luma sum, angle 73. Identity/angle authority is the
+  // vision judge dims; vision down is unverified, never a pass. Angle
+  // stays in the score below as a soft consistency signal.
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
