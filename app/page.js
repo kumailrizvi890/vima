@@ -2161,11 +2161,25 @@ Return ONLY valid JSON, no markdown, no em dashes:
       try {
         setFilmBusy(`Filming shot ${i + 1} of ${filmPlan.shots.length}: ${filmPlan.shots[i].label}`);
         let r = await generateShot(filmShotLocked(filmPlan.shots[i]), i);
-        if (r.judge && r.judge.motion < 18) {
-          setFilmBusy(`Shot ${i + 1} judged near-static (${r.judge.motion}/100). Rerolling once.`);
+        // Judge gate, not motion only (Jan 1 13:55): text, identity
+        // morph and stills-fake takes with motion over 18 were accepted
+        // and the final notice still claimed all shots judged. Reroll
+        // any real judge fail once with a generic fix (rerollFix is
+        // car-specific), keep the passing or higher-scored take, and
+        // never burn a reroll on a judge outage. Null judge reads as
+        // unverified, never passed.
+        if (!r.judge) r.judge = { score: 0, pass: false, unverified: true,
+          fails: ["judge unavailable"], verdict: "unverified: clip judge could not read the take" };
+        if (!r.judge.pass && !r.judge.unverified) {
+          setFilmBusy(`Shot ${i + 1} judge gate fail (${(r.judge.fails || []).join(", ")}). Rerolling once.`);
           const stronger = filmShotLocked(filmPlan.shots[i]);
-          stronger.video_prompt += " Strong continuous physical motion in every second.";
-          r = await generateShot(stronger, i, true);
+          stronger.video_prompt = cleanPrompt(stronger.video_prompt +
+            " Fix: strong continuous physical motion in every second, real video motion with parallax, same character and outfit every frame, photoreal real camera footage, imperfect handheld camera, completely clean frame, zero text zero watermark zero logo.");
+          const retry = await generateShot(stronger, i, true);
+          if (!retry.judge) retry.judge = { score: 0, pass: false, unverified: true,
+            fails: ["judge unavailable"], verdict: "unverified: clip judge could not read the take" };
+          if ((retry.judge.pass && !r.judge.pass) ||
+              (!!retry.judge.pass === !!r.judge.pass && (retry.judge.score ?? 0) > (r.judge.score ?? 0))) r = retry;
         }
         done[i] = r; setFilmDone({ ...done });
         setShotState((st) => ({ ...st, [i]: { status: "done", judge: r.judge?.motion, url: r.item.url, posterUrl: r.poster.url } }));
@@ -2181,7 +2195,13 @@ Return ONLY valid JSON, no markdown, no em dashes:
     }
     setFilmBusy(""); setAgentBusy("");
     setFilmOrder(filmPlan.shots.map((_, i) => i));
-    setNotice("All shots filmed and judged. Reorder or trim on the timeline, then stitch the film.");
+    const filmFailed = filmPlan.shots.map((_, i) => done[i]?.judge && !done[i].judge.pass && !done[i].judge.unverified ? i + 1 : null).filter(Boolean);
+    const filmUnverified = filmPlan.shots.map((_, i) => done[i]?.judge?.unverified ? i + 1 : null).filter(Boolean);
+    const filmVerdict = [
+      filmFailed.length ? `shot ${filmFailed.join(", ")} below judge bar after reroll (not postable as passed)` : "",
+      filmUnverified.length ? `shot ${filmUnverified.join(", ")} judge-unverified (not claimed passed)` : "",
+    ].filter(Boolean).join("; ");
+    setNotice(`All shots filmed${filmVerdict ? `, ${filmVerdict}` : ", all judge-passed"}. Reorder or trim on the timeline, then stitch the film.`);
   }
   function filmScriptText() {
     if (!filmPlan) return "";
