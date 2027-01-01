@@ -957,12 +957,18 @@ export function judgeFrames(frames, w, h) {
   // 3 rerolls and the reroll fix prompt fought the format ("hold exact
   // angle, no angle change"). It also never saw color: a channel-swap
   // morph keeps the luma sum, angle 73. Identity/angle authority is the
-  // vision judge dims; vision down is unverified, never a pass. Angle
-  // stays in the score below as a soft consistency signal.
+  // vision judge dims; vision down is unverified, never a pass.
+  // Angle out of the score too (Jan 1 07:55): motion and wheel saturate
+  // at 100 on every winner, so the 25 percent angle term was the only
+  // differentiator in best-take picking and it ranked the least
+  // transition highest (carbon angle 0 scored 72, edit2 angle 45 scored
+  // 84, rejected c63s angle 77). Weight moved to motion, wheel and
+  // flicker; pixel score saturates on real takes and the vision judge
+  // (55 percent of combined) ranks realism. Angle stays reported.
   if (wheel < 10) fails.push("wheel zone still");
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
-  const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
+  const rawScore = Math.round(motion * 0.45 + wheel * 0.3 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.15);
   const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeCropGate || emptyFgGate || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
   return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, edgePersist, edgeCropGate, redY, fgGrad, emptyFgGate, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, dcaEdgeGate, frozenEdgeGate, slowOverlayGate, grainWeaveGate, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
@@ -1106,7 +1112,6 @@ export function rerollFix(judge) {
   const fixes = {
     "near-static": "strong continuous forward motion from first frame, car clearly moving, background streaming past",
     "stills fake": "real video motion, wheels turning, reflections and background changing with parallax, never a panned or zoomed still image",
-    "angle or color drift": "hold exact rear three-quarter angle and exact car color every frame, no angle change",
     "wheel zone still": "wheels clearly turning with road speed, black wheels readable, tire rotation visible",
     "possible text or watermark": "completely clean frame, zero text zero watermark zero logo zero plate letters",
     "vision below bar": "photoreal real car, real camera footage look, wet reflections, no CGI smoothness",
@@ -1142,7 +1147,7 @@ export function rerollFix(judge) {
     "soft car band": "crisp sharp detail on the car, readable panel edges, wheel spokes and taillight segments, tack sharp focus locked on the car, never soft blurry mush",
   };
   const parts = (judge?.fails || []).map((f) => fixes[f] || fixes[Object.keys(fixes).find((k) => f.startsWith(k))]).filter(Boolean);
-  return parts.length ? ` Fix: ${parts.join(", ")}.` : " Stronger motion, angle held, wheels turning, zero text.";
+  return parts.length ? ` Fix: ${parts.join(", ")}.` : " Stronger motion, same car identity held, wheels turning, zero text.";
 }
 
 // Prompt lint (Dec 29 13:55): v13 leg1 prompt contradicted itself
