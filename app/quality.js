@@ -773,7 +773,19 @@ export function judgeFrames(frames, w, h) {
     corrs.sort((x, y) => x - y);
     const align = corrs.length
       ? Math.round(corrs[Math.floor(corrs.length / 2)] * 1000) / 1000 : null;
-    const mags = gray.map(gradOf), n = gray.length;
+    // Per-frame magnitude normalization (Dec 31 23:55): stacked
+    // shake+blotch+exposure-pulse morph evaded the raw gate, gain
+    // inflated edgeCv to 0.816 past 0.78. Global gain scales every
+    // gradient equally, so divide each frame's magnitudes by their
+    // mean first (cv denominator rescales +1 to +0.01). Normalized
+    // probe, 17 frames: ea<0.16 fakes ec max 0.805 (stack3), blotch
+    // 0.702/0.766, stack1 0.770; real ea<0.16 clips ec 0.903+
+    // (edit2), Porsche 0.160/0.905. Gate ec < 0.84.
+    const mags = gray.map((g) => {
+      const m = gradOf(g);
+      const mean = m.reduce((s2, v) => s2 + v, 0) / m.length;
+      return mean > 0 ? m.map((v) => v / mean) : m;
+    }), n = gray.length;
     const means = new Float64Array(w * h);
     for (const m of mags) for (let i = 0; i < w * h; i++) means[i] += m[i] / n;
     const thr = [...means].sort((x, y) => x - y)[Math.floor(w * h * 0.75)];
@@ -782,7 +794,7 @@ export function judgeFrames(frames, w, h) {
       if (means[i] <= thr) continue;
       let v = 0;
       for (const m of mags) v += (m[i] - means[i]) ** 2;
-      cvs.push(Math.sqrt(v / n) / (means[i] + 1));
+      cvs.push(Math.sqrt(v / n) / (means[i] + 0.01));
     }
     cvs.sort((x, y) => x - y);
     const cv = cvs.length
@@ -800,7 +812,7 @@ export function judgeFrames(frames, w, h) {
     if (!fails.includes("stills fake")) fails.push("stills fake");
   }
   if (edge.align !== null && edge.align < 0.16
-    && edge.cv !== null && edge.cv < 0.78
+    && edge.cv !== null && edge.cv < 0.84
     && edge.grayMotion !== null && edge.grayMotion > 7.5
     && !fails.includes("stills fake")) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
