@@ -279,13 +279,16 @@ class TestJudgeAndPan(unittest.TestCase):
         # real handheld motion so these asserts isolate the cast cap.
         neutral = dict(neutral, motion=15.0, tile_ratio=0.65, flicker=20.0,
                        tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
-                       edge_cv=0.9, delta_corr_aligned=0.0)
+                       edge_cv=0.9, delta_corr_aligned=0.0,
+                       pc1_share_aligned=0.5, pc12_share_aligned=0.7)
         warm = dict(warm, motion=15.0, tile_ratio=0.65, flicker=20.0,
                        tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
-                       edge_cv=0.9, delta_corr_aligned=0.0)
+                       edge_cv=0.9, delta_corr_aligned=0.0,
+                       pc1_share_aligned=0.5, pc12_share_aligned=0.7)
         blue = dict(blue, motion=15.0, tile_ratio=0.65, flicker=20.0,
                        tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
-                       edge_cv=0.9, delta_corr_aligned=0.0)
+                       edge_cv=0.9, delta_corr_aligned=0.0,
+                       pc1_share_aligned=0.5, pc12_share_aligned=0.7)
         self.assertLessEqual(jc.clip_score(warm, night), 25.0)
         self.assertLessEqual(jc.clip_score(blue, night), 25.0)
         self.assertGreater(jc.clip_score(neutral, night),
@@ -739,6 +742,31 @@ class TestJudgeAndPan(unittest.TestCase):
         # Real-clip ceiling profile (sightings pc1 0.751) passes.
         self.assertGreater(jc.clip_score(
             dict(fake, pc1_share_aligned=0.751, edge_cv=0.9),
+            "slow dolly in"), 25.0)
+
+    def test_three_keyframe_morph_capped_on_rank_alone(self):
+        # Dec 31: a 3-keyframe morph spans only two dimensions once
+        # shake is aligned out, pc12 0.978-0.994 (incl. noise sigma
+        # 2-12 and boomerang variants), while real clips measure
+        # <= 0.872 (28 cars clips max gtr-handheld-v2, winners
+        # <= 0.848). Gate pc12 > 0.93 past motion 3 caps it even if
+        # delta direction is disguised (dca set low here on purpose).
+        import judge_compare as jc
+        fake = {"motion": 16.073, "luma": 150.0, "frozen_share": 0.0,
+                "sharpness": 6.5, "flicker": 25.0, "late_luma": 145.0,
+                "collapse_ratio": 0.9, "contrast_std": 40.0,
+                "blue_excess": 0.1, "warm_excess": 7.0,
+                "stills_ratio": 0.93, "tile_ratio": 0.82,
+                "tile_ratio_norm": 0.87, "cv_range": 0.17,
+                "tile_ratio_local": 0.86,
+                "tile_ratio_denoised": 0.87, "delta_corr": 0.3,
+                "delta_corr_aligned": 0.3, "pc1_share_aligned": 0.806,
+                "pc12_share_aligned": 0.978,
+                "edge_align": 0.57, "edge_cv": 0.9}
+        self.assertLessEqual(jc.clip_score(fake, "slow dolly in"), 25.0)
+        # Real-clip ceiling profile (gtr-handheld-v2 pc12 0.872) passes.
+        self.assertGreater(jc.clip_score(
+            dict(fake, pc12_share_aligned=0.872),
             "slow dolly in"), 25.0)
 
     def test_judge_samples_whole_clip_not_first_6s(self):

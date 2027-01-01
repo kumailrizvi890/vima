@@ -337,7 +337,26 @@ def delta_corr_aligned(grays, aligned=None):
                       else _aligned_frames(grays))
 
 
-def pc1_share_aligned(grays, aligned=None, w=64, h=64):
+def pc_shares_aligned(grays, aligned=None, w=64, h=64):
+    """(pc1, pc12) shares of aligned-frame variance, or (None, None).
+
+    pc1: share on the first principal axis (see pc1_share_aligned).
+    pc12: share on the first two axes. A k-keyframe morph lives in
+    the (k-1)-dimensional span of its stills once shake is aligned
+    out, so a 3-keyframe morph is two-dimensional however it is
+    shaken, noised or boomeranged: measured Dec 31 pc12 0.978-0.994
+    for 3-keyframe flow morphs (incl. noise sigma 2-12 and
+    boomerang variants, which delta_corr_aligned also catches but
+    only through delta direction, not rank). Real clips spread
+    variance wider: winners 0.697-0.848, 28 cars clips max 0.872
+    (gtr-handheld-v2), rejected real takes 0.571/0.781. 5-keyframe
+    morphs measure 0.879-0.896, inside the real range, so pc12
+    cannot gate those; delta_corr_aligned still caps them."""
+    pc1, pc12 = _pc_shares_aligned(grays, aligned, w, h)
+    return pc1, pc12
+
+
+def _pc_shares_aligned(grays, aligned=None, w=64, h=64):
     """Share of aligned-frame variance on the first principal axis.
 
     A 2-keyframe morph lives on the line between its two stills, so
@@ -355,7 +374,7 @@ def pc1_share_aligned(grays, aligned=None, w=64, h=64):
     32x32, at most 36 frames, Gram-matrix power iteration.
     None under 4 frames or near-zero variance."""
     if len(grays) < 4:
-        return None
+        return None, None
     frames = aligned if aligned is not None else _aligned_frames(grays)
     if len(frames) > 36:
         step = (len(frames) - 1) / 35.0
@@ -371,7 +390,7 @@ def pc1_share_aligned(grays, aligned=None, w=64, h=64):
     x = [[f[i] - mean[i] for i in range(d)] for f in small]
     total = sum(v * v for row in x for v in row)
     if total < 1.0:
-        return None
+        return None, None
     gram = [[sum(a * b for a, b in zip(x[i], x[j])) for j in range(n)]
             for i in range(n)]
     v = [1.0 / math.sqrt(n)] * n
@@ -381,7 +400,29 @@ def pc1_share_aligned(grays, aligned=None, w=64, h=64):
         v = [t / norm for t in nxt]
     lam = sum(v[i] * sum(gram[i][j] * v[j] for j in range(n))
               for i in range(n))
-    return round(lam / total, 3)
+    # Second axis by deflation: subtract lam * v v^T and power
+    # iterate again from a start orthogonalized against v.
+    gram2 = [[gram[i][j] - lam * v[i] * v[j] for j in range(n)]
+             for i in range(n)]
+    u = [1.0 / math.sqrt(n)] * n
+    proj = sum(a * b for a, b in zip(u, v))
+    u = [a - proj * b for a, b in zip(u, v)]
+    norm = math.sqrt(sum(t * t for t in u))
+    if norm < 1e-9:
+        return round(lam / total, 3), round(lam / total, 3)
+    u = [t / norm for t in u]
+    for _ in range(60):
+        nxt = [sum(gram2[i][j] * u[j] for j in range(n)) for i in range(n)]
+        norm = math.sqrt(sum(t * t for t in nxt)) or 1.0
+        u = [t / norm for t in nxt]
+    lam2 = sum(u[i] * sum(gram2[i][j] * u[j] for j in range(n))
+               for i in range(n))
+    return (round(lam / total, 3),
+            round((lam + max(lam2, 0.0)) / total, 3))
+
+
+def pc1_share_aligned(grays, aligned=None, w=64, h=64):
+    return _pc_shares_aligned(grays, aligned, w, h)[0]
 
 
 def edge_align(grays, w=64, h=64):
@@ -560,6 +601,14 @@ def layered_still_problem(stats, prompt=""):
     pc1 = stats.get("pc1_share_aligned")
     if pc1 is not None and pc1 > 0.85 and stats.get("motion", 0.0) > 3.0:
         return "layered still"
+    # A 3-keyframe morph is two-dimensional once shake is aligned
+    # out (pc12 0.978-0.994 incl. noise/boomerang variants) while
+    # real clips measure <= 0.872 across winners and 28 cars clips,
+    # so 0.93 caps it on rank alone, independent of delta direction.
+    # 5-keyframe morphs (0.879-0.896) stay delta_corr_aligned's job.
+    pc12 = stats.get("pc12_share_aligned")
+    if pc12 is not None and pc12 > 0.93 and stats.get("motion", 0.0) > 3.0:
+        return "layered still"
     tn = stats.get("tile_ratio_norm")
     if tn is not None:
         cv = stats.get("cv_range")
@@ -620,6 +669,7 @@ def frame_stats(frames):
     stds = sorted(frame_stds)
     contrast = stds[len(stds) // 2] if stds else 0.0
     aligned = _aligned_frames(grays) if len(grays) >= 4 else None
+    pc1_share, pc12_share = pc_shares_aligned(grays, aligned)
     return {"motion": round(motion, 3), "luma": round(luma, 2),
             "frozen_share": round(frozen, 3), "frames": len(frames),
             "sharpness": round(sharpness, 3), "flicker": round(flicker, 2),
@@ -636,7 +686,8 @@ def frame_stats(frames):
                 [_box_blur([float(x) for x in g], r=1) for g in grays])),
             "delta_corr": delta_corr(grays),
             "delta_corr_aligned": delta_corr_aligned(grays, aligned),
-            "pc1_share_aligned": pc1_share_aligned(grays, aligned),
+            "pc1_share_aligned": pc1_share,
+            "pc12_share_aligned": pc12_share,
             "edge_align": edge_align(grays),
             "edge_cv": edge_cv(grays),
             # Histogram-shape range: std/mean per frame. Global gain
