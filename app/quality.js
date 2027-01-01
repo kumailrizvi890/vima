@@ -1176,7 +1176,14 @@ export function visionFails(vision) {
   // Finite check too (Dec 29): NaN and Infinity are typeof number and
   // every NaN comparison is false, so both passed all dims before.
   const dim = (k) => (Number.isFinite(d[k]) ? d[k] : 0);
-  if (!vision || !Number.isFinite(vision.score) || vision.score < 55 || vision.score > 100 || dim("angle") < 50 || dim("wheels") < 55)
+  // Realism gated (Jan 1 09:55): realism was scored but never failed,
+  // so a CGI take (realism 20, inflated score 92) passed combined 93
+  // and beat a clean realism-85 take, exactly the below-Porsche-bar
+  // ship this loop exists to stop. Route prompt caps studio CGI
+  // realism at 45; gate under 55 like identity/wheels. Transition
+  // stays ungated: it is conditional (drive leg has none), gating it
+  // here would false-fail every leg 2.
+  if (!vision || !Number.isFinite(vision.score) || vision.score < 55 || vision.score > 100 || dim("angle") < 50 || dim("wheels") < 55 || dim("realism") < 55)
     fails.push("vision below bar");
   if (dim("identity") < 55) fails.push("identity morph");
   if (dim("environment") < 45) fails.push("wrong environment");
@@ -1205,6 +1212,7 @@ export function sanitizeVision(out, mode) {
       dims[k] = clamp(out.dims?.[k]);
     let cap = 100;
     if (out.text !== false || dims.textFree < 70) cap = Math.min(cap, 40);
+    if (dims.realism < 55) cap = Math.min(cap, 40);
     if (dims.identity < 55) cap = Math.min(cap, 40);
     if (dims.environment < 45) cap = Math.min(cap, 40);
     if (dims.camera < 40) cap = Math.min(cap, 45);
