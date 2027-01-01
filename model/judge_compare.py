@@ -588,6 +588,12 @@ def layered_still_problem(stats, prompt=""):
     dca = stats.get("delta_corr_aligned")
     if dca is not None and dca > 0.47:
         return "layered still"
+    # Stutter morph evaded the app judge Jan 1 (held 3 frames +
+    # noise + shake: app dca 0.457, edgeCv 0.836). Conjunctive
+    # dca > 0.40 with edge_cv < 0.85 caps it; real dca max 0.349
+    # across winners and 28 cars clips keeps the pair safe here.
+    if dca is not None and dca > 0.40 and ec is not None and ec < 0.85:
+        return "layered still"
     # Low-amplitude shake morph evaded that gate Dec 31: amp-3 shake
     # scored 70.17 slow (motion 8.307, delta_corr_aligned 0.363),
     # above the stealth winner 65.39, and lowering the 0.47 gate

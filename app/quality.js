@@ -815,6 +815,19 @@ export function judgeFrames(frames, w, h) {
     && edge.cv !== null && edge.cv < 0.84
     && edge.grayMotion !== null && edge.grayMotion > 7.5
     && !fails.includes("stills fake")) fails.push("stills fake");
+  // Stutter gate (Jan 1 00:55): morph held 3 frames + noise10 + shake6
+  // evaded every stills gate (dca 0.457 just under 0.47, edgeAlign
+  // 0.198 past the conjunctive edge gate, pc1234 0.936). Its deltas
+  // still point one way and its edges still stay put, so dca over
+  // 0.40 with edgeCv under 0.85 hard-fails. Neither half alone is
+  // safe: real dca reaches 0.349 across 28 cars clips (model judge)
+  // and rejected-real edgeCv reaches 0.831, but no winner/real clip
+  // in corpus fails both (winners dca max -0.031 at 17 frames,
+  // edgeCv min 0.858). Sweep/temp/chroma/grain fakes the same cycle
+  // were already caught by dca/warp/align gates.
+  const dcaEdgeGate = morph.dca !== null && morph.dca > 0.40
+    && edge.cv !== null && edge.cv < 0.85;
+  if (dcaEdgeGate && !fails.includes("stills fake")) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
   if (affineRatio !== null && affineRatio < 0.35 && !fails.includes("stills fake")) fails.push("stills fake");
   if (warpRatio !== null && warpRatio < 0.40 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -845,7 +858,7 @@ export function judgeFrames(frames, w, h) {
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
   const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, score, fails, pass: fails.length === 0,
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, dcaEdgeGate, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
