@@ -716,6 +716,31 @@ class TestJudgeAndPan(unittest.TestCase):
             dict(fake, delta_corr_aligned=0.349, edge_cv=0.9),
             "slow dolly in"), 25.0)
 
+    def test_low_amp_shake_morph_cannot_evade_layered_gate(self):
+        # Dec 31: low-amplitude shake (amp 3) 2-keyframe flow morph
+        # scored 70.17 under a slow-dolly prompt, above the stealth
+        # winner 65.39: delta_corr_aligned only 0.363, under the 0.47
+        # gate, and lowering that gate false-caps real c63-carbon at
+        # 0.349. Aligned PC1 share separates it: 2-keyframe morphs
+        # 0.933-0.985 at shake amp 0-12, real clips <= 0.751 (winners
+        # and 28 cars clips). Gate 0.85 past motion 3, any prompt.
+        import judge_compare as jc
+        fake = {"motion": 8.307, "luma": 156.43, "frozen_share": 0.0,
+                "sharpness": 6.88, "flicker": 28.35, "late_luma": 147.39,
+                "collapse_ratio": 0.863, "contrast_std": 40.06,
+                "blue_excess": 0.14, "warm_excess": 7.15,
+                "stills_ratio": 0.93, "tile_ratio": 0.824,
+                "tile_ratio_norm": 0.876, "cv_range": 0.176,
+                "tile_ratio_local": 0.868,
+                "tile_ratio_denoised": 0.873, "delta_corr": 0.348,
+                "delta_corr_aligned": 0.363, "pc1_share_aligned": 0.971,
+                "edge_align": 0.568, "edge_cv": 0.599}
+        self.assertLessEqual(jc.clip_score(fake, "slow dolly in"), 25.0)
+        # Real-clip ceiling profile (sightings pc1 0.751) passes.
+        self.assertGreater(jc.clip_score(
+            dict(fake, pc1_share_aligned=0.751, edge_cv=0.9),
+            "slow dolly in"), 25.0)
+
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
         # at 6s scored 96.22, collapse 0.996, and its sheet (frames

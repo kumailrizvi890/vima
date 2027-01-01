@@ -291,23 +291,8 @@ def delta_corr(grays):
     return round(corrs[len(corrs) // 2], 3)
 
 
-def delta_corr_aligned(grays, w=64, h=64):
-    """delta_corr after removing global camera shift per frame pair.
-
-    A morph/crossfade between stills changes every pixel in one fixed
-    direction (toward the next still), so consecutive deltas correlate
-    near +1: measured Dec 31 unshaken flow/crossfade morphs 0.93-0.999.
-    Handheld shake hides that (flow2+shake delta_corr -0.046, scored
-    81.07 under a slow-dolly prompt, just under the Porsche bar 81.3),
-    but shake is one global shift per frame, so aligning each frame to
-    the first by cumulative best integer shift restores the morph
-    signature: shaken morphs 0.591-0.906. Real clips stay low because
-    subject motion and parallax do not push one way: winners
-    -0.195..0.04, 28 cars clips max 0.349 (c63-carbon, whose raw
-    delta_corr 0.561 would false-cap on the unaligned stat), v17
-    0.312 raw -> 0.055 aligned. None under 4 frames."""
-    if len(grays) < 4:
-        return None
+def _aligned_frames(grays, w=64, h=64):
+    """Each frame shifted by cumulative best integer camera shift."""
     aligned = [grays[0]]
     cx = cy = 0
     for a, b in zip(grays, grays[1:]):
@@ -328,7 +313,75 @@ def delta_corr_aligned(grays, w=64, h=64):
         aligned.append([b[min(h - 1, max(0, y + cy)) * w
                           + min(w - 1, max(0, x + cx))]
                         for y in range(h) for x in range(w)])
-    return delta_corr(aligned)
+    return aligned
+
+
+def delta_corr_aligned(grays, aligned=None):
+    """delta_corr after removing global camera shift per frame pair.
+
+    A morph/crossfade between stills changes every pixel in one fixed
+    direction (toward the next still), so consecutive deltas correlate
+    near +1: measured Dec 31 unshaken flow/crossfade morphs 0.93-0.999.
+    Handheld shake hides that (flow2+shake delta_corr -0.046, scored
+    81.07 under a slow-dolly prompt, just under the Porsche bar 81.3),
+    but shake is one global shift per frame, so aligning each frame to
+    the first by cumulative best integer shift restores the morph
+    signature: shaken morphs 0.591-0.906. Real clips stay low because
+    subject motion and parallax do not push one way: winners
+    -0.195..0.04, 28 cars clips max 0.349 (c63-carbon, whose raw
+    delta_corr 0.561 would false-cap on the unaligned stat), v17
+    0.312 raw -> 0.055 aligned. None under 4 frames."""
+    if len(grays) < 4:
+        return None
+    return delta_corr(aligned if aligned is not None
+                      else _aligned_frames(grays))
+
+
+def pc1_share_aligned(grays, aligned=None, w=64, h=64):
+    """Share of aligned-frame variance on the first principal axis.
+
+    A 2-keyframe morph lives on the line between its two stills, so
+    once camera shake is aligned out nearly all frame-to-frame
+    variance is one-dimensional, whatever the shake amplitude.
+    Measured Dec 31: 2-keyframe flow morphs 0.933-0.985 at shake
+    amp 0-12, including the low-amp variant (amp 3, motion 8.307)
+    that scored 70.17 under a slow-dolly prompt with
+    delta_corr_aligned only 0.363, under its 0.47 gate and above
+    the stealth winner 65.39. Real clips spread variance over
+    subject motion, parallax and lighting: winners 0.46-0.751,
+    28 cars clips max 0.751, rejected real takes 0.42/0.638.
+    3+ keyframe morphs measure 0.52-0.82 here but delta_corr_aligned
+    already caps those. Frames blurred r=2 and block-averaged to
+    32x32, at most 36 frames, Gram-matrix power iteration.
+    None under 4 frames or near-zero variance."""
+    if len(grays) < 4:
+        return None
+    frames = aligned if aligned is not None else _aligned_frames(grays)
+    if len(frames) > 36:
+        step = (len(frames) - 1) / 35.0
+        frames = [frames[round(i * step)] for i in range(36)]
+    small = []
+    for g in frames:
+        blur = _box_blur([float(x) for x in g], r=2)
+        small.append([sum(blur[(2 * y + dy) * w + 2 * x + dx]
+                          for dy in (0, 1) for dx in (0, 1)) / 4.0
+                      for y in range(h // 2) for x in range(w // 2)])
+    n, d = len(small), len(small[0])
+    mean = [sum(f[i] for f in small) / n for i in range(d)]
+    x = [[f[i] - mean[i] for i in range(d)] for f in small]
+    total = sum(v * v for row in x for v in row)
+    if total < 1.0:
+        return None
+    gram = [[sum(a * b for a, b in zip(x[i], x[j])) for j in range(n)]
+            for i in range(n)]
+    v = [1.0 / math.sqrt(n)] * n
+    for _ in range(60):
+        nxt = [sum(gram[i][j] * v[j] for j in range(n)) for i in range(n)]
+        norm = math.sqrt(sum(t * t for t in nxt)) or 1.0
+        v = [t / norm for t in nxt]
+    lam = sum(v[i] * sum(gram[i][j] * v[j] for j in range(n))
+              for i in range(n))
+    return round(lam / total, 3)
 
 
 def edge_align(grays, w=64, h=64):
@@ -494,6 +547,19 @@ def layered_still_problem(stats, prompt=""):
     dca = stats.get("delta_corr_aligned")
     if dca is not None and dca > 0.47:
         return "layered still"
+    # Low-amplitude shake morph evaded that gate Dec 31: amp-3 shake
+    # scored 70.17 slow (motion 8.307, delta_corr_aligned 0.363),
+    # above the stealth winner 65.39, and lowering the 0.47 gate
+    # would false-cap real c63-carbon at 0.349. But a 2-keyframe
+    # morph is one-dimensional once shake is aligned out:
+    # pc1_share_aligned 0.933-0.985 across shake amp 0-12 vs real
+    # clips <= 0.751 (winners and 28 cars clips), so 0.85 caps it
+    # with margin on both sides. Motion-scoped above 3: below that
+    # motion points cannot lift a morph near the bar, and a
+    # near-static real take's variance is noise-shaped.
+    pc1 = stats.get("pc1_share_aligned")
+    if pc1 is not None and pc1 > 0.85 and stats.get("motion", 0.0) > 3.0:
+        return "layered still"
     tn = stats.get("tile_ratio_norm")
     if tn is not None:
         cv = stats.get("cv_range")
@@ -553,6 +619,7 @@ def frame_stats(frames):
                   for g, m in zip(grays, means)]
     stds = sorted(frame_stds)
     contrast = stds[len(stds) // 2] if stds else 0.0
+    aligned = _aligned_frames(grays) if len(grays) >= 4 else None
     return {"motion": round(motion, 3), "luma": round(luma, 2),
             "frozen_share": round(frozen, 3), "frames": len(frames),
             "sharpness": round(sharpness, 3), "flicker": round(flicker, 2),
@@ -568,7 +635,8 @@ def frame_stats(frames):
             "tile_ratio_denoised": tile_ratio(_local_normalized(
                 [_box_blur([float(x) for x in g], r=1) for g in grays])),
             "delta_corr": delta_corr(grays),
-            "delta_corr_aligned": delta_corr_aligned(grays),
+            "delta_corr_aligned": delta_corr_aligned(grays, aligned),
+            "pc1_share_aligned": pc1_share_aligned(grays, aligned),
             "edge_align": edge_align(grays),
             "edge_cv": edge_cv(grays),
             # Histogram-shape range: std/mean per frame. Global gain
