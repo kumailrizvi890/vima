@@ -98,7 +98,7 @@ export function judgeFrames(frames, w, h) {
     || frames.some((f) => !f || f.length < w * h * 4)) {
     return { motion: 0, angle: 0, wheel: 0, textRisk: 0, flicker: 0, loop: null,
       meanLuma: null, lateLuma: null, collapseRatio: null, blueExcess: null,
-      warmExcess: null, roadRedExcess: null, barRunFrac: null, edgeDarkFrac: null,
+      warmExcess: null, roadRedExcess: null, barRunFrac: null, edgeDarkFrac: null, edgePersist: null, edgeCropGate: null,
       redY: null, dupRedRatio: null, darkHoleFrac: null, minLuma: null,
       upperBlueFrac: null, purpleFrac: null, bottomDarkFrac: null, slabRunFrac: null,
       paleUpperFrac: null, upperGrad: null, bandDarkFrac: null, alignResidual: null,
@@ -213,6 +213,7 @@ export function judgeFrames(frames, w, h) {
   // legs mean ~0.25, Porsche 0.02. Over 0.18 hard-fails (whole car
   // with margin rule); tunnel pillars alone rarely fill the band.
   let barRunFrac = 0, edgeDarkL = 0, edgeDarkR = 0, edgeN = 0;
+  let edgePersistL = 0, edgePersistR = 0;
   for (const f of frames) {
     for (let y = Math.floor(h * 0.2); y < Math.floor(h * 0.75); y++) {
       let run = 0;
@@ -222,16 +223,28 @@ export function judgeFrames(frames, w, h) {
         if (run / w > barRunFrac) barRunFrac = run / w;
       }
     }
+    let frameDarkL = 0, frameDarkR = 0, frameEdgeN = 0;
     for (let y = y0; y < y1; y++) for (const x of [0, 1, w - 2, w - 1]) {
       const i = (y * w + x) * 4;
       if (0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2] < 30) {
-        if (x < 2) edgeDarkL++; else edgeDarkR++;
+        if (x < 2) { edgeDarkL++; frameDarkL++; } else { edgeDarkR++; frameDarkR++; }
       }
-      edgeN++;
+      edgeN++; frameEdgeN++;
     }
+    if (frameDarkL / Math.max(1, frameEdgeN / 2) > 0.18) edgePersistL++;
+    if (frameDarkR / Math.max(1, frameEdgeN / 2) > 0.18) edgePersistR++;
   }
   barRunFrac = Math.round(barRunFrac * 1000) / 1000;
   const edgeDarkFrac = Math.round(Math.max(edgeDarkL, edgeDarkR) / Math.max(1, edgeN / 2) * 1000) / 1000;
+  // Edge-crop scope (Jan 1 05:55): aggregate edgeDark capped winners
+  // carbon/sightings/edit2 (0.217-0.356) whose dark edge is transitional
+  // (diecast-to-real scale grow, dark background only part of the take).
+  // Per-frame persistence separates: winners dark-edge in at most 0.59 of
+  // frames, true crops c63s/stealth/gtrfinal in 0.76-1.00. Crop fail now
+  // needs edgeDark over 0.18 AND persistence over 0.62. A crop present in
+  // under 62 percent of frames evades this gate (other gates still apply).
+  const edgePersist = Math.round(Math.max(edgePersistL, edgePersistR) / Math.max(1, frames.length) * 1000) / 1000;
+  const edgeCropGate = edgeDarkFrac > 0.18 && edgePersist > 0.62;
   // Stills-fake gate (Dec 28 22:55): a panned still passed every pixel
   // gate (synthetic Ken Burns on ref: motion 53, angle 53, wheel 34).
   // A translated still aligns away: best integer shift (-5..5 at judge
@@ -245,7 +258,7 @@ export function judgeFrames(frames, w, h) {
   // Takes that clear the cheap gates still get the full search.
   const capDoomed = meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45)
     || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18
-    || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || bandDarkFrac > 0.55;
+    || barRunFrac > 0.35 || edgeCropGate || bandDarkFrac > 0.55;
   const gray = capDoomed ? [] : frames.map((f) => {
     const g = new Float32Array(w * h);
     for (let i = 0, p = 0; p < w * h; i += 4, p++)
@@ -924,7 +937,7 @@ export function judgeFrames(frames, w, h) {
   if (warmExcess > 14) fails.push(`warm color shift (warm excess ${warmExcess})`);
   if (roadRedExcess > 18) fails.push(`saturated red road (road red excess ${roadRedExcess})`);
   if (barRunFrac > 0.35) fails.push(`full-width light bar (bar run ${barRunFrac})`);
-  if (edgeDarkFrac > 0.18) fails.push(`car cropped at frame edge (edge dark ${edgeDarkFrac})`);
+  if (edgeCropGate) fails.push(`car cropped at frame edge (edge dark ${edgeDarkFrac}, persist ${edgePersist})`);
   if (emptyFgGate) fails.push(`empty foreground subject too high (redY ${redY}, fgGrad ${fgGrad})`);
   if (dupRedRatio > 0.25) fails.push(`second car duplicate taillights (dupRed ${dupRedRatio})`);
   if (darkHoleFrac > 0.10) fails.push(`dark hole mid-shot (darkHole ${darkHoleFrac}, min luma ${minLuma})`);
@@ -943,8 +956,8 @@ export function judgeFrames(frames, w, h) {
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || emptyFgGate || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, fgGrad, emptyFgGate, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, dcaEdgeGate, frozenEdgeGate, slowOverlayGate, grainWeaveGate, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeCropGate || emptyFgGate || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, edgePersist, edgeCropGate, redY, fgGrad, emptyFgGate, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, dcaEdgeGate, frozenEdgeGate, slowOverlayGate, grainWeaveGate, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
