@@ -1441,3 +1441,18 @@ export const GENERATION_PLAN = {
   enginesFree: ["Kaggle VACE 1.3B depth", "HF ZeroGPU Wan2.2 Lightning token", "Wan2.2 TI2V-5B Kaggle", "LTX/FramePack fallback"],
   loraSmoke: "100 steps Wan2.1-1.3B rank16 Kaggle T4, then base-vs-LoRA judge before serving",
 };
+
+// Single-take notice (Jan 1 14:55): main Generate said "Done" even when
+// judge verdict was reroll (text/stills fake capped 40) and judge was
+// never saved to Library. Honest label + saved verdict, no quota burn.
+export function takeNotice(judge, extra = "") {
+  if (!judge) return `Saved to your library, judge unverified (judge unavailable).${extra}`;
+  const s = `Judge ${judge.score ?? judge.motion}/100 (${judge.verdict}).`;
+  if (judge.pass) return `Done. ${s} Saved to your library.${extra}`;
+  if (judge.unverified) return `Saved to your library, judge unverified. ${s}${extra}`;
+  return `Saved to your library but below judge bar, not postable, reroll recommended. ${s}${extra}`;
+}
+export function judgeMeta(judge) {
+  return judge ? { motion: judge.motion, score: judge.score ?? judge.motion,
+    pass: !!judge.pass, unverified: !!judge.unverified, verdict: judge.verdict } : null;
+}

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
@@ -789,8 +789,8 @@ export default function Home() {
           setBusy("Vima is judging the take…");
           const judge = await judgeClip(blob);
           await saveClip(blob, { preset, model: "Vima-1", mode: "freeai", type: "video", ext: "mp4", prompt,
-            route: { ...route, engine: "vima1" } });
-          setNotice(`Done.${judge ? ` Judge: ${judge.motion}/100 motion (${judge.verdict}).` : ""} Saved to your library.`);
+            route: { ...route, engine: "vima1" }, judge: judgeMeta(judge) });
+          setNotice(takeNotice(judge));
           setBusy(""); setProgress(0); return;
         } catch (e) { /* Vima-1 offline -> reroute silently */ }
       }
@@ -802,8 +802,8 @@ export default function Home() {
           if (!r.ok) throw new Error(`Pollinations ${r.status}`);
           const blob = await r.blob();
           const judge = await judgeClip(blob);
-          await saveClip(blob, { preset, model: route.capability, mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: "pollinations" } });
-          setNotice(`Done.${judge ? ` Judge: ${judge.motion}/100 motion (${judge.verdict}).` : ""} Saved to your library.`);
+          await saveClip(blob, { preset, model: route.capability, mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: "pollinations" }, judge: judgeMeta(judge) });
+          setNotice(takeNotice(judge));
           setBusy(""); setProgress(0); return;
         } catch (e) { /* fall through to HF chain */ }
       }
@@ -822,8 +822,8 @@ export default function Home() {
           gatewayRecord(space.id, true);
           const judge = await judgeClip(rawBlob); // raw: finish shake must not fake motion
           const blob = await finishClip(rawBlob);
-          await saveClip(blob, { preset, model: CAPABILITY[space.id] || "Vima Motion", mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: space.id } });
-          setNotice(`Done, ${route.capability}.${judge ? ` Judge: ${judge.motion}/100 motion (${judge.verdict}).` : ""}${shots.length > 1 ? ` Beat 1 of ${shots.length}: generate the rest, then stitch in Scenebuilder.` : ""} Saved to your library.`);
+          await saveClip(blob, { preset, model: CAPABILITY[space.id] || "Vima Motion", mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: space.id }, judge: judgeMeta(judge) });
+          setNotice(takeNotice(judge, shots.length > 1 ? ` Beat 1 of ${shots.length}: generate the rest, then stitch in Scenebuilder.` : ""));
           setBusy(""); setProgress(0); return;
         } catch (e) {
           gatewayRecord(space.id, false);
