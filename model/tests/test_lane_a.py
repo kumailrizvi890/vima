@@ -796,6 +796,36 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertGreater(jc.clip_score(
             dict(fake, edge_cv=0.9), "handheld snow"), 25.0)
 
+    def test_dof_rack_slow_overlay_capped(self):
+        # Jan 1 02:55: depth-of-field rack fake (sharp band sweeping
+        # a blurred frozen still + shake) evaded every app-judge
+        # stills gate cap-bypassed (edgeAlign 0.660, edgeCv 0.503,
+        # grayMotion 10.01 under the frozen-edge motion scope,
+        # alignResidual 0.537 vs 28 real clips at 0.698+). App judge
+        # gained slowOverlayGate (alignResidual < 0.62 with edgeCv
+        # < 0.65 past grayMotion 7.5); model judge already caps the
+        # measured profile via tile_ratio_local 0.446. Pin it here
+        # so parity holds at slow and handheld prompts alike.
+        import judge_compare as jc
+        fake = {"motion": 9.743, "luma": 150.0, "frozen_share": 0.0,
+                "sharpness": 6.5, "flicker": 25.0, "late_luma": 145.0,
+                "collapse_ratio": 0.9, "contrast_std": 40.0,
+                "blue_excess": 0.1, "warm_excess": 7.0,
+                "stills_ratio": 0.516, "tile_ratio": 0.82,
+                "tile_ratio_norm": 0.87, "cv_range": 0.17,
+                "tile_ratio_local": 0.446,
+                "tile_ratio_denoised": 0.87, "delta_corr": 0.0,
+                "delta_corr_aligned": 0.062, "pc1_share_aligned": 0.636,
+                "pc12_share_aligned": 0.851,
+                "edge_align": 0.554, "edge_cv": 0.482}
+        self.assertLessEqual(jc.clip_score(fake, "slow dolly in"), 25.0)
+        self.assertLessEqual(jc.clip_score(fake, "handheld snow"), 25.0)
+        # Slow real profile (rs6-snow tile_ratio_local 0.712,
+        # edge_cv 0.520) passes at a slow prompt.
+        self.assertGreater(jc.clip_score(
+            dict(fake, tile_ratio_local=0.712, edge_cv=0.520),
+            "slow dolly in"), 25.0)
+
     def test_judge_samples_whole_clip_not_first_6s(self):
         # Old cap: 18 frames at fps=3 = first 6s only. A 12s clip dying
         # at 6s scored 96.22, collapse 0.996, and its sheet (frames
