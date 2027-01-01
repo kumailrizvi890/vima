@@ -605,7 +605,7 @@ export function judgeFrames(frames, w, h) {
   // raised to 17 frames (page.js) and pc1234 > 0.965 added, closing
   // the 5-keyframe shaken morph evasion (12/15 fakes at 9 frames to
   // 13/15; winners/rejected-real fail counts unchanged at 17).
-  // Blotch morphs still evade app judge.
+  // Blotch morphs evaded this gate; edge gate below closes them.
   const morph = (() => {
     if (capDoomed || gray.length < 4 || w < 32 || h < 32)
       return { dca: null, pc1: null, pc12: null, pc1234: null };
@@ -704,8 +704,7 @@ export function judgeFrames(frames, w, h) {
     // frames flow5-shaken pc1234 0.936-0.965 overlaps rejected real
     // v17 0.951; at 17 frames flow5 0.977-0.993 vs winners max 0.932
     // (sightings), rejected real max 0.956 (v17), gate 0.965.
-    // Blotch morphs still evade (0.848/0.855): edge-align is the
-    // model judge's gate, not yet ported.
+    // Blotch morphs evade rank (0.848/0.855); edge gate below.
     const axes = [];
     let g = gram;
     for (let k = 0; k < Math.min(4, n - 1); k++) {
@@ -724,6 +723,74 @@ export function judgeFrames(frames, w, h) {
       (axes.slice(0, k).reduce((s, a) => s + Math.max(a.lam, 0), 0) / total) * 1000) / 1000;
     return { dca, pc1: share(1), pc12: share(2), pc1234: share(4) };
   })();
+  // Edge gate (Dec 31 22:55, ported from model/judge_compare.py
+  // edge_align + edge_cv): blotch morphs evaded the morph gate above
+  // because the additive blotch breaks the low-rank span. But blotch
+  // change lands on flat pixels as much as edges (edgeAlign = median
+  // corr of sqrt|delta| with sqrt gradient magnitude) and its edges
+  // never leave their pixels (edgeCv = median std/mean of gradient
+  // magnitude at strong-edge pixels). Conjunctive on purpose: at
+  // 17-frame sampling neither metric alone separates (winner edit2
+  // edgeAlign 0.144, Porsche 0.160; fake flow5-shake12 edgeCv
+  // 0.825), but blotch fakes fail both (0.109/0.705, 0.103/0.763)
+  // while 5 winners + 2 real + 2 rejected real fail neither pair
+  // (real edgeCv 0.812+, and every real clip with edgeAlign < 0.16
+  // has edgeCv 0.888+). Motion-scoped past gray motion 7.5 like the
+  // model judge: a weak overlay cannot reach the bar anyway.
+  const edge = (() => {
+    if (capDoomed || gray.length < 4)
+      return { align: null, cv: null, grayMotion: null };
+    const gradOf = (a) => {
+      const g = new Float64Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        g[i] = (x ? Math.abs(a[i] - a[i - 1]) : 0)
+          + (y ? Math.abs(a[i] - a[i - w]) : 0);
+      }
+      return g;
+    };
+    const corrs = [];
+    let motionSum = 0;
+    for (let k = 1; k < gray.length; k++) {
+      const a = gray[k - 1], b = gray[k], gr = gradOf(a);
+      let md = 0, mg = 0;
+      const dl = new Float64Array(w * h), gg = new Float64Array(w * h);
+      for (let p = 0; p < w * h; p++) {
+        dl[p] = Math.sqrt(Math.abs(b[p] - a[p]));
+        gg[p] = Math.sqrt(gr[p]);
+        md += dl[p]; mg += gg[p];
+        motionSum += Math.abs(b[p] - a[p]);
+      }
+      md /= w * h; mg /= w * h;
+      let num = 0, vd = 0, vg = 0;
+      for (let p = 0; p < w * h; p++) {
+        num += (dl[p] - md) * (gg[p] - mg);
+        vd += (dl[p] - md) ** 2; vg += (gg[p] - mg) ** 2;
+      }
+      const den = Math.sqrt(vd * vg);
+      if (den) corrs.push(num / den);
+    }
+    corrs.sort((x, y) => x - y);
+    const align = corrs.length
+      ? Math.round(corrs[Math.floor(corrs.length / 2)] * 1000) / 1000 : null;
+    const mags = gray.map(gradOf), n = gray.length;
+    const means = new Float64Array(w * h);
+    for (const m of mags) for (let i = 0; i < w * h; i++) means[i] += m[i] / n;
+    const thr = [...means].sort((x, y) => x - y)[Math.floor(w * h * 0.75)];
+    const cvs = [];
+    for (let i = 0; i < w * h; i++) {
+      if (means[i] <= thr) continue;
+      let v = 0;
+      for (const m of mags) v += (m[i] - means[i]) ** 2;
+      cvs.push(Math.sqrt(v / n) / (means[i] + 1));
+    }
+    cvs.sort((x, y) => x - y);
+    const cv = cvs.length
+      ? Math.round(cvs[Math.floor(cvs.length / 2)] * 1000) / 1000 : null;
+    const grayMotion = Math.round(
+      (motionSum / ((gray.length - 1) * w * h)) * 100) / 100;
+    return { align, cv, grayMotion };
+  })();
   const fails = [];
   if (alignResidual !== null && alignResidual < 0.35) fails.push("stills fake");
   if ((morph.dca !== null && morph.dca > 0.47)
@@ -732,6 +799,10 @@ export function judgeFrames(frames, w, h) {
     || (morph.pc1234 !== null && morph.pc1234 > 0.965)) {
     if (!fails.includes("stills fake")) fails.push("stills fake");
   }
+  if (edge.align !== null && edge.align < 0.16
+    && edge.cv !== null && edge.cv < 0.78
+    && edge.grayMotion !== null && edge.grayMotion > 7.5
+    && !fails.includes("stills fake")) fails.push("stills fake");
   if (zoomRatio !== null && zoomRatio < 0.45 && !fails.includes("stills fake")) fails.push("stills fake");
   if (affineRatio !== null && affineRatio < 0.35 && !fails.includes("stills fake")) fails.push("stills fake");
   if (warpRatio !== null && warpRatio < 0.40 && !fails.includes("stills fake")) fails.push("stills fake");
@@ -762,7 +833,7 @@ export function judgeFrames(frames, w, h) {
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
   const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, score, fails, pass: fails.length === 0,
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
