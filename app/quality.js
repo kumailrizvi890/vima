@@ -404,6 +404,28 @@ export function judgeFrames(frames, w, h) {
   }
   redYs.sort((a, b) => a - b);
   const redY = redYs.length ? Math.round(redYs[Math.floor(redYs.length / 2)] * 1000) / 1000 : null;
+  // Foreground-texture scope (Jan 1 04:55): redY alone rejects the
+  // Porsche snow bar itself (redY 0.453, carbon/sightings/edit2 same,
+  // rs6 0.484), so the reroll loop could never recognize reference
+  // level composition; the gate was calibrated on the diecast ref
+  // (redY 0.78). What made v15 wrong was empty road below the car,
+  // not taillight height. Mean abs luma gradient under y=0.62:
+  // winners 5.94-8.08, rs6 13.07, synthetic empty foreground from
+  // Porsche frames flat 1.12 / blurred 3.36, stealth dark 0.8 (caps
+  // elsewhere). Empty-foreground fail now needs redY under 0.58 AND
+  // fgGrad under 4.5; textured snow/road foreground passes.
+  let fgGradSum = 0, fgGradN = 0;
+  const fgY = Math.floor(h * 0.62);
+  for (const f of frames) {
+    const lum = (x, y) => { const i = (y * w + x) * 4;
+      return 0.299 * f[i] + 0.587 * f[i + 1] + 0.114 * f[i + 2]; };
+    for (let y = fgY; y < h; y++) for (let x = 0; x < w; x++) {
+      if (x < w - 1) { fgGradSum += Math.abs(lum(x, y) - lum(x + 1, y)); fgGradN++; }
+      if (y < h - 1) { fgGradSum += Math.abs(lum(x, y) - lum(x, y + 1)); fgGradN++; }
+    }
+  }
+  const fgGrad = Math.round((fgGradSum / Math.max(1, fgGradN)) * 100) / 100;
+  const emptyFgGate = redY !== null && redY < 0.58 && fgGrad < 4.5;
   // Second-car gate (Dec 29 16:55): v15 grew a second car right of frame
   // late. Its taillights form a bright-red column run separated from the
   // main car, >=25% of main red count, median Y offset >0.04 (farther
@@ -903,7 +925,7 @@ export function judgeFrames(frames, w, h) {
   if (roadRedExcess > 18) fails.push(`saturated red road (road red excess ${roadRedExcess})`);
   if (barRunFrac > 0.35) fails.push(`full-width light bar (bar run ${barRunFrac})`);
   if (edgeDarkFrac > 0.18) fails.push(`car cropped at frame edge (edge dark ${edgeDarkFrac})`);
-  if (redY !== null && redY < 0.58) fails.push(`empty foreground subject too high (redY ${redY})`);
+  if (emptyFgGate) fails.push(`empty foreground subject too high (redY ${redY}, fgGrad ${fgGrad})`);
   if (dupRedRatio > 0.25) fails.push(`second car duplicate taillights (dupRed ${dupRedRatio})`);
   if (darkHoleFrac > 0.10) fails.push(`dark hole mid-shot (darkHole ${darkHoleFrac}, min luma ${minLuma})`);
   if (upperBlueFrac > 0.35) fails.push(`buildings dominate upper frame (upperBlue ${upperBlueFrac})`);
@@ -921,8 +943,8 @@ export function judgeFrames(frames, w, h) {
   if (textRisk > 55) fails.push("possible text or watermark");
   if (flicker > 78) fails.push("flicker");
   const rawScore = Math.round(motion * 0.35 + angle * 0.25 + wheel * 0.2 + (100 - textRisk) * 0.1 + (100 - flicker) * 0.1);
-  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || (redY !== null && redY < 0.58) || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
-  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, dcaEdgeGate, frozenEdgeGate, slowOverlayGate, grainWeaveGate, score, fails, pass: fails.length === 0,
+  const score = (meanLuma < 30 || (collapseRatio < 0.55 && lateLuma < 45) || blueExcess > 22 || warmExcess > 14 || roadRedExcess > 18 || barRunFrac > 0.35 || edgeDarkFrac > 0.18 || emptyFgGate || dupRedRatio > 0.25 || darkHoleFrac > 0.10 || upperBlueFrac > 0.35 || purpleFrac > 0.008 || bottomDarkFrac > 0.08 || slabRunFrac > 0.30 || (paleUpperFrac > 0.45 && upperGrad < 4.5) || (skySat < 12 && skyLuma > 75) || (tailSat !== null && tailFrac > 0.003 && tailSat < 30) || (firstWarm > 5 && firstWarm - lateWarm > 8) || carBandGrad < 2.2 || bandDarkFrac > 0.55 || fails.includes("stills fake")) ? Math.min(rawScore, 40) : rawScore;
+  return { motion, angle, wheel, textRisk, flicker, loop, meanLuma, lateLuma, collapseRatio, blueExcess, warmExcess, roadRedExcess, barRunFrac, edgeDarkFrac, redY, fgGrad, emptyFgGate, dupRedRatio, darkHoleFrac, minLuma, upperBlueFrac, purpleFrac, bottomDarkFrac, slabRunFrac, paleUpperFrac, upperGrad, skySat, skyLuma, tailSat, tailFrac, firstWarm, lateWarm, carBandGrad, bandDarkFrac, alignResidual, zoomRatio, affineRatio, warpRatio, morphDca: morph.dca, morphPc1: morph.pc1, morphPc12: morph.pc12, morphPc1234: morph.pc1234, edgeAlign: edge.align, edgeCv: edge.cv, grayMotion: edge.grayMotion, dcaEdgeGate, frozenEdgeGate, slowOverlayGate, grainWeaveGate, score, fails, pass: fails.length === 0,
     verdict: fails.length ? `reroll: ${fails.join(", ")}` : motion > 45 ? "strong real motion" : "real motion" };
 }
 
