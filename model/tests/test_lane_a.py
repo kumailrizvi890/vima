@@ -1013,6 +1013,34 @@ class TestJudgeCompareDuplicates(unittest.TestCase):
             self.assertIn("duplicate", r["verdict"])
 
 
+class TestJudgePersistsVerdict(unittest.TestCase):
+    def test_compare_writes_judge_json_into_fresh_out_dir(self):
+        # Jan 2 03:55 probe: notebook redirected judge stdout into
+        # compare/judge.json before compare/ existed; shell exit 1,
+        # judge never ran, generation run would lose its verdict.
+        # compare() must persist judge.json itself.
+        import json
+        import subprocess
+        import judge_compare as jc
+        with tempfile.TemporaryDirectory() as d:
+            for side, src in (("base", "testsrc=size=128x128:rate=8"),
+                              ("lora", "smptebars=size=128x128:rate=8")):
+                os.makedirs(os.path.join(d, side))
+                subprocess.run(["ffmpeg", "-y", "-v", "error", "-f",
+                                "lavfi", "-i", src, "-t", "1",
+                                "-pix_fmt", "yuv420p",
+                                os.path.join(d, side, "00.mp4")],
+                               check=True)
+            out = os.path.join(d, "compare")  # does not exist yet
+            r = jc.compare(os.path.join(d, "base"),
+                           os.path.join(d, "lora"), out)
+            saved = json.load(open(os.path.join(out, "judge.json")))
+            self.assertEqual(saved["verdict"], r["verdict"])
+            self.assertEqual(saved["total_pairs"], 1)
+            self.assertEqual(r["judge_json"],
+                             os.path.join(out, "judge.json"))
+
+
 class TestCompareVerdictCompleteness(unittest.TestCase):
     def test_partial_compare_cannot_read_as_lora_win(self):
         # Jan 1 21:55 probe: 1 valid pair of 6, LoRA wins it, verdict

@@ -1001,9 +1001,19 @@ def compare(base_dir, lora_dir, out_dir):
         verdict += (f"; {len(duplicates)} duplicate clip group(s) "
                     f"{duplicates} invalidated their pairs, regenerate "
                     "those clips before any shipping decision")
-    return {"rows": rows, "wins": wins, "verdict": verdict,
-            "valid_pairs": valid, "total_pairs": len(names),
-            "duplicates": duplicates, "sheets": out_dir}
+    result = {"rows": rows, "wins": wins, "verdict": verdict,
+              "valid_pairs": valid, "total_pairs": len(names),
+              "duplicates": duplicates, "sheets": out_dir}
+    # Persist the verdict inside out_dir ourselves. Jan 2 probe: the
+    # Kaggle notebook redirected stdout to compare/judge.json before
+    # compare/ existed, so the shell killed the judge before it ran
+    # and a full generation run produced clips with no verdict or
+    # sheets. Callers must never need to pre-create out_dir.
+    judge_json = os.path.join(out_dir, "judge.json")
+    with open(judge_json, "w") as f:
+        json.dump(result, f, indent=2)
+    result["judge_json"] = judge_json
+    return result
 
 
 def main():
