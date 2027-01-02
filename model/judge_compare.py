@@ -376,9 +376,14 @@ def pc_shares_aligned(grays, aligned=None, w=64, h=64):
     variance wider: winners 0.697-0.848, 28 cars clips max 0.872
     (gtr-handheld-v2), rejected real takes 0.571/0.781. 5-keyframe
     morphs measure 0.879-0.896, inside the real range, so pc12
-    cannot gate those; delta_corr_aligned still caps them."""
-    pc1, pc12 = _pc_shares_aligned(grays, aligned, w, h)
-    return pc1, pc12
+    cannot gate those; delta_corr_aligned still caps them.
+    pc1234 (Jan 2 parity with app/quality.js, which gained it
+    Dec 31): share on the first four axes. A 5-keyframe morph
+    spans four dimensions, so pc1234 near 1.0 caps it on rank
+    alone even when delta direction is disguised; the app gate
+    is pc1234 > 0.965 at 17-frame sampling. This judge samples
+    up to 90 frames, so the same threshold applies here."""
+    return _pc_shares_aligned(grays, aligned, w, h)
 
 
 def _pc_shares_aligned(grays, aligned=None, w=64, h=64):
@@ -399,7 +404,7 @@ def _pc_shares_aligned(grays, aligned=None, w=64, h=64):
     32x32, at most 36 frames, Gram-matrix power iteration.
     None under 4 frames or near-zero variance."""
     if len(grays) < 4:
-        return None, None
+        return None, None, None
     frames = aligned if aligned is not None else _aligned_frames(grays)
     if len(frames) > 36:
         step = (len(frames) - 1) / 35.0
@@ -415,35 +420,43 @@ def _pc_shares_aligned(grays, aligned=None, w=64, h=64):
     x = [[f[i] - mean[i] for i in range(d)] for f in small]
     total = sum(v * v for row in x for v in row)
     if total < 1.0:
-        return None, None
+        return None, None, None
     gram = [[sum(a * b for a, b in zip(x[i], x[j])) for j in range(n)]
             for i in range(n)]
-    v = [1.0 / math.sqrt(n)] * n
-    for _ in range(60):
-        nxt = [sum(gram[i][j] * v[j] for j in range(n)) for i in range(n)]
-        norm = math.sqrt(sum(t * t for t in nxt)) or 1.0
-        v = [t / norm for t in nxt]
-    lam = sum(v[i] * sum(gram[i][j] * v[j] for j in range(n))
-              for i in range(n))
-    # Second axis by deflation: subtract lam * v v^T and power
-    # iterate again from a start orthogonalized against v.
-    gram2 = [[gram[i][j] - lam * v[i] * v[j] for j in range(n)]
-             for i in range(n)]
-    u = [1.0 / math.sqrt(n)] * n
-    proj = sum(a * b for a, b in zip(u, v))
-    u = [a - proj * b for a, b in zip(u, v)]
-    norm = math.sqrt(sum(t * t for t in u))
-    if norm < 1e-9:
-        return round(lam / total, 3), round(lam / total, 3)
-    u = [t / norm for t in u]
-    for _ in range(60):
-        nxt = [sum(gram2[i][j] * u[j] for j in range(n)) for i in range(n)]
-        norm = math.sqrt(sum(t * t for t in nxt)) or 1.0
-        u = [t / norm for t in nxt]
-    lam2 = sum(u[i] * sum(gram2[i][j] * u[j] for j in range(n))
-               for i in range(n))
-    return (round(lam / total, 3),
-            round((lam + max(lam2, 0.0)) / total, 3))
+    # Top four axes by repeated deflation: subtract lam * v v^T
+    # after each axis and power iterate again from a start
+    # orthogonalized against every axis found so far.
+    axes = []
+    lams = []
+    work = [row[:] for row in gram]
+    for _axis in range(4):
+        v = [1.0 / math.sqrt(n)] * n
+        for prev in axes:
+            proj = sum(a * b for a, b in zip(v, prev))
+            v = [a - proj * b for a, b in zip(v, prev)]
+        norm = math.sqrt(sum(t * t for t in v))
+        if norm < 1e-9:
+            break
+        v = [t / norm for t in v]
+        for _ in range(60):
+            nxt = [sum(work[i][j] * v[j] for j in range(n))
+                   for i in range(n)]
+            norm = math.sqrt(sum(t * t for t in nxt)) or 1.0
+            v = [t / norm for t in nxt]
+        lam = sum(v[i] * sum(work[i][j] * v[j] for j in range(n))
+                  for i in range(n))
+        if lam <= 0:
+            break
+        axes.append(v)
+        lams.append(lam)
+        work = [[work[i][j] - lam * v[i] * v[j] for j in range(n)]
+                for i in range(n)]
+    if not lams:
+        return None, None, None
+    pc1 = lams[0] / total
+    pc12 = sum(lams[:2]) / total
+    pc1234 = sum(lams[:4]) / total
+    return (round(pc1, 3), round(pc12, 3), round(pc1234, 3))
 
 
 def pc1_share_aligned(grays, aligned=None, w=64, h=64):
@@ -652,6 +665,15 @@ def layered_still_problem(stats, prompt=""):
     pc12 = stats.get("pc12_share_aligned")
     if pc12 is not None and pc12 > 0.93 and stats.get("motion", 0.0) > 3.0:
         return "layered still"
+    # 5-keyframe morph spans four dimensions: pc1234 near 1.0.
+    # App judge gained this Dec 31 (pc1234 > 0.965 at 17-frame
+    # sampling, closing the flow5 evasion); the model judge never
+    # got it, so a disguised 5-key morph could pass here while
+    # failing in app. Same threshold, motion-scoped like pc12.
+    pc1234 = stats.get("pc1234_share_aligned")
+    if (pc1234 is not None and pc1234 > 0.965
+            and stats.get("motion", 0.0) > 3.0):
+        return "layered still"
     tn = stats.get("tile_ratio_norm")
     if tn is not None:
         cv = stats.get("cv_range")
@@ -712,7 +734,7 @@ def frame_stats(frames):
     stds = sorted(frame_stds)
     contrast = stds[len(stds) // 2] if stds else 0.0
     aligned = _aligned_frames(grays) if len(grays) >= 4 else None
-    pc1_share, pc12_share = pc_shares_aligned(grays, aligned)
+    pc1_share, pc12_share, pc1234_share = pc_shares_aligned(grays, aligned)
     return {"motion": round(motion, 3), "luma": round(luma, 2),
             "frozen_share": round(frozen, 3), "frames": len(frames),
             "sharpness": round(sharpness, 3), "flicker": round(flicker, 2),
@@ -731,6 +753,7 @@ def frame_stats(frames):
             "delta_corr_aligned": delta_corr_aligned(grays, aligned),
             "pc1_share_aligned": pc1_share,
             "pc12_share_aligned": pc12_share,
+            "pc1234_share_aligned": pc1234_share,
             "edge_align": edge_align(grays),
             "edge_cv": edge_cv(grays),
             # Histogram-shape range: std/mean per frame. Global gain

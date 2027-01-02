@@ -280,15 +280,18 @@ class TestJudgeAndPan(unittest.TestCase):
         neutral = dict(neutral, motion=15.0, tile_ratio=0.65, flicker=20.0,
                        tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
                        edge_cv=0.9, delta_corr_aligned=0.0,
-                       pc1_share_aligned=0.5, pc12_share_aligned=0.7)
+                       pc1_share_aligned=0.5, pc12_share_aligned=0.7,
+                       pc1234_share_aligned=0.85)
         warm = dict(warm, motion=15.0, tile_ratio=0.65, flicker=20.0,
                        tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
                        edge_cv=0.9, delta_corr_aligned=0.0,
-                       pc1_share_aligned=0.5, pc12_share_aligned=0.7)
+                       pc1_share_aligned=0.5, pc12_share_aligned=0.7,
+                       pc1234_share_aligned=0.85)
         blue = dict(blue, motion=15.0, tile_ratio=0.65, flicker=20.0,
                        tile_ratio_norm=0.65, cv_range=0.3, edge_align=0.35,
                        edge_cv=0.9, delta_corr_aligned=0.0,
-                       pc1_share_aligned=0.5, pc12_share_aligned=0.7)
+                       pc1_share_aligned=0.5, pc12_share_aligned=0.7,
+                       pc1234_share_aligned=0.85)
         self.assertLessEqual(jc.clip_score(warm, night), 25.0)
         self.assertLessEqual(jc.clip_score(blue, night), 25.0)
         self.assertGreater(jc.clip_score(neutral, night),
@@ -364,7 +367,7 @@ class TestJudgeAndPan(unittest.TestCase):
         bar = dict(clean, motion=25.3, luma=90.0, frozen_share=0.0,
                    flicker=20.0, collapse_ratio=0.9, late_luma=80.0,
                    warm_excess=3.0, blue_excess=1.0, edge_align=0.275,
-                   edge_cv=0.913)
+                   edge_cv=0.913, pc1234_share_aligned=0.85)
         noise = dict(bar, motion=245.0)
         self.assertGreater(jc.clip_score(bar), jc.clip_score(noise) + 20)
 
@@ -767,6 +770,30 @@ class TestJudgeAndPan(unittest.TestCase):
         # Real-clip ceiling profile (gtr-handheld-v2 pc12 0.872) passes.
         self.assertGreater(jc.clip_score(
             dict(fake, pc12_share_aligned=0.872),
+            "slow dolly in"), 25.0)
+
+    def test_five_keyframe_morph_capped_on_pc1234(self):
+        # Jan 2 parity: app judge gained pc1234 > 0.965 Dec 31 for
+        # 5-keyframe morphs (4-dim span) but the model judge never
+        # got it. A disguised 5-key profile (pc12 inside the real
+        # range, dca low) must cap here too; a real-range pc1234
+        # passes.
+        import judge_compare as jc
+        fake = {"motion": 16.073, "luma": 150.0, "frozen_share": 0.0,
+                "sharpness": 6.5, "flicker": 25.0, "late_luma": 145.0,
+                "collapse_ratio": 0.9, "contrast_std": 40.0,
+                "blue_excess": 0.1, "warm_excess": 7.0,
+                "stills_ratio": 0.93, "tile_ratio": 0.82,
+                "tile_ratio_norm": 0.87, "cv_range": 0.17,
+                "tile_ratio_local": 0.86,
+                "tile_ratio_denoised": 0.87, "delta_corr": 0.3,
+                "delta_corr_aligned": 0.3, "pc1_share_aligned": 0.55,
+                "pc12_share_aligned": 0.89,
+                "pc1234_share_aligned": 0.99,
+                "edge_align": 0.57, "edge_cv": 0.9}
+        self.assertLessEqual(jc.clip_score(fake, "slow dolly in"), 25.0)
+        self.assertGreater(jc.clip_score(
+            dict(fake, pc1234_share_aligned=0.90),
             "slow dolly in"), 25.0)
 
     def test_particle_overlay_frozen_still_capped(self):
