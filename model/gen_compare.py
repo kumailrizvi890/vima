@@ -23,6 +23,7 @@ Plan without GPU or torch:
   python3 model/gen_compare.py --dry-run
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -58,15 +59,63 @@ def plan(prompts, out_dir, seed0=42):
                                         or " sedan" in prompt else ""),
                 "path": os.path.join(out_dir, side, f"{i:02d}.mp4"),
             })
+            # Provenance hash: prompt+negative+seed actually rendered.
+            # pending() compares it to the manifest so a clip left by
+            # an older prompt set is never judged as the new prompt.
+            jobs[-1]["sha"] = hashlib.sha256(
+                (jobs[-1]["prompt"] + "|" + jobs[-1]["negative"]
+                 + "|" + str(jobs[-1]["seed"])).encode()).hexdigest()
     return jobs
 
 
+def _manifest_shas(out_dir):
+    """{(side, index): sha} from a previous run's gen_manifest.json,
+    or None when no manifest exists (legacy/crashed-before-manifest
+    dir: clips there keep the old skip rule so a resume never reburns
+    quota on faith alone)."""
+    path = os.path.join(out_dir, "gen_manifest.json")
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = json.load(f).get("jobs", [])
+    except (OSError, ValueError):
+        return None
+    return {(r.get("side"), r.get("index")): r.get("sha") for r in rows}
+
+
 def pending(jobs):
-    """Jobs whose clip is missing or empty. A zero-byte file from a
-    crashed export counts as missing, never as a finished clip."""
-    return [j for j in jobs
-            if not (os.path.isfile(j["path"])
-                    and os.path.getsize(j["path"]) > 0)]
+    """Jobs whose clip is missing, empty, or stale. A zero-byte file
+    from a crashed export counts as missing, never as a finished
+    clip. A non-empty clip whose manifest sha differs from the
+    current prompt/negative/seed is stale (left by an older prompt
+    set) and regenerates: judging it under the new prompt would
+    crown or condemn the LoRA for a clip it never made from it."""
+    out = []
+    shas = {}
+    for j in jobs:
+        if not (os.path.isfile(j["path"])
+                and os.path.getsize(j["path"]) > 0):
+            out.append(j)
+            continue
+        out_dir = os.path.dirname(os.path.dirname(j["path"]))
+        if out_dir not in shas:
+            shas[out_dir] = _manifest_shas(out_dir)
+        known = shas[out_dir]
+        if known is not None and known.get((j["side"], j["index"])) != j.get("sha"):
+            out.append(j)
+    return out
+
+
+def write_manifest(out_dir, meta, jobs):
+    """Manifest before generation, not only after: a crash mid-run
+    then still leaves provenance for the clips already on disk, so
+    the resume skip is verified instead of assumed."""
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, "gen_manifest.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({**meta, "jobs": jobs}, f, indent=2)
+    return path
 
 
 def main():
@@ -103,6 +152,9 @@ def main():
         print("all compare clips already on disk, nothing to generate")
         return 0
 
+    meta = {"base_model": args.base, "lora": args.lora,
+            "frames": args.frames, "steps": args.steps}
+    write_manifest(args.out, meta, jobs)
     import torch
     from diffusers import WanPipeline
     from diffusers.utils import export_to_video
@@ -137,11 +189,7 @@ def main():
               f"in {time.time() - t0:.0f}s", flush=True)
         done.append({**job, "bytes": size})
 
-    manifest = os.path.join(args.out, "gen_manifest.json")
-    with open(manifest, "w", encoding="utf-8") as f:
-        json.dump({"base_model": args.base, "lora": args.lora,
-                   "frames": args.frames, "steps": args.steps,
-                   "jobs": jobs}, f, indent=2)
+    manifest = write_manifest(args.out, meta, jobs)
     print(f"done: {len(done)} generated, manifest {manifest}")
     print("next: python3 model/judge_compare.py "
           f"{args.out}/base {args.out}/lora --out /kaggle/working/compare")

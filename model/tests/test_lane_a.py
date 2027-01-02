@@ -960,6 +960,22 @@ class TestGenComparePlan(unittest.TestCase):
             self.assertEqual([j["side"] for j in gc.pending(jobs)],
                              ["lora"])
 
+    def test_pending_regenerates_stale_prompt_clip(self):
+        # A clip left by an older prompt set must not be judged as
+        # the new prompt: manifest sha mismatch regenerates, match
+        # skips, and the manifest is written before generation.
+        import gen_compare as gc
+        with tempfile.TemporaryDirectory() as d:
+            old = gc.plan(["car in snow"], d)
+            for j in old:
+                os.makedirs(os.path.dirname(j["path"]), exist_ok=True)
+                with open(j["path"], "wb") as f:
+                    f.write(b"old clip")
+            gc.write_manifest(d, {}, old)
+            self.assertEqual(gc.pending(old), [])
+            new = gc.plan(["car in rain, rear three-quarter"], d)
+            self.assertEqual(len(gc.pending(new)), 2)
+
 
 class TestJudgeCompareDuplicates(unittest.TestCase):
     def test_duplicate_clip_cannot_count_as_win(self):
