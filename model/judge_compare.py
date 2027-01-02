@@ -875,6 +875,21 @@ def duplicate_groups(base, lora):
     return [sorted(g) for g in by_digest.values() if len(g) > 1]
 
 
+def compare_verdict(wins, total, valid):
+    """Shipping verdict needs a complete compare, not a lucky pair.
+    Before Jan 1 21:55, 1 valid pair of 6 (rest duplicate/missing)
+    with a LoRA win read 'LoRA wins pixel judge... decide shipping',
+    and a 28-vs-25 pair where both clips are reroll-capped counted
+    as a LoRA win. valid = pairs with a real winner/tie above the
+    reroll cap; anything less than total is incomplete, do not ship."""
+    if valid < total:
+        return (f"incomplete compare: {valid}/{total} valid pairs, "
+                "do not ship, regenerate or fix the invalid pairs first")
+    if wins["lora"] > wins["base"] and wins["lora"] * 2 >= valid:
+        return ("LoRA wins pixel judge, own eyes on sheets decide shipping")
+    return "LoRA does not beat base yet, do not ship, more or better data"
+
+
 def compare(base_dir, lora_dir, out_dir):
     for d in (base_dir, lora_dir):
         if not os.path.isdir(d):
@@ -909,18 +924,24 @@ def compare(base_dir, lora_dir, out_dir):
             row["winner"] = "invalid-duplicate"
         elif "motion" in b and "motion" in l:
             bs, ls = clip_score(b, prompt), clip_score(l, prompt)
-            winner = "lora" if ls > bs * 1.1 else "base" if bs > ls * 1.1 else "tie"
-            wins[winner] += 1
-            row["winner"] = winner
+            if max(bs, ls) <= 25.0:
+                # Both at/under the reroll cap (25) or black (0):
+                # beating another reroll is not a win for either side.
+                row["winner"] = "both-reroll"
+            else:
+                winner = ("lora" if ls > bs * 1.1
+                          else "base" if bs > ls * 1.1 else "tie")
+                wins[winner] += 1
+                row["winner"] = winner
         rows.append(row)
-    verdict = ("LoRA wins pixel judge, own eyes on sheets decide shipping"
-               if wins["lora"] > wins["base"]
-               else "LoRA does not beat base yet, do not ship, more or better data")
+    valid = sum(wins.values())
+    verdict = compare_verdict(wins, len(names), valid)
     if duplicates:
         verdict += (f"; {len(duplicates)} duplicate clip group(s) "
                     f"{duplicates} invalidated their pairs, regenerate "
                     "those clips before any shipping decision")
     return {"rows": rows, "wins": wins, "verdict": verdict,
+            "valid_pairs": valid, "total_pairs": len(names),
             "duplicates": duplicates, "sheets": out_dir}
 
 

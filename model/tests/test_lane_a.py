@@ -970,5 +970,22 @@ class TestJudgeCompareDuplicates(unittest.TestCase):
             self.assertIn("duplicate", r["verdict"])
 
 
+class TestCompareVerdictCompleteness(unittest.TestCase):
+    def test_partial_compare_cannot_read_as_lora_win(self):
+        # Jan 1 21:55 probe: 1 valid pair of 6, LoRA wins it, verdict
+        # said LoRA wins/decide shipping. Incomplete never ships.
+        import judge_compare as jc
+        v = jc.compare_verdict({"base": 0, "lora": 1, "tie": 0}, 6, 1)
+        self.assertIn("incomplete compare: 1/6", v)
+        self.assertIn("do not ship", v)
+
+    def test_complete_majority_win_still_wins(self):
+        import judge_compare as jc
+        v = jc.compare_verdict({"base": 1, "lora": 4, "tie": 1}, 6, 6)
+        self.assertIn("LoRA wins", v)
+        v = jc.compare_verdict({"base": 3, "lora": 2, "tie": 1}, 6, 6)
+        self.assertIn("does not beat base", v)
+
+
 if __name__ == "__main__":
     unittest.main()
