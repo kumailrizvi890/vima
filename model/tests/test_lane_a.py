@@ -173,6 +173,40 @@ class TestJudgeAndPan(unittest.TestCase):
         self.assertGreater(stats["motion"], 5)
         self.assertGreater(stats["luma"], 8)
 
+    def test_cropped_car_caps_only_on_car_prompts(self):
+        # Jan 2 compare: cropped one-taillight close-ups could win the
+        # LoRA verdict because this judge had no crop term. Dark mass
+        # pinned to the left edge band every frame must cap on a car
+        # prompt, stay scene on a non-car prompt, and a centered car
+        # with margin must not cap.
+        from PIL import Image, ImageDraw
+        import judge_compare as jc
+        import random
+        rng = random.Random(5)
+        speck = [(rng.randrange(64), rng.randrange(64),
+                  rng.randrange(90, 255)) for _ in range(300)]
+
+        def clip(x0):
+            out = []
+            for i in range(6):
+                im = Image.new("RGB", (64, 64), (70, 75, 90))
+                d = ImageDraw.Draw(im)
+                for x, y, c in speck:
+                    d.point((x, y), fill=(c, c, c))
+                d.rectangle([x0, 26, x0 + 34, 46], fill=(8, 8, 10))
+                d.rectangle([x0 + 4 + i, 40, x0 + 12 + i, 44],
+                            fill=(200, 30, 30))
+                out.append(im)
+            return jc.frame_stats(out)
+
+        cropped, whole = clip(0), clip(15)
+        car = "one matte black sports sedan, both red taillights"
+        self.assertEqual(jc.crop_problem(cropped, car),
+                         "car cropped at frame edge")
+        self.assertLessEqual(jc.clip_score(cropped, car), 25.0)
+        self.assertIsNone(jc.crop_problem(cropped, "Seattle skyline"))
+        self.assertIsNone(jc.crop_problem(whole, car))
+
     def test_morph_chaos_loses_to_clean_motion(self):
         # Raw motion crowned morphing clips. Composite must not.
         from PIL import Image, ImageDraw

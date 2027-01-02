@@ -741,6 +741,25 @@ def frame_stats(frames):
                   for g, m in zip(grays, means)]
     stds = sorted(frame_stds)
     contrast = stds[len(stds) // 2] if stds else 0.0
+    # Edge-crop (app judge parity, Jan 2): the app hard-fails a car
+    # cropped at the frame edge (outer 2 cols of the car band dark in
+    # most frames; Porsche bar edge-dark 0.02, true crops persist
+    # 0.76-1.00 of frames vs winners at most 0.59), but this judge had
+    # no crop term, so the Jan 2 compare's cropped one-taillight
+    # close-ups could still win the LoRA verdict on motion. Same
+    # thresholds on the 64x64 grays: band y 30-75%, luma < 30.
+    edge_dark = [0, 0]
+    edge_persist = [0, 0]
+    band_rows = range(int(64 * 0.3), int(64 * 0.75))
+    for g in grays:
+        for side, cols in enumerate(((0, 1), (62, 63))):
+            dark = sum(1 for y in band_rows for x in cols
+                       if g[y * 64 + x] < 30)
+            edge_dark[side] += dark
+            if dark / (2 * len(band_rows)) > 0.18:
+                edge_persist[side] += 1
+    edge_dark_frac = max(edge_dark) / max(1, len(grays) * 2 * len(band_rows))
+    edge_persist_frac = max(edge_persist) / max(1, len(grays))
     aligned = _aligned_frames(grays) if len(grays) >= 4 else None
     pc1_share, pc12_share, pc1234_share = pc_shares_aligned(grays, aligned)
     return {"motion": round(motion, 3), "luma": round(luma, 2),
@@ -749,6 +768,8 @@ def frame_stats(frames):
             "late_luma": round(late_luma, 2),
             "collapse_ratio": round(collapse, 3),
             "contrast_std": round(contrast, 2),
+            "edge_dark_frac": round(edge_dark_frac, 3),
+            "edge_persist": round(edge_persist_frac, 3),
             "blue_excess": round(blue_sum / px, 2) if px else 0.0,
             "warm_excess": round(warm_sum / px, 2) if px else 0.0,
             "stills_ratio": stills_ratio(grays),
@@ -806,6 +827,26 @@ def cast_problem(stats, prompt=""):
     return None
 
 
+CAR_WORDS = (" car", " sedan", "taillight", "diecast")
+
+
+def crop_problem(stats, prompt=""):
+    """Car prompt, subject cropped at the frame edge most of the take.
+
+    Scoped to car prompts: a dark doorway edge in a Seattle or
+    astronaut clip is scene, not a cropped subject, and the format
+    rule (whole car, margin every side) is car-specific. Thresholds
+    are the app judge's; uncalibrated on real compare clips at this
+    resolution until Version 2 clips are judged locally."""
+    p = (prompt or "").lower()
+    if not any(w in p for w in CAR_WORDS):
+        return None
+    if (stats.get("edge_dark_frac", 0.0) > 0.18
+            and stats.get("edge_persist", 0.0) > 0.62):
+        return "car cropped at frame edge"
+    return None
+
+
 HANDHELD_WORDS = ("handheld", "walkaround", "walk around")
 
 
@@ -857,6 +898,11 @@ def clip_score(stats, prompt=""):
         # 81.3): never stills fake is the format rule, cap like the
         # other reroll gates. Real takes measured 0.55+.
         score = min(score, 25.0)
+    if crop_problem(stats, prompt):
+        # Cropped close-up is a reroll, never the LoRA winner: the
+        # wide-framing prompts exist because 3 of 4 Jan 2 clips
+        # cropped, and motion points alone would crown them.
+        score = min(score, 25.0)
     if motion_floor_problem(stats, prompt):
         score = min(score, 25.0)
     if layered_still_problem(stats, prompt):
@@ -899,6 +945,8 @@ def score_clip(mp4, samples=9, prompt=""):
                         and stats["stills_ratio"] < 0.45
                         else "layered still, reroll"
                         if layered_still_problem(stats, prompt)
+                        else "car cropped at frame edge, reroll"
+                        if crop_problem(stats, prompt)
                         else "too still for handheld, reroll"
                         if motion_floor_problem(stats, prompt)
                         else "near static, reroll" if stats["motion"] < 1.5
