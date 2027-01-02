@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, shouldReroll, betterTake, derivedJudge, GENERIC_FIX, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, judgeLabel, shouldReroll, betterTake, derivedJudge, GENERIC_FIX, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
@@ -676,6 +676,18 @@ export default function Home() {
     return { ...item, url };
   }
 
+  // Verdicts can change after save (transition break, null-judge
+  // substitution): write the final judge back to Library + IndexedDB
+  // so the saved item never keeps a cleaner verdict than the take.
+  async function syncItemJudge(item, judge) {
+    if (!item?.id) return;
+    const meta = judgeMeta(judge);
+    item.judge = meta;
+    setLibrary((l) => l.map((x) => x.id === item.id ? { ...x, judge: meta } : x));
+    const { url, ...rest } = item;
+    await libAdd({ ...rest, judge: meta });
+  }
+
   async function generateFree() {
     setError(""); setNotice(""); setBusy("Rendering on your device…"); setProgress(0);
     const src = sourceKind === "photo" ? photoRef.current : sourceRef.current;
@@ -901,8 +913,9 @@ export default function Home() {
             { headers: { "x-openrouter-key": apiKey.trim() } });
           if (!vr.ok) throw new Error("Generation finished but download failed. Check OpenRouter activity.");
           const blob = await vr.blob();
-          await saveClip(blob, { preset, model, mode: "ai", ext: "mp4" });
-          setNotice("AI clip done and saved to your library below.");
+          const judge = await judgeClip(blob);
+          await saveClip(blob, { preset, model, mode: "ai", type: "video", ext: "mp4", prompt, judge: judgeMeta(judge) });
+          setNotice(takeNotice(judge));
           setBusy(""); setProgress(0); return;
         }
         if (["failed", "cancelled", "expired"].includes(pd.status))
@@ -1943,7 +1956,7 @@ Return ONLY valid JSON, no markdown:
         const judge = await judgeClip(rawBlob, shot); // raw: finish shake must not fake motion
         const blob = await finishClip(rawBlob);
         const item = await saveClip(blob, { preset: shot.camera || preset, model: route.capability, mode: "freeai",
-          type: "video", ext: "mp4", prompt: shot.video_prompt, route: { ...route, engine: "pollinations", agent: true } });
+          type: "video", ext: "mp4", prompt: shot.video_prompt, route: { ...route, engine: "pollinations", agent: true }, judge: judgeMeta(judge) });
         return { item, judge, poster, startBlob: imageBlob, rawBlob };
       } catch {}
     }
@@ -1963,7 +1976,7 @@ Return ONLY valid JSON, no markdown:
         const judge = await judgeClip(rawBlob, shot); // raw: finish shake must not fake motion
         const blob = await finishClip(rawBlob);
         const item = await saveClip(blob, { preset: shot.camera || preset, model: route.capability, mode: "freeai",
-          type: "video", ext: "mp4", prompt: shot.video_prompt, route: { ...route, engine: space.id, agent: true } });
+          type: "video", ext: "mp4", prompt: shot.video_prompt, route: { ...route, engine: space.id, agent: true }, judge: judgeMeta(judge) });
         return { item, judge, poster, startBlob: imageBlob, rawBlob };
       } catch (e) {
         gatewayRecord(space.id, false); errors.push(e.message);
@@ -2003,6 +2016,7 @@ Return ONLY valid JSON, no markdown:
               r.judge.verdict = `reroll: ${r.judge.fails.join(", ")}`;
             }
           }
+          await syncItemJudge(r.item, r.judge);
           (r.judge?.fails || []).forEach((f) => seenFails.add(f));
           // Passing take always wins: old score-only pick kept an earlier fail over a later pass.
           if (!best || (r.judge?.pass && !best.judge?.pass) ||
@@ -2210,6 +2224,7 @@ Return ONLY valid JSON, no markdown, no em dashes:
           if ((retry.judge.pass && !r.judge.pass) ||
               (!!retry.judge.pass === !!r.judge.pass && (retry.judge.score ?? 0) > (r.judge.score ?? 0))) r = retry;
         }
+        await syncItemJudge(r.item, r.judge);
         done[i] = r; setFilmDone({ ...done });
         setShotState((st) => ({ ...st, [i]: { status: "done", judge: r.judge?.motion, url: r.item.url, posterUrl: r.poster.url } }));
       } catch (e) {
@@ -3079,7 +3094,7 @@ Return ONLY valid JSON, no markdown, no em dashes:
                         {i.type === "image"
                           ? <img src={i.url} alt="Generated, click to edit" style={{cursor:"pointer"}} onClick={() => { setSelected(i); setEditText(""); }} />
                           : <video src={i.url} controls playsInline muted loop />}
-                        <p className="dmeta">{i.type === "image" ? "Image" : "Video"} · {i.model || i.mode} · {i.preset}{i.judge ? ` · Judge ${i.judge.motion}` : ""}</p>
+                        <p className="dmeta">{i.type === "image" ? "Image" : "Video"} · {i.model || i.mode} · {i.preset}{i.type === "image" ? "" : judgeLabel(i.judge)}</p>
                         {i.prompt && <p className="dprompt">{i.prompt}</p>}
                         <div className="drow"><a className="dchip on" href={i.url} download={`vima-${i.preset}.${i.ext || "webm"}`}>Download</a></div>
                         {itemActions(i)}

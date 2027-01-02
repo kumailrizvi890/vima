@@ -1458,6 +1458,18 @@ export function judgeMeta(judge) {
     fails: judge.fails || [] } : null;
 }
 
+// Library label (Jan 1 18:55): card showed only "Judge <motion>", so a
+// capped-40 text/stills fake read like any other scored take, derived
+// clips showed "Judge undefined" (score, no motion), and unjudged
+// agent/OpenRouter takes showed nothing at all. State the verdict.
+export function judgeLabel(judge) {
+  if (!judge) return " · Judge unverified (no verdict saved)";
+  const s = judge.score ?? judge.motion ?? 0;
+  if (judge.pass) return ` · Judge ${s}/100 pass`;
+  if (judge.unverified) return ` · Judge ${s}/100 unverified`;
+  return ` · Judge ${s}/100 below bar, not postable`;
+}
+
 // Derived outputs inherit the worst source verdict (Jan 1 17:55):
 // remix, scene stitch and film stitch saved no judge at all, so a
 // below-bar or unverified take became a clean "done" library item
