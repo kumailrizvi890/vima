@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, judgeLabel, shouldReroll, betterTake, derivedJudge, packJudgeReport, rerollSuffix, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, judgeLabel, shouldReroll, betterTake, derivedJudge, packJudgeReport, rerollSuffix, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
@@ -1970,10 +1970,13 @@ Return ONLY valid JSON, no markdown:
       const shot = legs[i];
       try {
         let best = null; let gatedBlob = null; const seenFails = new Set();
+        // Reroll suffix by subject (Jan 2 05:55): agent used car-only
+        // rerollFix for every pack, appending wheels/taillight fixes to
+        // Seattle/character prompts. rerollSuffix routes by subject.
         const seedBase = Math.floor(Math.random() * 900000) + 1000;
         for (let attempt = 0; attempt < 3; attempt++) {
           const s2 = attempt === 0 ? shot : { ...shot,
-            video_prompt: cleanPrompt(shot.video_prompt + rerollFix({ fails: [...seenFails] })) };
+            video_prompt: cleanPrompt(shot.video_prompt + rerollSuffix({ fails: [...seenFails] }, shot.video_prompt)) };
           // Reroll keeps gated start frame (identity lock); only re-gate when
           // the fail is in the frame itself: wrong environment or text.
           const frameFail = (best?.judge?.fails || []).some((f) => f === "wrong environment" || f === "possible text or watermark");
@@ -2194,7 +2197,8 @@ Return ONLY valid JSON, no markdown, no em dashes:
           setFilmBusy(`Shot ${i + 1} judge gate fail (${(r.judge.fails || []).join(", ")}). Rerolling once.`);
           const stronger = filmShotLocked(filmPlan.shots[i]);
           stronger.video_prompt = cleanPrompt(stronger.video_prompt +
-            " Fix: strong continuous physical motion in every second, real video motion with parallax, same character and outfit every frame, photoreal real camera footage, imperfect handheld camera, completely clean frame, zero text zero watermark zero logo.");
+            rerollSuffix(r.judge, stronger.video_prompt) +
+            " Same character and outfit every frame.");
           const retry = await generateShot(stronger, i, true);
           if (!retry.judge) retry.judge = { score: 0, pass: false, unverified: true,
             fails: ["judge unavailable"], verdict: "unverified: clip judge could not read the take" };
