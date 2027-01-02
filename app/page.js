@@ -688,35 +688,10 @@ export default function Home() {
     await libAdd({ ...rest, judge: meta });
   }
 
-  async function generateFree() {
-    setError(""); setNotice(""); setBusy("Rendering on your device…"); setProgress(0);
-    const src = sourceKind === "photo" ? photoRef.current : sourceRef.current;
-    if (!src) { setError("Add a photo first, or use the generated scene."); setBusy(""); return; }
-    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-    const stream = cv.captureStream(30);
-    const mime = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"]
-      .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
-    if (!mime) { setError("This browser can't record video. Try Chrome, or use AI mode."); setBusy(""); return; }
-    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 });
-    const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    const done = new Promise((res) => (rec.onstop = res));
-    rec.start(200);
-    const t0 = performance.now();
-    await new Promise((resolve) => {
-      const tick = (now) => {
-        const t = Math.min(1, (now - t0) / (duration * 1000));
-        drawFrame(cv.getContext("2d"), W, H, src, preset, t, { intensity, ...fx, prompt });
-        setProgress(Math.round(t * 100));
-        if (t < 1) requestAnimationFrame(tick); else resolve();
-      };
-      requestAnimationFrame(tick);
-    });
-    rec.stop(); await done;
-    const blob = new Blob(chunks, { type: mime.split(";")[0] });
-    await saveClip(blob, { preset, model: "local-camera", mode: "free", ext: mime.includes("mp4") ? "mp4" : "webm" });
-    setBusy(""); setProgress(0);
-    setNotice(`Done, real ${duration}s video rendered free on this device. Download it below.`);
-  }
+  // On-device stills animation (local-camera) removed Jan 1 20:55:
+  // it recorded a camera move over one photo, saved it unjudged and
+  // called it real video. Animated stills are banned; generation is
+  // real engines only. Preview loop above stays preview-only.
 
   function photoDataUrl() {
     const img = photoRef.current; if (!img) return null;

@@ -15,6 +15,7 @@ Generate clips per PROMPTS below on free GPU first, same seed both sides,
 file names 00.mp4, 01.mp4, ... in each folder.
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -845,6 +846,35 @@ def score_clip(mp4, samples=9, prompt=""):
     return stats
 
 
+def file_digest(path):
+    """sha256 of a clip, None if unreadable."""
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def duplicate_groups(base, lora):
+    """Byte-identical clips anywhere in the compare set, as groups of
+    "base/00.mp4" labels. Jan 1 20:55 Kaggle run: base/00 and base/03
+    saved at the exact same byte size across different prompts and
+    seeds, the signature of a cached/duplicated generation. A duplicate
+    counted as a win would judge one clip twice under two prompts (or
+    crown a LoRA clip that is really the base file), so any pair
+    touching a duplicate is invalid, never a win for either side."""
+    by_digest = {}
+    for label, folder in (("base", base), ("lora", lora)):
+        for name in sorted(folder):
+            d = file_digest(folder[name])
+            if d:
+                by_digest.setdefault(d, []).append(f"{label}/{name}")
+    return [sorted(g) for g in by_digest.values() if len(g) > 1]
+
+
 def compare(base_dir, lora_dir, out_dir):
     for d in (base_dir, lora_dir):
         if not os.path.isdir(d):
@@ -857,6 +887,8 @@ def compare(base_dir, lora_dir, out_dir):
     names = sorted(set(base) | set(lora))
     if not names:
         raise SystemExit("no mp4 clips in either folder")
+    duplicates = duplicate_groups(base, lora)
+    dup_names = {label.split("/", 1)[1] for g in duplicates for label in g}
     rows, wins = [], {"base": 0, "lora": 0, "tie": 0}
     for name in names:
         row = {"clip": name}
@@ -871,7 +903,11 @@ def compare(base_dir, lora_dir, out_dir):
             else:
                 row[label] = {"error": "missing on this side"}
         b, l = row["base"], row["lora"]
-        if "motion" in b and "motion" in l:
+        if name in dup_names:
+            row["duplicate"] = [g for g in duplicates
+                                 if any(x.endswith("/" + name) for x in g)]
+            row["winner"] = "invalid-duplicate"
+        elif "motion" in b and "motion" in l:
             bs, ls = clip_score(b, prompt), clip_score(l, prompt)
             winner = "lora" if ls > bs * 1.1 else "base" if bs > ls * 1.1 else "tie"
             wins[winner] += 1
@@ -880,7 +916,12 @@ def compare(base_dir, lora_dir, out_dir):
     verdict = ("LoRA wins pixel judge, own eyes on sheets decide shipping"
                if wins["lora"] > wins["base"]
                else "LoRA does not beat base yet, do not ship, more or better data")
-    return {"rows": rows, "wins": wins, "verdict": verdict, "sheets": out_dir}
+    if duplicates:
+        verdict += (f"; {len(duplicates)} duplicate clip group(s) "
+                    f"{duplicates} invalidated their pairs, regenerate "
+                    "those clips before any shipping decision")
+    return {"rows": rows, "wins": wins, "verdict": verdict,
+            "duplicates": duplicates, "sheets": out_dir}
 
 
 def main():

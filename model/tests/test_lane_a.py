@@ -934,5 +934,41 @@ class TestGenComparePlan(unittest.TestCase):
                              ["lora"])
 
 
+class TestJudgeCompareDuplicates(unittest.TestCase):
+    def test_duplicate_clip_cannot_count_as_win(self):
+        # Jan 1 20:55 Kaggle run: base/00 and base/03 saved at the exact
+        # same byte size across different prompts/seeds. A byte-identical
+        # clip judged under two prompts counted twice toward wins.
+        import shutil
+        import subprocess
+        import judge_compare as jc
+
+        def make(path, src):
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi",
+                            "-i", src, "-t", "1", "-pix_fmt", "yuv420p",
+                            path], check=True)
+
+        with tempfile.TemporaryDirectory() as d:
+            for side in ("base", "lora"):
+                os.makedirs(os.path.join(d, side))
+            make(os.path.join(d, "base", "00.mp4"),
+                 "testsrc=size=128x128:rate=8")
+            shutil.copy(os.path.join(d, "base", "00.mp4"),
+                        os.path.join(d, "base", "01.mp4"))
+            make(os.path.join(d, "lora", "00.mp4"),
+                 "smptebars=size=128x128:rate=8")
+            make(os.path.join(d, "lora", "01.mp4"),
+                 "rgbtestsrc=size=128x128:rate=8")
+            r = jc.compare(os.path.join(d, "base"),
+                           os.path.join(d, "lora"),
+                           os.path.join(d, "out"))
+            self.assertEqual(r["duplicates"],
+                             [["base/00.mp4", "base/01.mp4"]])
+            self.assertEqual([row["winner"] for row in r["rows"]],
+                             ["invalid-duplicate", "invalid-duplicate"])
+            self.assertEqual(r["wins"], {"base": 0, "lora": 0, "tie": 0})
+            self.assertIn("duplicate", r["verdict"])
+
+
 if __name__ == "__main__":
     unittest.main()
