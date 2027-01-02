@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, judgeLabel, shouldReroll, betterTake, derivedJudge, GENERIC_FIX, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, judgeLabel, shouldReroll, betterTake, derivedJudge, packJudgeReport, GENERIC_FIX, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
@@ -2077,7 +2077,9 @@ Return ONLY valid JSON, no markdown:
     files.push(["caption.txt", enc.encode(`${plan.caption}\n\n${(plan.hashtags || []).join(" ")}\n`)]);
     files.push(["seed-comment.txt", enc.encode(plan.seedComment || "")]);
     files.push(["audio-cue.txt", enc.encode(AUDIO_CUE_SLOT)]);
-    files.push(["posting-checklist.txt", enc.encode((plan.checklist || []).map((c) => `[ ] ${c}`).join("\n"))]);
+    const packJudge = packJudgeReport(agentPack.done, (plan.shots || []).length || agentPack.done.length);
+    files.push(["judge-report.txt", enc.encode(packJudge.report)]);
+    files.push(["posting-checklist.txt", enc.encode((packJudge.allPassed ? "" : packJudge.report + "\n") + (plan.checklist || []).map((c) => `[ ] ${c}`).join("\n"))]);
     files.push(["plan.json", enc.encode(JSON.stringify(plan, null, 2))]);
     const blockoutShot = (plan.shots || []).find((s) => s.blockout);
     if (blockoutShot) {

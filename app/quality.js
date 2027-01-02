@@ -1520,3 +1520,29 @@ export function betterTake(first, retry) {
   if (!!b.pass === !!a.pass && (b.score ?? b.motion ?? 0) > (a.score ?? a.motion ?? 0)) return retry;
   return first;
 }
+
+// Pack zip verdict (Jan 1 19:55): downloadAgentPack shipped caption,
+// checklist and shot mp4s with zero judge info, so below-bar or
+// unverified legs (and packs missing legs) downloaded as a clean
+// postable pack; the verdict lived only in the transient notice.
+// The zip now carries judge-report.txt and the checklist opens with
+// a do-not-post warning unless every leg passed and none is missing.
+export function packJudgeReport(done, totalLegs) {
+  const list = done || [];
+  const total = totalLegs ?? list.length;
+  const lines = list.map((d, i) => {
+    const j = d?.judge;
+    if (!j) return `shot-${i + 1}.mp4: judge unverified (no verdict saved), not claimed passed`;
+    const s = j.score ?? j.motion ?? 0;
+    if (j.pass) return `shot-${i + 1}.mp4: judge ${s}/100 pass`;
+    if (j.unverified) return `shot-${i + 1}.mp4: judge ${s}/100 unverified (${j.verdict || "judge unavailable"}), not claimed passed`;
+    return `shot-${i + 1}.mp4: judge ${s}/100 below bar, not postable (${(j.fails || []).join(", ") || j.verdict || "reroll"})`;
+  });
+  const missing = Math.max(0, total - list.length);
+  if (missing) lines.push(`missing: ${missing} of ${total} legs never finished, pack incomplete`);
+  const allPassed = list.length > 0 && missing === 0 && list.every((d) => d?.judge?.pass);
+  const header = allPassed
+    ? `All ${total} legs judge-passed.`
+    : "DO NOT POST AS PASSED: this pack has below-bar, unverified or missing legs (see below). Reroll or finish those legs first.";
+  return { allPassed, report: `${header}\n${lines.join("\n")}\n` };
+}
