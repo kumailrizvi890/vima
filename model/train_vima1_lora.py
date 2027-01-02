@@ -210,6 +210,12 @@ def main():
     transformer.add_adapter(LoraConfig(
         r=args.rank, lora_alpha=args.rank * 2, init_lora_weights="gaussian",
         target_modules=["to_q", "to_k", "to_v", "to_out.0"]))
+    # Jan 1 smoke NaN at step 1: pure-fp16 LoRA params + AdamW, no
+    # scaler. Keep LoRA master weights fp32, autocast the forward,
+    # scale the backward. Base stays frozen fp16.
+    for q in transformer.parameters():
+        if q.requires_grad:
+            q.data = q.data.float()
     # Non-reentrant checkpointing plus grad-requiring inputs: with the
     # base frozen, reentrant checkpointing can cut grad flow to the
     # LoRA params entirely (grad_norm_or_abort is the loud backstop).
@@ -296,6 +302,7 @@ def main():
     if args.checkpoint_every >= args.steps:
         args.checkpoint_every = max(10, args.steps // 2)
 
+    scaler = torch.amp.GradScaler("cuda")
     weights = sample_weights(pairs)
     rng = random.Random(args.seed)
     loss_ema, history, started = None, [], time.time()
@@ -309,16 +316,19 @@ def main():
         t = shifted_timestep(rng.random(), args.shift)
         noisy = (1 - t) * lat + t * noise
         target = noise - lat
-        pred = transformer(hidden_states=noisy.half(),
-                           timestep=torch.tensor([t * 1000.0], device="cuda"),
-                           encoder_hidden_states=emb,
-                           return_dict=False)[0]
+        with torch.autocast("cuda", dtype=torch.float16):
+            pred = transformer(hidden_states=noisy.half(),
+                               timestep=torch.tensor([t * 1000.0], device="cuda"),
+                               encoder_hidden_states=emb,
+                               return_dict=False)[0]
         loss = F.mse_loss(pred.float(), target)
         finite_or_abort(loss.item(), step)
-        loss.backward()
+        scaler.scale(loss).backward()
+        scaler.unscale_(opt)
         grad_norm_or_abort(
             torch.nn.utils.clip_grad_norm_(params, 1.0).item(), step)
-        opt.step()
+        scaler.step(opt)
+        scaler.update()
         opt.zero_grad(set_to_none=True)
         item = loss.item()
         loss_ema = item if loss_ema is None else 0.9 * loss_ema + 0.1 * item
