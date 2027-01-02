@@ -1454,7 +1454,40 @@ export function takeNotice(judge, extra = "") {
 }
 export function judgeMeta(judge) {
   return judge ? { motion: judge.motion, score: judge.score ?? judge.motion,
-    pass: !!judge.pass, unverified: !!judge.unverified, verdict: judge.verdict } : null;
+    pass: !!judge.pass, unverified: !!judge.unverified, verdict: judge.verdict,
+    fails: judge.fails || [] } : null;
+}
+
+// Derived outputs inherit the worst source verdict (Jan 1 17:55):
+// remix, scene stitch and film stitch saved no judge at all, so a
+// below-bar or unverified take became a clean "done" library item
+// just by being remixed or stitched. Worst source wins: any real
+// fail makes the derived clip a fail at that score, else any
+// missing/unverified source makes it unverified, else it passes at
+// the lowest source score. Never upgrades a take.
+export function derivedJudge(sources) {
+  const list = (sources || []).map((s) =>
+    s?.judge ?? (s && ("pass" in s || "verdict" in s || "score" in s) ? s : null));
+  if (!list.length) return { score: 0, motion: 0, pass: false, unverified: true,
+    fails: ["no source judge"], verdict: "unverified: no source clip judge" };
+  const scoreOf = (j) => j?.score ?? j?.motion ?? 0;
+  const failed = list.map((j, i) => ({ j, i })).filter(({ j }) => j && !j.pass && !j.unverified);
+  if (failed.length) {
+    const worst = failed.reduce((a, b) => (scoreOf(b.j) < scoreOf(a.j) ? b : a));
+    const fails = failed.flatMap(({ j, i }) =>
+      (j.fails?.length ? j.fails : [j.verdict || "below judge bar"]).map((f) => `source ${i + 1}: ${f}`));
+    return { score: scoreOf(worst.j), motion: worst.j.motion ?? scoreOf(worst.j),
+      pass: false, unverified: false, fails,
+      verdict: `reroll: inherited from source ${worst.i + 1}, ${fails.join(", ")}` };
+  }
+  const unverified = list.map((j, i) => ({ j, i })).filter(({ j }) => !j || j.unverified);
+  if (unverified.length) return { score: Math.min(...list.map(scoreOf)), motion: 0,
+    pass: false, unverified: true,
+    fails: unverified.map(({ i }) => `source ${i + 1}: judge unavailable`),
+    verdict: `unverified: source ${unverified.map(({ i }) => i + 1).join(", ")} judge-unverified` };
+  const min = Math.min(...list.map(scoreOf));
+  return { score: min, motion: min, pass: true, unverified: false, fails: [],
+    verdict: `pass: all ${list.length} source clip${list.length > 1 ? "s" : ""} judge-passed, lowest ${min}/100` };
 }
 
 // Single Generate reroll (Jan 1 15:55): Film and pack rerolled judge

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, shouldReroll, betterTake, GENERIC_FIX, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, shouldReroll, betterTake, derivedJudge, GENERIC_FIX, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
@@ -1028,8 +1028,9 @@ export default function Home() {
       });
       rec.stop(); await done;
       const blob = new Blob(chunks, { type: mime.split(";")[0] });
-      await saveClip(blob, { preset, model: `remix ${speed}x`, mode: "free", type: "video", ext: mime.includes("mp4") ? "mp4" : "webm", prompt: item.prompt || prompt });
-      setNotice(`Remix done at ${speed}× in ${aspect} with your current camera preset + effects.`);
+      const judge = derivedJudge([item]);
+      await saveClip(blob, { preset, model: `remix ${speed}x`, mode: "free", type: "video", ext: mime.includes("mp4") ? "mp4" : "webm", prompt: item.prompt || prompt, judge: judgeMeta(judge) });
+      setNotice(takeNotice(judge, ` Remix at ${speed}× in ${aspect} with your current camera preset + effects.`));
     } catch (e) { setError(e.message); }
     setBusy(""); setProgress(0);
   }
@@ -1236,8 +1237,9 @@ User idea: ${text}`;
       }
       rec.stop(); await done;
       const blob = new Blob(chunks, { type: mime.split(";")[0] });
-      await saveClip(blob, { preset, model: `scene x${clips.length}`, mode: "free", type: "video", ext: mime.includes("mp4") ? "mp4" : "webm", prompt });
-      setNotice(`Scene stitched from ${clips.length} clips, saved to library.`);
+      const judge = derivedJudge(clips);
+      await saveClip(blob, { preset, model: `scene x${clips.length}`, mode: "free", type: "video", ext: mime.includes("mp4") ? "mp4" : "webm", prompt, judge: judgeMeta(judge) });
+      setNotice(takeNotice(judge, ` Scene stitched from ${clips.length} clips.`));
     } catch (e) { setError(e.message); }
     setBusy(""); setProgress(0);
   }
@@ -2321,13 +2323,14 @@ Return ONLY valid JSON, no markdown, no em dashes:
       }
       rec.stop(); await doneRec;
       const blob = new Blob(chunks, { type: mime.split(";")[0] });
+      const judge = derivedJudge(order.map((i) => filmDone[i]));
       const item = await saveClip(blob, { preset: "film", model: `Vima Film: ${filmPlan.title}`,
-        mode: "film", type: "video", ext: mime.includes("mp4") ? "mp4" : "webm", prompt: filmIdea });
+        mode: "film", type: "video", ext: mime.includes("mp4") ? "mp4" : "webm", prompt: filmIdea, judge: judgeMeta(judge) });
       try { const projects = JSON.parse(localStorage.getItem("mf-film-projects") || "[]");
         projects.unshift({ title: filmPlan.title, at: Date.now(), plan: filmPlan, order, itemId: item.id });
         localStorage.setItem("mf-film-projects", JSON.stringify(projects.slice(0, 12))); } catch {}
       setFilmResult(item);
-      setNotice(`Film stitched from ${order.length} shots and saved to your library. Export it below with poster and script.`);
+      setNotice(takeNotice(judge, ` Film stitched from ${order.length} shots. Export it below with poster and script.`));
     } catch (e) { setError(e.message); }
     setFilmBusy(""); setProgress(0);
   }
