@@ -31,14 +31,22 @@ import tempfile
 # because the prompt never stated its color intent. Each prompt now
 # carries composition, camera, color intent and exclusions, so the
 # judge's prompt-relative gates measure the clip, not the prompt.
+# Jan 2 car compare (notebook147142610b, sheets own-eyes): even
+# 'whole car in frame' rendered cropped one-taillight close-ups in
+# 3 of 4 clips, car exiting frame; only lora snow held whole car
+# (straight rear, unlit lights). T2V reads 'whole car' as subject
+# not framing, so car prompts now demand wide/far/small/margin and
+# the negative bans close-up/partial/cut-off. Unproven until rerun.
 PROMPTS = [
     "photoreal vertical video, one matte black sports sedan only, "
-    "whole car in frame, rear three-quarter angle held, both red "
+    "wide shot from far back, whole car small in frame with "
+    "empty margin on all sides, rear three-quarter angle held, both red "
     "taillights and one side visible, black wheels turning, wet "
     "night street reflections, imperfect handheld phone camera at "
     "taillight height, neutral color, no text",
     "photoreal vertical video, one dark sports car only, whole car "
-    "in frame, rear three-quarter angle, both taillights visible, "
+    "small in frame with empty snow margin on all sides, rear "
+    "three-quarter angle, both taillights visible, "
     "parked in falling snow at dusk, snow on the roof and ground, "
     "imperfect handheld phone walkaround, neutral color, no text",
     "photoreal vertical video, rainy Seattle street at night, wet "

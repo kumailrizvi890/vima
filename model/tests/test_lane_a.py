@@ -1061,6 +1061,22 @@ class TestComparePromptsReferenceLevel(unittest.TestCase):
         self.assertNotIn("people", by_index[3])  # kid prompt
         self.assertNotIn("rear wing", by_index[4])  # astronaut
 
+    def test_car_prompts_demand_wide_framing(self):
+        # Jan 2 sheets: "whole car in frame" still rendered cropped
+        # one-taillight close-ups in 3 of 4 clips. Framing must be
+        # stated as camera distance + margin, close-up banned.
+        import gen_compare as gc
+        import judge_compare as jc
+        for i in (0, 1):
+            car = jc.PROMPTS[i].lower()
+            self.assertIn("small in frame", car)
+            self.assertIn("margin on all sides", car)
+            self.assertIn("both", car)
+        jobs = gc.plan(jc.PROMPTS, "/tmp/x")
+        neg = {j["index"]: j["negative"] for j in jobs}[0]
+        for term in ("close-up", "partial car", "cut off"):
+            self.assertIn(term, neg)
+
 
 if __name__ == "__main__":
     unittest.main()

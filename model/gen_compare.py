@@ -39,7 +39,8 @@ NEGATIVE = ("blurry, low quality, deformed, morphing, static, frozen, "
 # gibberish plate and background cars, none excluded. Car prompts
 # get the car exclusions; people prompts must not (kid/astronaut).
 CAR_NEGATIVE = (", rear wing, spoiler, badge, emblem, license plate, "
-                "other cars, people, cropped car, side profile, "
+                "other cars, people, cropped car, close-up, zoomed in, "
+                "partial car, cut off at frame edge, side profile, "
                 "front view, studio, daylight, CGI, cartoon")
 
 
