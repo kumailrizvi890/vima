@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTER_CLASSES, ROUTER_BIAS, ROUTER_WEIGHTS } from "./router-weights";
 import { createClient } from "@supabase/supabase-js";
 import { SEED_PACKS, SEED_FEEDBACK } from "./agent-packs";
-import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, judgeLabel, shouldReroll, betterTake, derivedJudge, packJudgeReport, GENERIC_FIX, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
+import { expandLegs, judgeFrames, scoreFramePixels, combineJudge, rerollFix, gateFixSuffix, cleanPrompt, transitionMatch, takeNotice, judgeMeta, judgeLabel, shouldReroll, betterTake, derivedJudge, packJudgeReport, rerollSuffix, carFormat, imageVariants, AUDIO_CUE_SLOT, HANDHELD_PROFILE, REFERENCE_GATE, MOTION_AGENTS, MCP_BRIDGE, SFX_TRACKS } from "./quality";
 import { VimaLogo } from "./logo";
 import { BLOCKOUT_STEPS, VACE_ROUTE, blenderScript } from "./blockout";
 import { cameraPrompt, ONE_GENERATION_SEQUENCE, RETENTION_RULE } from "./camera";
@@ -780,7 +780,7 @@ export default function Home() {
           let take = await attempt(fullPrompt), rerolled = false;
           if (shouldReroll(take.judge)) {
             setBusy("Judge gate fail. Rerolling once…");
-            try { take = betterTake(take, await attempt(cleanPrompt(fullPrompt + GENERIC_FIX))); rerolled = true; } catch {}
+            try { take = betterTake(take, await attempt(cleanPrompt(fullPrompt + rerollSuffix(take.judge, fullPrompt)))); rerolled = true; } catch {}
           }
           await saveClip(take.blob, { preset, model: "Vima-1", mode: "freeai", type: "video", ext: "mp4", prompt,
             route: { ...route, engine: "vima1" }, judge: judgeMeta(take.judge) });
@@ -801,7 +801,7 @@ export default function Home() {
           let take = await attempt(fullPrompt), rerolled = false;
           if (shouldReroll(take.judge)) {
             setBusy("Judge gate fail. Rerolling once…");
-            try { take = betterTake(take, await attempt(cleanPrompt(fullPrompt + GENERIC_FIX))); rerolled = true; } catch {}
+            try { take = betterTake(take, await attempt(cleanPrompt(fullPrompt + rerollSuffix(take.judge, fullPrompt)))); rerolled = true; } catch {}
           }
           await saveClip(take.blob, { preset, model: route.capability, mode: "freeai", type: "video", ext: "mp4", prompt, route: { ...route, engine: "pollinations" }, judge: judgeMeta(take.judge) });
           setNotice(takeNotice(take.judge, rerolled ? " Rerolled once, kept the better take." : ""));
@@ -826,7 +826,7 @@ export default function Home() {
           if (shouldReroll(take.judge)) {
             setBusy("Judge gate fail. Rerolling once…");
             try {
-              const url2 = await gradioRun(space, [cleanPrompt(fullPrompt + GENERIC_FIX), duration, aspect, Math.floor(Math.random() * 900000) + 1000], imageBlob, hfToken.trim(),
+              const url2 = await gradioRun(space, [cleanPrompt(fullPrompt + rerollSuffix(take.judge, fullPrompt)), duration, aspect, Math.floor(Math.random() * 900000) + 1000], imageBlob, hfToken.trim(),
                 (s2) => { setBusy(s2); setProgress((p) => Math.min(92, p + 2)); });
               const vr2 = await fetch(url2);
               if (!vr2.ok) throw new Error("clip download failed");

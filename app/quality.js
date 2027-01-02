@@ -1508,6 +1508,31 @@ export function derivedJudge(sources) {
 // judge fail with a generic fix (rerollFix is car-specific), never
 // on judge outage, keep the passing or higher-scored take.
 export const GENERIC_FIX = " Fix: strong continuous physical motion in every second, real video motion with parallax, same subject and identity every frame, photoreal real camera footage, imperfect handheld camera, completely clean frame, zero text zero watermark zero logo.";
+// Reroll suffix by subject (Jan 2 04:55): main Generate always used
+// GENERIC_FIX, so a car take failing cropped/pale-taillights rerolled
+// without the framing/taillight words that fix exactly that, repeating
+// the flaw on scarce quota (Jan 2 compare: 3 of 4 cropped). Car prompts
+// get the per-fail rerollFix; other subjects keep the generic fix plus
+// subject-neutral versions of the generic gates.
+export function rerollSuffix(judge, prompt) {
+  const p = String(prompt || "").toLowerCase();
+  if (/\b(car|sedan|coupe|taillights?|wheels?)\b/.test(p)) return rerollFix(judge);
+  const neutral = {
+    "near-static": "strong continuous physical motion from the first frame",
+    "stills fake": "real video motion with parallax, never a panned or zoomed still image",
+    "possible text or watermark": "completely clean frame, zero text zero watermark zero logo",
+    "identity morph": "same exact subject and identity every frame, nothing morphing",
+    "smooth camera": "imperfect handheld phone camera with slight shake, never a smooth glide",
+    "flicker": "stable exposure, consistent lighting, no flicker",
+    "crushed blacks": "brighter readable exposure, subject clearly visible every frame",
+    "exposure collapse": "stable exposure held first frame to last, never darkening mid-shot",
+    "vision below bar": "photoreal real camera footage, no CGI smoothness",
+  };
+  const parts = (judge?.fails || [])
+    .map((f) => neutral[f] || neutral[Object.keys(neutral).find((k) => f.startsWith(k))])
+    .filter(Boolean);
+  return parts.length ? ` Fix: ${parts.join(", ")}.` : GENERIC_FIX;
+}
 export function shouldReroll(judge) {
   return !!judge && !judge.pass && !judge.unverified;
 }
