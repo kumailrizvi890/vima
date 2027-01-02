@@ -907,5 +907,32 @@ class TestJudgeAndPan(unittest.TestCase):
             jc.sheet(clip, sheet)
             self.assertTrue(os.path.getsize(sheet) > 0)
 
+class TestGenComparePlan(unittest.TestCase):
+    def test_base_first_same_seeds_trigger_only_on_lora(self):
+        # The judge step was unreachable: nothing generated base/lora
+        # clips. Plan must pair same seed per prompt, base jobs first so
+        # the LoRA loads once, trigger only on the served LoRA side.
+        import gen_compare as gc
+        jobs = gc.plan(["car in snow", "rainy street"], "/out")
+        self.assertEqual([j["side"] for j in jobs],
+                         ["base", "base", "lora", "lora"])
+        self.assertEqual([j["seed"] for j in jobs], [42, 43, 42, 43])
+        self.assertEqual(jobs[0]["prompt"], "car in snow")
+        self.assertEqual(jobs[2]["prompt"], "vima style, car in snow")
+        self.assertTrue(jobs[3]["path"].endswith("lora/01.mp4"))
+
+    def test_pending_skips_finished_regenerates_empty(self):
+        import gen_compare as gc
+        with tempfile.TemporaryDirectory() as d:
+            jobs = gc.plan(["car in snow"], d)
+            os.makedirs(os.path.join(d, "base"))
+            with open(jobs[0]["path"], "wb") as f:
+                f.write(b"real clip bytes")
+            os.makedirs(os.path.join(d, "lora"))
+            open(jobs[1]["path"], "wb").close()  # crashed export, 0 bytes
+            self.assertEqual([j["side"] for j in gc.pending(jobs)],
+                             ["lora"])
+
+
 if __name__ == "__main__":
     unittest.main()
