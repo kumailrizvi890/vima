@@ -34,6 +34,12 @@ from vima_common import BASE_V0, TRIGGER, weights_problem  # noqa: E402
 
 NEGATIVE = ("blurry, low quality, deformed, morphing, static, frozen, "
             "still image, watermark, text, captions, logo, gibberish plate")
+# Jan 1 own-eyes: LoRA car clip grew a rear wing, badge emblem,
+# gibberish plate and background cars, none excluded. Car prompts
+# get the car exclusions; people prompts must not (kid/astronaut).
+CAR_NEGATIVE = (", rear wing, spoiler, badge, emblem, license plate, "
+                "other cars, people, cropped car, side profile, "
+                "front view, studio, daylight, CGI, cartoon")
 
 
 def plan(prompts, out_dir, seed0=42):
@@ -48,6 +54,8 @@ def plan(prompts, out_dir, seed0=42):
                 "prompt": (f"{TRIGGER}, {prompt}" if side == "lora"
                            else prompt),
                 "seed": seed0 + i,
+                "negative": NEGATIVE + (CAR_NEGATIVE if " car" in prompt
+                                        or " sedan" in prompt else ""),
                 "path": os.path.join(out_dir, side, f"{i:02d}.mp4"),
             })
     return jobs
@@ -114,7 +122,7 @@ def main():
         t0 = time.time()
         frames = pipe(
             prompt=job["prompt"],
-            negative_prompt=NEGATIVE,
+            negative_prompt=job["negative"],
             height=832, width=480,
             num_frames=args.frames,
             num_inference_steps=args.steps,

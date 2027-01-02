@@ -987,5 +987,37 @@ class TestCompareVerdictCompleteness(unittest.TestCase):
         self.assertIn("does not beat base", v)
 
 
+class TestComparePromptsReferenceLevel(unittest.TestCase):
+    def test_prompts_carry_spec_and_color_intent(self):
+        # Jan 1 22:55 own-eyes: fragment prompts drifted (wing, badge,
+        # plate, extra cars, lost Space Needle) and cast gates
+        # mislabelled neon/orange/blue-dusk saturation as decode cast.
+        import judge_compare as jc
+        car = jc.PROMPTS[0].lower()
+        for term in ("whole car", "both red taillights", "handheld",
+                     "neutral color", "no text"):
+            self.assertIn(term, car)
+        # Saturated scenes state their color so caps are earned:
+        # red neon warm 55/91, blue dusk blue 54/62 on Jan 1.
+        self.assertIsNone(jc.cast_problem(
+            {"warm_excess": 30.0, "blue_excess": 30.0}, jc.PROMPTS[2]))
+        self.assertIsNone(jc.cast_problem(
+            {"warm_excess": 0.0, "blue_excess": 35.0}, jc.PROMPTS[5]))
+        # Neutral car prompt still catches decode casts.
+        self.assertEqual(jc.cast_problem(
+            {"warm_excess": 30.0, "blue_excess": 0.0}, jc.PROMPTS[0]),
+            "warm cast")
+
+    def test_car_negative_only_on_car_prompts(self):
+        import gen_compare as gc
+        import judge_compare as jc
+        jobs = gc.plan(jc.PROMPTS, "/tmp/x")
+        by_index = {j["index"]: j["negative"] for j in jobs}
+        self.assertIn("rear wing", by_index[0])
+        self.assertIn("license plate", by_index[1])
+        self.assertNotIn("people", by_index[3])  # kid prompt
+        self.assertNotIn("rear wing", by_index[4])  # astronaut
+
+
 if __name__ == "__main__":
     unittest.main()

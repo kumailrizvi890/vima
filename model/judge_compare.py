@@ -23,13 +23,37 @@ import subprocess
 import sys
 import tempfile
 
+# Reference-level specs, not fragments. Jan 1 own-eyes audit of the
+# first compare: fragment prompts drifted (neon street became a red
+# close-up of a woman, Seattle skyline lost the Space Needle, car
+# prompts grew a wing, badge, gibberish plate and extra cars) and
+# cast gates mislabelled prompt-faithful saturation as decode cast
+# because the prompt never stated its color intent. Each prompt now
+# carries composition, camera, color intent and exclusions, so the
+# judge's prompt-relative gates measure the clip, not the prompt.
 PROMPTS = [
-    "matte black sports sedan rear three quarter wet night street handheld",
-    "sports car in snow handheld walkaround reflections",
-    "rainy Seattle street night neon reflections dolly in",
-    "kid eating food dramatically cinematic close up",
-    "astronaut in dark suit standing on pale sand under smoky night sky, slow dolly in",
-    "Seattle skyline and Space Needle at night, slow orbit",
+    "photoreal vertical video, one matte black sports sedan only, "
+    "whole car in frame, rear three-quarter angle held, both red "
+    "taillights and one side visible, black wheels turning, wet "
+    "night street reflections, imperfect handheld phone camera at "
+    "taillight height, neutral color, no text",
+    "photoreal vertical video, one dark sports car only, whole car "
+    "in frame, rear three-quarter angle, both taillights visible, "
+    "parked in falling snow at dusk, snow on the roof and ground, "
+    "imperfect handheld phone walkaround, neutral color, no text",
+    "photoreal vertical video, rainy Seattle street at night, wet "
+    "pavement with red and blue neon reflections, storefronts and "
+    "streetlights, no people close to camera, slow dolly in, "
+    "handheld phone camera, no readable text",
+    "photoreal vertical video, a kid eating food dramatically at a "
+    "table, warm restaurant light, cinematic close up, natural skin "
+    "tones, shallow depth of field, slow push in",
+    "photoreal vertical video, astronaut in dark suit standing on "
+    "pale sand under smoky night sky, slow dolly in, cinematic, "
+    "neutral color",
+    "photoreal vertical video, Seattle skyline with the Space "
+    "Needle clearly visible at blue dusk, city lights turning on, "
+    "slow orbit, cinematic wide shot, no text",
 ]
 
 
@@ -724,9 +748,15 @@ def frame_stats(frames):
 # higher ceiling, a wet-night prompt does not, so a decode cast (v10full
 # leg1 warm 30.1, VACE v2 blue 35-41, Porsche bar warm 3.1) cannot win
 # the LoRA verdict while legit warm/blue scenes are not punished.
+# Neon sits in both lists: Jan 1 neon-street clips measured warm
+# excess 55/91 from red neon and were labelled decode warm cast
+# because neon only raised the blue ceiling.
+# No bare "red": every car prompt says red taillights, which earned
+# the warm ceiling and disarmed the decode-cast cap on car clips.
 WARM_WORDS = ("warm", "sunset", "golden", "desert", "sand", "amber",
-              "candle", "fire", "autumn", "red", "orange")
-BLUE_WORDS = ("blue", "neon", "underwater", "ocean", "ice", "arctic")
+              "candle", "fire", "autumn", "orange", "neon")
+BLUE_WORDS = ("blue", "neon", "underwater", "ocean", "ice", "arctic",
+              "dusk")
 
 
 def cast_problem(stats, prompt=""):
